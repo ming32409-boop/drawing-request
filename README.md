@@ -38,6 +38,7 @@ Supabase secret key、LINE Channel secret、Channel access token **不可以**�
 9. `supabase/009_search.sql`（申請查詢函式 `search_requests`，範圍沿用資料列安全規則）
 10. `supabase/010_dcc_claim.sql`（文管認領：`claim_request`、認領人欄位與簽核紀錄；查詢也帶出認領人）
 11. `supabase/011_products.sql`（產品主檔、逐筆品項 `request_items`、`submit_request_items`、產品搜尋與匯入；舊申請的品項會自動轉成逐筆）
+12. `supabase/012_category_stats.sql`（管理看板「各產品分類調閱次數」的統計函式 `dashboard_categories`）
 
 ### 資料庫重點
 - 未登入的訪客沒有任何權限。
@@ -61,9 +62,10 @@ Supabase secret key、LINE Channel secret、Channel access token **不可以**�
 ## 管理看板（`dashboard.html`）
 - 網址：https://ming32409-boop.github.io/drawing-request/dashboard.html （申請頁右上角也有「管理看板」連結）
 - 限核發主管、文管、系統管理員；同樣用 LINE 登入，電腦瀏覽器也可以開。
-- 內容：重點數字、①每月申請趨勢、②各關處理速度與目前等待中、③申請用途與外部用途（含常見外發對象）、④最常被調閱的品號、⑤駁回率與常見原因、各部門與各資料別件數。
+- 內容：重點數字、①每月申請趨勢、②各關處理速度與目前等待中、③申請用途與外部用途（含常見外發對象）、④最常被調閱的品號、⑤駁回率與常見原因、各部門與各資料別件數、⑧各產品分類調閱次數。
 - 期間可選本月、近 3 個月、近 12 個月、今年、全部或自訂；「匯出 Excel」下載 CSV（含 BOM，Excel 直接開啟中文不亂碼；開頭是 = + - @ 的內容會加上 ' 避免被當成公式）。
-- 資料來自資料庫函式 `dashboard_data`、`export_requests`，函式內檢查角色。
+- 資料來自資料庫函式 `dashboard_data`、`dashboard_categories`、`export_requests`，函式內檢查角色。
+- **各產品分類調閱次數**：期間內每一筆產品用品號對到產品主檔的「類別名稱」（沒有類別名稱時用「產品分類」，兩者都空白算「未分類」），長條是筆數，滑過可看出現在幾張申請；最多列 12 類，其餘併成「其他」。對不到主檔的品號（手動輸入、主檔還沒有）另外列出筆數，不歸入任何一類。舊申請依「品號/名稱」取第一個斜線前的品號，不分英文大小寫比對；停用的產品仍算進原本的類別。
 - 看板上方顯示「本月 LINE 通知」用量（已用／上限、進度條）：超過 80% 標黃、用完標紅，並顯示本月發送失敗的通知數。資料由 `line-notify` 向 LINE 查詢（`POST {"action":"quota"}`，需登入且為核發主管、文管或系統管理員），不受上方期間篩選影響。免費方案每月 200 則；每張申請約用「3＋文管人數」則。
 
 ## LINE 通知（Edge Function `line-notify`）

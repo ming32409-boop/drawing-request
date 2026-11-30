@@ -54,7 +54,8 @@
 
     var top = C.el("div", "item-top");
     top.appendChild(C.el("span", "doc-no", r.doc_no));
-    if (r.is_external) top.appendChild(C.el("span", "badge external-badge", "外部用途"));
+    var flags = C.flags(r);
+    if (flags) top.appendChild(flags);
     top.appendChild(C.el("span", "badge status s-review", stage));
     box.appendChild(top);
 
@@ -66,6 +67,7 @@
     var u = C.urgency(r.status === "申請主管簽核中" ? r.created_at : (r.stage1_at || r.created_at), r.need_date);
     li.urgency = u;
     box.appendChild(u.el);
+    if (C.hasSource(r)) { li.classList.add("has-source"); box.appendChild(C.sourceAlert("review")); }
 
     var dl = C.el("dl", "detail");
     var dept = (r.department ? r.department.name : "") + (r.department_other ? "（" + r.department_other + "）" : "");
@@ -135,8 +137,10 @@
 
     var buttons = [approveBtn, rejectBtn, confirmReject];
     approveBtn.addEventListener("click", async function () {
-      if (!(await C.confirm({ title: "核准 " + r.doc_no + "？", body: C.itemsSummary(r) + "\n" +
-        (r.applicant ? r.applicant.display_name : "") + "・" + r.purpose + (r.is_external ? "（外部用途）" : ""), ok: "核准" }))) return;
+      if (!(await C.confirm({ title: "核准 " + r.doc_no + "？", body: (C.hasSource(r) ? "【含 3D 原始檔】可直接修改與重製，請確認用途與對象。\n" : "") +
+        C.itemsSummary(r) + "\n" +
+        (r.applicant ? r.applicant.display_name : "") + "・" + r.purpose + (r.is_external ? "（外部用途）" : ""),
+        ok: C.hasSource(r) ? "核准（含原始檔）" : "核准" }))) return;
       act(r, true, null, buttons);
     });
     rejectBtn.addEventListener("click", function () {

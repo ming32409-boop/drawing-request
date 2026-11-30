@@ -8,6 +8,7 @@
  *   4. 執行 installDailyTrigger 一次：之後每天凌晨 3 點自動備份。
  *
  * 備份內容：每天一個資料夾（例如 圖面申請備份/2026-12-01），裡面有
+ *   - 申請概況_2026-12-01.xlsx：和看板「匯出 Excel」一樣的欄位（全部期間，新的在前）
  *   - 完整備份.json：全部資料，還原時用
  *   - 申請單.csv、逐筆品項.csv、簽核紀錄.csv、帳號.csv、部門.csv、產品主檔.csv：用 Excel 打開查看
  *     （中文欄名、人員與部門顯示名字、台灣時間；完整備份.json 則是原始資料）
@@ -55,7 +56,9 @@ function backupNow() {
     var folder = root.createFolder(day);
 
     folder.createFile(Utilities.newBlob(JSON.stringify(data), 'application/json', '完整備份.json'));
+    if (data.export) saveExportXlsx_(folder, data.export, day);
     var summary = ['圖面資料申請 備份', '產生時間：' + taipeiTime(data.generated_at), ''];
+    if (data.export) summary.push('申請概況（xlsx）：' + data.export.length + ' 筆');
     readableTables(data.tables || {}).forEach(function (t) {
       folder.createFile(Utilities.newBlob('\uFEFF' + toCsv(t[1]), 'text/csv', t[0] + '.csv'));
       summary.push(t[0] + '：' + t[1].length + ' 筆');
@@ -89,6 +92,70 @@ function installDailyTrigger() {
 }
 
 // ---------- 以下是工具函式（也給自動測試用） ----------
+
+// 和看板「匯出 Excel」相同的欄位與順序（dashboard.js 的 EXPORT_COLUMNS）
+var EXPORT_COLUMNS = [
+  ['doc_no', '單號', 130], ['created_at', '申請時間', 125, 'time'], ['applicant', '申請人', 80], ['department', '部門', 80],
+  ['data_types', '申請資料別', 100], ['items', '品號／零件名稱／規格', 340], ['purpose', '申請用途', 140], ['is_external', '外部用途', 70, 'yn'],
+  ['formats', '需求格式', 110], ['need_date', '需要日期', 90, 'date'], ['external_note', '外發對象／備註', 160], ['status', '狀態', 100],
+  ['stage1_result', '第一關', 70], ['stage1_by', '第一關簽核人', 95], ['stage1_at', '第一關時間', 125, 'time'], ['stage1_reason', '第一關駁回原因', 170],
+  ['stage2_result', '第二關', 70], ['stage2_by', '第二關簽核人', 95], ['stage2_at', '第二關時間', 125, 'time'], ['stage2_reason', '第二關駁回原因', 170],
+  ['delivery_method', '發放方式', 100], ['delivery_note', '發放連結／備註', 170], ['delivered_by', '發放人', 80], ['delivered_at', '發放時間', 125, 'time'],
+];
+
+/** 申請概況的表格內容：時間轉成日期時間（Excel 可排序篩選）、是／否；開頭是 = + - @ 的文字加 ' 避免被當成公式 */
+function exportSheetValues(rows) {
+  var header = EXPORT_COLUMNS.map(function (c) { return c[1]; });
+  var values = rows.map(function (r) {
+    return EXPORT_COLUMNS.map(function (c) {
+      var v = r[c[0]];
+      if (c[3] === 'yn') return v ? '是' : '否';
+      if (v === null || v === undefined || v === '') return '';
+      if (c[3] === 'time') return new Date(v);
+      if (c[3] === 'date') {   // 台灣日期的 00:00
+        var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v));
+        return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]) - 8 * 3600 * 1000) : String(v);
+      }
+      var s = String(v);
+      return /^[=+\-@]/.test(s) ? "'" + s : s;
+    });
+  });
+  return { header: header, values: values };
+}
+
+/** 建立暫時的 Google 試算表 → 轉成 .xlsx 存到備份資料夾 → 刪掉暫時的試算表 */
+function saveExportXlsx_(folder, rows, day) {
+  var name = '申請概況_' + day;
+  var ss = SpreadsheetApp.create(name);
+  try {
+    ss.setSpreadsheetTimeZone(TZ);
+    var sh = ss.getSheets()[0];
+    sh.setName('申請概況');
+    var v = exportSheetValues(rows);
+    var n = v.header.length;
+    sh.getRange(1, 1, 1, n).setValues([v.header]).setFontWeight('bold').setBackground('#eef1f5');
+    if (v.values.length) {
+      sh.getRange(2, 1, v.values.length, n).setValues(v.values).setVerticalAlignment('top');
+      EXPORT_COLUMNS.forEach(function (c, i) {
+        if (c[3] === 'time') sh.getRange(2, i + 1, v.values.length, 1).setNumberFormat('yyyy/mm/dd hh:mm');
+        if (c[3] === 'date') sh.getRange(2, i + 1, v.values.length, 1).setNumberFormat('yyyy/mm/dd');
+      });
+      sh.getRange(2, 6, v.values.length, 1).setWrap(true);   // 品號可能有好幾行
+    }
+    EXPORT_COLUMNS.forEach(function (c, i) { sh.setColumnWidth(i + 1, c[2]); });
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, v.values.length + 1, n).createFilter();
+    SpreadsheetApp.flush();
+    var res = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export?format=xlsx', {
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      muteHttpExceptions: true,
+    });
+    if (res.getResponseCode() !== 200) throw new Error('轉成 Excel 失敗（' + res.getResponseCode() + '）');
+    folder.createFile(res.getBlob().setName(name + '.xlsx'));
+  } finally {
+    DriveApp.getFileById(ss.getId()).setTrashed(true);
+  }
+}
 
 function getOrCreateFolder_(parent, name) {
   var it = parent.getFoldersByName(name);
@@ -239,4 +306,4 @@ function foldersToDelete(names, today, keepDays, keepMonths) {
   });
 }
 
-if (typeof module !== 'undefined') module.exports = { toCsv: toCsv, foldersToDelete: foldersToDelete, readableTables: readableTables, taipeiTime: taipeiTime };
+if (typeof module !== 'undefined') module.exports = { toCsv: toCsv, foldersToDelete: foldersToDelete, readableTables: readableTables, taipeiTime: taipeiTime, exportSheetValues: exportSheetValues, EXPORT_COLUMNS: EXPORT_COLUMNS };

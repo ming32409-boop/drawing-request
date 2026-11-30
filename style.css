@@ -56,9 +56,7 @@ main > section > .card { animation-delay: 0.04s; }
 /* ---------- 登入狀態（歡迎畫面） ---------- */
 .status-card { display: flex; flex-direction: column; gap: 16px; margin-top: 12px; padding: 36px 20px 24px; }
 .welcome { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; margin-bottom: 8px; }
-.welcome-mark { width: 52px; height: 52px; margin-bottom: 14px; color: var(--primary); }
-.welcome-mark .glyph { stroke: var(--on-primary); }
-.welcome-mark .dot { fill: var(--brand); stroke: var(--surface); }
+.welcome-mark { width: 52px; height: 52px; margin-bottom: 14px; border-radius: 13px; box-shadow: 0 2px 6px rgba(20, 44, 88, 0.25); }
 .welcome-title { font-size: var(--fs-title); font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
 .welcome-sub { color: var(--ink-3); font-size: var(--fs-small); }
 .hint { color: var(--warn); background: var(--warn-bg); padding: 12px 14px; border-radius: var(--r-md); font-size: var(--fs-body-md); }
@@ -172,7 +170,7 @@ label, legend {
 .item-top { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
 .item-top .doc-no { grid-area: 1 / 1; }
 .item-top .badge.status { grid-area: 1 / 2; }
-.item-top .external-badge { grid-area: 2 / 1; justify-self: start; }
+.item-top .item-flags { grid-area: 2 / 1; justify-self: start; display: flex; flex-wrap: wrap; gap: 6px; }
 .doc-no { font-family: var(--mono); font-size: var(--fs-label); font-weight: 600; letter-spacing: 0; color: var(--ink); white-space: nowrap; }
 /* 很窄的手機：單號自己一行，標籤排在下一行（單號不會被拆開） */
 @media (max-width: 374px) {
@@ -633,3 +631,28 @@ label, legend {
 .backup-token-out { margin-top: 12px; }
 .backup-token-row { align-items: flex-start; }
 .backup-token { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--fs-small); word-break: break-all; color: var(--ink); }
+
+/* 3D 原始檔：卡片標記（紅）、簽核卡片提醒、申請表提醒 */
+.source-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: var(--danger); color: #fff; font-weight: 700; letter-spacing: 0.02em;
+}
+.source-badge::before {
+  content: ""; width: 12px; height: 12px; flex: none; background-color: currentColor;
+  -webkit-mask: var(--i-cube) center / contain no-repeat; mask: var(--i-cube) center / contain no-repeat;
+}
+:root[data-theme="dark"] .source-badge { color: #2b0f0d; }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .source-badge { color: #2b0f0d; } }
+.request-item.has-source { box-shadow: inset 3px 0 0 var(--danger), var(--shadow-card); }
+.source-alert {
+  --icon: var(--i-alert);
+  display: flex; align-items: flex-start; gap: 8px; margin-top: 10px;
+  padding: 10px 12px; border-radius: var(--r-md); background: var(--danger-bg); color: var(--danger);
+  font-size: var(--fs-label); font-weight: 600; line-height: 1.55;
+}
+.source-alert::before {
+  content: ""; flex: none; width: 15px; height: 15px; margin-top: 0.2em; background-color: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat;
+}
+.external.source-note { color: var(--danger); background: var(--danger-bg); }
+:root { --i-cube: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linejoin='round'%3E%3Cpath d='M8 1.8l5.5 3.1v6.2L8 14.2 2.5 11.1V4.9z'/%3E%3Cpath d='M2.5 4.9L8 8l5.5-3.1M8 8v6.2'/%3E%3C/svg%3E"); }

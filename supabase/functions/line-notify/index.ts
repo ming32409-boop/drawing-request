@@ -28,7 +28,14 @@ export type Notice = {
   delivery_method: string | null;
   delivery_note?: string | null;
   subject_name?: string | null;
+  formats?: string[] | null;
 };
+
+// 需求格式含 3D 原始檔（可直接修改與重製，外流風險最高）：主管與文管要一眼看出來
+export const SOURCE_FORMAT = "3D 原始檔";
+function hasSource(n: Notice): boolean {
+  return Array.isArray(n.formats) && n.formats.includes(SOURCE_FORMAT);
+}
 
 // 通知連結：打開對的分頁，並直接捲到這張單（核准仍要本人在畫面上按按鈕）
 export function link(tab: string, docNo?: string): string {
@@ -93,14 +100,19 @@ export function buildMessage(n: Notice): string {
     `資料別：${n.data_types.join("、")}`,
     `品號：${itemsSummary(n.items)}`,
     `用途：${n.purpose}${n.is_external ? "　⚠ 外部用途" : ""}`,
+    ...(n.formats && n.formats.length ? [`格式：${n.formats.join("、")}`] : []),
   ];
+  const src = hasSource(n);
+  // 含 3D 原始檔：標題標示，摘要最前面再提醒一次
+  const tag = src ? "【含 3D 原始檔】" : "";
+  const warn = src ? ["⚠ 含 3D 原始檔：可直接修改與重製，請確認用途與對象。"] : [];
   switch (n.kind) {
     case "待第一關簽核":
-      return ["【待簽核】有一張圖面資料申請等你審核（第一關）", ...summary, "", `簽核：${link("review", n.doc_no)}`].join("\n");
+      return [`【待簽核】${tag}有一張圖面資料申請等你審核（第一關）`, ...warn, ...summary, "", `簽核：${link("review", n.doc_no)}`].join("\n");
     case "待第二關簽核":
-      return ["【待核發】有一張圖面資料申請等你放行（第二關）", ...summary, "", `簽核：${link("review", n.doc_no)}`].join("\n");
+      return [`【待核發】${tag}有一張圖面資料申請等你放行（第二關）`, ...warn, ...summary, "", `簽核：${link("review", n.doc_no)}`].join("\n");
     case "待發放":
-      return ["【待發放】有一張圖面資料申請已核准，請備檔發放", ...summary, "", `處理：${link("issue", n.doc_no)}`].join("\n");
+      return [`【待發放】${tag}有一張圖面資料申請已核准，請備檔發放`, ...warn, ...summary, "", `處理：${link("issue", n.doc_no)}`].join("\n");
     case "已駁回": {
       const reason = n.stage2_reason ?? n.stage1_reason ?? "";
       return [`【已駁回】圖面資料申請 ${n.doc_no} 已被駁回`, `原因：${reason}`, `品號：${itemsSummary(n.items)}`, "",

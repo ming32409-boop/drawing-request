@@ -97,7 +97,8 @@
     head.setAttribute("aria-expanded", "false");
     var top = C.el("div", "item-top");
     top.appendChild(C.el("span", "doc-no", r.doc_no));
-    if (r.is_external) top.appendChild(C.el("span", "badge external-badge", "外部用途"));
+    var flags = C.flags(r);
+    if (flags) top.appendChild(flags);
     top.appendChild(C.el("span", "badge status " + (C.STATUS_CLASS[r.status] || ""), r.status));
     head.appendChild(top);
     head.appendChild(C.el("p", "item-summary", C.itemsSummary(r)));

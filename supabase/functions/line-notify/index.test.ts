@@ -181,3 +181,19 @@ Deno.test("month_start_is_taipei_midnight", async () => {
   assertEquals(monthStartTaipei(new Date("2026-11-30T16:30:00Z")), "2026-11-30T16:00:00.000Z");
   assertEquals(monthStartTaipei(new Date("2026-11-27T03:00:00Z")), "2026-10-31T16:00:00.000Z");
 });
+
+Deno.test("source_format_is_flagged_in_review_messages", () => {
+  const base = { id: 1, line_user_id: "U" + "1".repeat(32), doc_no: "DOC-20261201-001", applicant: "示範甲", department: "開發部",
+    data_types: ["圖面"], items: "A-1/示範", purpose: "設計參考", is_external: false, stage1_reason: null, stage2_reason: null, delivery_method: null };
+  const plain = buildMessage({ ...base, kind: "待第一關簽核", formats: ["2D PDF"] });
+  assert(plain.includes("格式：2D PDF") && !plain.includes("3D 原始檔"), "plain request shows formats only");
+  for (const kind of ["待第一關簽核", "待第二關簽核", "待發放"]) {
+    const m = buildMessage({ ...base, kind, formats: ["2D PDF", "3D 原始檔"] });
+    const lines = m.split("\n");
+    assert(lines[0].includes("【含 3D 原始檔】"), kind + ": title flags source files");
+    assert(lines[1].startsWith("⚠ 含 3D 原始檔"), kind + ": warning right under the title");
+    assert(m.includes("格式：2D PDF、3D 原始檔"), kind + ": formats listed");
+  }
+  const old = buildMessage({ ...base, kind: "待第一關簽核" });
+  assert(!old.includes("格式："), "older rows without formats still work");
+});

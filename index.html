@@ -17,8 +17,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="圖面申請">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="theme.css?v=32">
-  <link rel="stylesheet" href="style.css?v=32">
+  <link rel="stylesheet" href="theme.css?v=33">
+  <link rel="stylesheet" href="style.css?v=33">
 </head>
 <body>
   <header class="app-bar">
@@ -103,7 +103,16 @@
             <p class="field-error" data-for="data_types"></p>
           </fieldset>
 
-          <div class="field items-field" role="group" aria-labelledby="items-label">
+          <fieldset class="field test-report-field" id="test-report-field" hidden>
+            <legend>測試報告 <span class="req" aria-hidden="true">*</span><span class="sub">可複選</span></legend>
+            <p class="hint-text">選要哪幾份測試報告；清單裡沒有的，寫在下方「其他」。</p>
+            <div id="test-report-list" class="tr-groups"></div>
+            <label for="test_report_other" class="tr-other-label">其他測試報告</label>
+            <input id="test_report_other" name="test_report_other" type="text" maxlength="200" placeholder="清單沒有時說明（例如：委外單位、試驗名稱）">
+            <p class="field-error" data-for="test_reports"></p>
+          </fieldset>
+
+          <div class="field items-field" id="items-field" role="group" aria-labelledby="items-label">
             <div class="items-head">
               <span class="items-label" id="items-label">產品明細 <span class="req" aria-hidden="true">*</span></span>
               <span id="items-count" class="items-count" aria-live="polite"></span>
@@ -321,6 +330,13 @@
           <button type="button" id="product-import" class="primary product-import" disabled>匯入產品主檔</button>
           <div id="product-message" class="message" role="status" aria-live="polite" hidden></div>
         </div>
+        <div class="admin-block" id="trm-block">
+          <h3 class="block-title">測試報告清單 <span id="trm-n" class="block-n"></span></h3>
+          <p class="hint-text">申請資料別勾「測試報告」時，同仁從這份清單選（依分類分組）。網路磁碟路徑只有文管與系統管理員看得到；停用的報告不能再申請，舊申請不受影響。</p>
+          <ul id="trm-list" class="plain-list trm-list"></ul>
+          <button type="button" id="trm-add" class="secondary small">＋ 新增測試報告</button>
+          <div id="trm-message" class="message" role="status" aria-live="polite" hidden></div>
+        </div>
       </div>
     </section>
   </main>
@@ -341,18 +357,18 @@
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
-  <script src="config.js?v=32"></script>
-  <script src="auth.js?v=32"></script>
-  <script src="common.js?v=32"></script>
-  <script src="support.js?v=32"></script>
-  <script src="items.js?v=32"></script>
-  <script src="form.js?v=32"></script>
-  <script src="mine.js?v=32"></script>
-  <script src="review.js?v=32"></script>
-  <script src="issue.js?v=32"></script>
-  <script src="search.js?v=32"></script>
-  <script src="admin.js?v=32"></script>
-  <script src="app.js?v=32"></script>
-  <script src="pwa.js?v=32"></script>
+  <script src="config.js?v=33"></script>
+  <script src="auth.js?v=33"></script>
+  <script src="common.js?v=33"></script>
+  <script src="support.js?v=33"></script>
+  <script src="items.js?v=33"></script>
+  <script src="form.js?v=33"></script>
+  <script src="mine.js?v=33"></script>
+  <script src="review.js?v=33"></script>
+  <script src="issue.js?v=33"></script>
+  <script src="search.js?v=33"></script>
+  <script src="admin.js?v=33"></script>
+  <script src="app.js?v=33"></script>
+  <script src="pwa.js?v=33"></script>
 </body>
 </html>

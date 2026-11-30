@@ -6,6 +6,7 @@
 
   var form, deptSelect, deptOther, purposeSelect, purposeOther, formatOther,
       externalNote, sourceNote, needDate, submitBtn, msg, prefillNote, draftTimer, ctx;
+  var trField, trList, trOther, itemsField, pendingTr = null;   // 測試報告
   var Items = window.ItemEditor;
 
   // ---------- 草稿與上次的部門：只存在這台手機上，依登入帳號分開 ----------
@@ -16,6 +17,7 @@
     return {
       department: deptSelect.value, department_other: deptOther.value,
       data_types: checked("data_types"), items: Items.getItems(),
+      test_reports: checked("test_reports"), test_report_other: trOther.value,
       purpose: purposeSelect.value, purpose_other: purposeOther.value,
       formats: checked("formats"), format_other: formatOther.value,
       need_date: needDate.value, external_note: form.elements.external_note.value,
@@ -24,7 +26,7 @@
   // 只有部門被自動帶入、其他都沒填：不算草稿
   function isBlank(d) {
     var noItems = !Array.isArray(d.items) || d.items.every(function (x) { return !x.code && !x.name && !x.note; });
-    return !d.data_types.length && noItems && !d.purpose && !d.formats.length &&
+    return !d.data_types.length && noItems && !d.purpose && !d.formats.length && !(d.test_reports || []).length &&
       !d.need_date && !d.external_note.trim();
   }
   function saveDraft() {
@@ -57,6 +59,8 @@
     deptSelect.value = hasDept(d.department) ? String(d.department) : "";
     setChecks("data_types", d.data_types);
     setChecks("formats", d.formats);
+    setTestReports(d.test_reports || []);
+    trOther.value = d.test_report_other || "";
     // 舊版草稿的品號是一整段文字
     Items.setItems(Array.isArray(d.items) ? d.items : Items.fromRequest({ items: d.items || "" }));
     purposeSelect.value = d.purpose || "";
@@ -70,7 +74,7 @@
   // 清空表單（保留上次的部門），並刪掉草稿
   function clearForm() {
     form.reset();
-    ["department", "data_types", "items", "purpose", "formats", "need_date"].forEach(function (k) { setError(k, ""); });
+    ["department", "data_types", "test_reports", "items", "purpose", "formats", "need_date"].forEach(function (k) { setError(k, ""); });
     Items.reset();
     prefillNote.hidden = true;
     C.store.remove(draftKey());
@@ -119,6 +123,48 @@
     formatOther.hidden = checked("formats").indexOf("其他") === -1;
     externalNote.hidden = EXTERNAL_PURPOSES.indexOf(purposeSelect.value) === -1;
     sourceNote.hidden = checked("formats").indexOf("3D 原始檔") === -1;
+    // 測試報告：勾了才出現；只申請測試報告時不用填產品明細
+    var types = checked("data_types");
+    trField.hidden = types.indexOf("測試報告") === -1;
+    itemsField.hidden = types.length > 0 && types.every(function (t) { return t === "測試報告"; });
+  }
+
+  // 測試報告清單（依分類分組，勾要哪幾份）
+  async function loadTestReports() {
+    var res = await ctx.client.from("test_reports").select("id, category, name, source, sort_order")
+      .eq("active", true).order("sort_order").order("id");
+    trList.replaceChildren();
+    if (res.error) { trList.appendChild(C.el("p", "field-error", "無法載入測試報告清單：" + C.describeError(res.error))); return; }
+    var groups = {};
+    var order = [];
+    res.data.forEach(function (t) {
+      if (!groups[t.category]) { groups[t.category] = []; order.push(t.category); }
+      groups[t.category].push(t);
+    });
+    if (!order.length) trList.appendChild(C.el("p", "hint-text", "目前清單是空的，請寫在「其他」。"));
+    order.forEach(function (cat) {
+      var g = C.el("div", "tr-group");
+      g.appendChild(C.el("p", "tr-cat", cat));
+      var box = C.el("div", "choices tr-choices");
+      groups[cat].forEach(function (t) {
+        var lab = C.el("label", "chip tr-chip");
+        var cb = C.el("input");
+        cb.type = "checkbox"; cb.name = "test_reports"; cb.value = String(t.id);
+        lab.appendChild(cb);
+        var sp = C.el("span", "", t.name);
+        if (t.source) sp.appendChild(C.el("small", "tr-source", t.source));
+        lab.appendChild(sp);
+        box.appendChild(lab);
+      });
+      g.appendChild(box);
+      trList.appendChild(g);
+    });
+    if (pendingTr) { setChecks("test_reports", pendingTr); pendingTr = null; }
+  }
+  function setTestReports(ids) {
+    var list = (ids || []).map(String);
+    if (!trList.querySelector('input[name="test_reports"]')) { pendingTr = list; return; }
+    setChecks("test_reports", list);
   }
 
   function readAndValidate() {
@@ -138,17 +184,24 @@
     if (!d.p_department_id) e.department = "請選擇所屬部門。";
     else if (!deptOther.hidden && !d.p_department_other) e.department = "選「其他」時請填寫部門名稱。";
     if (!d.p_data_types.length) e.data_types = "請至少選擇一種申請資料別。";
-    var items = Items.validate();
+    var items = itemsField.hidden ? { items: [], count: 0, first: null } : Items.validate();
     d.p_item_list = items.items;
-    if (!items.items.length) e.items = "請至少填寫 1 筆產品。";
-    else if (items.count) e.items = "產品明細有 " + items.count + " 個地方要修正（見各筆紅字）。";
+    if (!itemsField.hidden) {
+      if (!items.items.length) e.items = "請至少填寫 1 筆產品。";
+      else if (items.count) e.items = "產品明細有 " + items.count + " 個地方要修正（見各筆紅字）。";
+    }
+    if (!trField.hidden) {
+      d.p_test_reports = checked("test_reports").map(Number);
+      d.p_test_report_other = trOther.value.trim() || null;
+      if (!d.p_test_reports.length && !d.p_test_report_other) e.test_reports = "請選擇要哪一份測試報告，清單沒有的請寫在「其他」。";
+    }
     if (!d.p_purpose) e.purpose = "請選擇申請用途。";
     else if (!purposeOther.hidden && !d.p_purpose_other) e.purpose = "選「其他」時請說明用途。";
     if (!d.p_formats.length) e.formats = "請至少選擇一種需求格式。";
     else if (!formatOther.hidden && !d.p_format_other) e.formats = "選「其他」時請說明格式。";
     if (d.p_need_date && d.p_need_date < C.todayTaipei()) e.need_date = "需要日期不能早於今天。";
 
-    ["department", "data_types", "items", "purpose", "formats", "need_date"].forEach(function (k) {
+    ["department", "data_types", "test_reports", "items", "purpose", "formats", "need_date"].forEach(function (k) {
       setError(k, e[k]);
     });
     return { data: d, errors: e, firstItem: items.first };
@@ -226,7 +279,7 @@
   // 把一張舊申請的內容帶入表單（複製內容重新申請）。送出後會是一張新的申請。
   function prefill(r) {
     form.reset();
-    ["department", "data_types", "items", "purpose", "formats", "need_date"].forEach(function (k) { setError(k, ""); });
+    ["department", "data_types", "test_reports", "items", "purpose", "formats", "need_date"].forEach(function (k) { setError(k, ""); });
     C.hideMessage(msg);
     var deptOk = ctx.departments.some(function (d) { return d.id === r.department_id; });
     deptSelect.value = deptOk ? String(r.department_id) : "";
@@ -236,7 +289,9 @@
     Array.prototype.forEach.call(form.querySelectorAll('input[name="formats"]'), function (i) {
       i.checked = r.formats.indexOf(i.value) !== -1;
     });
-    Items.setItems(Items.fromRequest(r));
+    Items.setItems(Items.fromRequest(r.request_test_reports && r.request_test_reports.length && !(r.request_items || []).length ? { items: "" } : r));
+    setTestReports((r.request_test_reports || []).map(function (t) { return t.report_id; }));
+    trOther.value = r.test_report_other || "";
     purposeSelect.value = r.purpose || "";
     updateOthers();
     deptOther.value = r.department_other || "";
@@ -266,6 +321,10 @@
     purposeOther = document.getElementById("purpose_other");
     formatOther = document.getElementById("format_other");
     externalNote = document.getElementById("external-note");
+    trField = document.getElementById("test-report-field");
+    trList = document.getElementById("test-report-list");
+    trOther = document.getElementById("test_report_other");
+    itemsField = document.getElementById("items-field");
     sourceNote = document.getElementById("source-note");
     needDate = document.getElementById("need_date");
     submitBtn = document.getElementById("submit-btn");
@@ -291,6 +350,7 @@
       if (name === "department_other") name = "department";
       if (name === "purpose_other") name = "purpose";
       if (name === "format_other") name = "formats";
+      if (name === "test_report_other") name = "test_reports";
       setError(name, "");
     });
     form.addEventListener("submit", onSubmit);
@@ -303,6 +363,7 @@
     form.addEventListener("change", scheduleSave);
     updateOthers();
     restoreDraft();
+    loadTestReports();
   }
 
   window.RequestForm = { init: init, prefill: prefill };

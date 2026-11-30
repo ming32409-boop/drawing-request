@@ -656,3 +656,32 @@ label, legend {
 }
 .external.source-note { color: var(--danger); background: var(--danger-bg); }
 :root { --i-cube: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linejoin='round'%3E%3Cpath d='M8 1.8l5.5 3.1v6.2L8 14.2 2.5 11.1V4.9z'/%3E%3Cpath d='M2.5 4.9L8 8l5.5-3.1M8 8v6.2'/%3E%3C/svg%3E"); }
+
+/* 測試報告：申請表的清單（依分類分組）、卡片明細、文管的檔案位置 */
+.test-report-field .hint-text { margin: -2px 0 10px; }
+.tr-groups { display: grid; gap: 12px; }
+.tr-cat { margin-bottom: 6px; color: var(--ink-2); font-size: var(--fs-small); font-weight: 600; letter-spacing: 0.04em; }
+.tr-chip span { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.tr-source { color: var(--ink-3); font-size: var(--fs-small); font-weight: 400; }
+.tr-other-label { display: block; margin: 14px 0 6px; color: var(--ink-2); font-size: var(--fs-small); font-weight: 600; }
+.tr-block { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.tr-block-title { margin-bottom: 6px; color: var(--ink-2); font-size: var(--fs-small); font-weight: 600; letter-spacing: 0.04em; }
+.tr-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.tr-item-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--fs-body-md); line-height: 1.5; word-break: break-word; }
+.tr-item-cat { padding: 1px 8px; border-radius: 999px; background: var(--primary-soft, var(--surface-3)); color: var(--primary); font-size: var(--fs-label-sm); font-weight: 600; white-space: nowrap; }
+.tr-path { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; }
+.tr-path code { flex: 1; min-width: 0; padding: 6px 8px; border-radius: var(--r-sm); background: var(--surface-2); font-family: var(--mono); font-size: var(--fs-small); color: var(--ink-2); word-break: break-all; }
+.tr-path .copy-btn { margin-left: 0; }
+.tr-quick { margin-top: 12px; }
+
+/* 管理設定：測試報告清單 */
+.trm-list { margin: 4px 0 12px; }
+.trm-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.trm-row:first-child { border-top: 0; }
+.trm-row.is-off .tr-item-name { color: var(--ink-3); }
+.trm-main { min-width: 0; flex: 1; }
+.trm-path { margin-top: 4px; font-family: var(--mono); font-size: var(--fs-small); color: var(--ink-3); word-break: break-all; }
+.trm-editing { display: block; }
+.trm-form { display: grid; gap: 6px; }
+.trm-label { margin-top: 6px; color: var(--ink-2); font-size: var(--fs-small); font-weight: 600; }
+.trm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }

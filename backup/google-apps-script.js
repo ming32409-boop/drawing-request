@@ -96,7 +96,7 @@ function installDailyTrigger() {
 // 和看板「匯出 Excel」相同的欄位與順序（dashboard.js 的 EXPORT_COLUMNS）
 var EXPORT_COLUMNS = [
   ['doc_no', '單號', 130], ['created_at', '申請時間', 125, 'time'], ['applicant', '申請人', 80], ['department', '部門', 80],
-  ['data_types', '申請資料別', 100], ['items', '品號／零件名稱／規格', 340], ['purpose', '申請用途', 140], ['is_external', '外部用途', 70, 'yn'],
+  ['data_types', '申請資料別', 100], ['items', '品號／零件名稱／規格', 300], ['test_reports', '測試報告', 220], ['purpose', '申請用途', 140], ['is_external', '外部用途', 70, 'yn'],
   ['formats', '需求格式', 110], ['need_date', '需要日期', 90, 'date'], ['external_note', '外發對象／備註', 160], ['status', '狀態', 100],
   ['stage1_result', '第一關', 70], ['stage1_by', '第一關簽核人', 95], ['stage1_at', '第一關時間', 125, 'time'], ['stage1_reason', '第一關駁回原因', 170],
   ['stage2_result', '第二關', 70], ['stage2_by', '第二關簽核人', 95], ['stage2_at', '第二關時間', 125, 'time'], ['stage2_reason', '第二關駁回原因', 170],
@@ -198,6 +198,10 @@ function readableTables(t) {
     });
   }
   // 欄位規格：[主要欄位, 中文欄名, 用到的欄位（省略＝只有主要欄位）, 轉換函式]
+  var trByReq = {};
+  (t.request_test_reports || []).forEach(function (x) {
+    (trByReq[x.request_id] = trByReq[x.request_id] || []).push(x.category + '：' + (x.source ? x.source + ' ' : '') + x.name);
+  });
   var requests = table(t.requests || [], [
     ['doc_no', '單號'],
     ['created_at', '申請時間', null, function (r) { return taipeiTime(r.created_at); }],
@@ -207,6 +211,7 @@ function readableTables(t) {
     ['data_types', '申請資料別', null, function (r) { return list(r.data_types); }],
     ['items', '產品明細'],
     ['id', '產品筆數', [], function (r) { return itemCount[r.id] || ''; }],
+    ['test_report_other', '測試報告', ['test_report_other'], function (r) { return (trByReq[r.id] || []).concat(r.test_report_other ? ['其他：' + r.test_report_other] : []).join('、'); }],
     ['purpose', '申請用途', ['purpose', 'purpose_other'], function (r) { return withOther(r.purpose, r.purpose_other); }],
     ['formats', '需求格式', ['formats', 'format_other'], function (r) { return withOther(r.formats, r.format_other); }],
     ['need_date', '需要日期'],
@@ -272,7 +277,13 @@ function readableTables(t) {
     ['active', '啟用', null, function (r) { return yn(r.active); }],
     ['updated_at', '最後更新', null, function (r) { return taipeiTime(r.updated_at); }],
   ]);
-  return [['申請單', requests], ['逐筆品項', items], ['簽核紀錄', events], ['帳號', profiles], ['部門', departments], ['產品主檔', products]];
+  var reportList = table(t.test_reports || [], [
+    ['category', '分類'], ['name', '報告名稱'], ['source', '試驗單位'], ['path', '網路磁碟路徑'],
+    ['active', '啟用', null, function (r) { return yn(r.active); }], ['sort_order', '排序'],
+    ['updated_at', '最後更新', null, function (r) { return taipeiTime(r.updated_at); }], ['id', '報告編號'],
+  ]);
+  return [['申請單', requests], ['逐筆品項', items], ['簽核紀錄', events], ['帳號', profiles], ['部門', departments], ['產品主檔', products],
+    ['測試報告清單', reportList]];
 }
 
 /** 轉成 CSV：欄位取所有資料列出現過的欄位；陣列、物件轉成文字；開頭是 = + - @ 的加上 ' 避免被 Excel 當成公式 */

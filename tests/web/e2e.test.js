@@ -54,7 +54,9 @@ async function asUser(uid, sql, params) {
 }
 const REQ_COLS = `r.id, r.doc_no, r.created_at, r.status, r.is_external, r.department_id, r.department_other, r.data_types, r.items,
   r.purpose, r.purpose_other, r.formats, r.format_other, r.need_date, r.external_note, r.stage1_result, r.stage1_reason,
-  r.stage2_result, r.stage2_reason, r.delivery_method, r.delivery_method_other, r.delivery_note, r.delivered_at`;
+  r.stage2_result, r.stage2_reason, r.delivery_method, r.delivery_method_other, r.delivery_note, r.delivered_at, r.test_report_other,
+  (select coalesce(json_agg(json_build_object('report_id', t.report_id, 'category', t.category, 'name', t.name, 'source', t.source)
+     order by t.category, t.name), '[]') from public.request_test_reports t where t.request_id = r.id) as request_test_reports`;
 const rpcArgs = {
   submit_request: `p_department_id => ($1::jsonb->>'p_department_id')::smallint, p_department_other => $1::jsonb->>'p_department_other',
     p_data_types => array(select jsonb_array_elements_text($1::jsonb->'p_data_types')), p_items => $1::jsonb->>'p_items',
@@ -65,7 +67,11 @@ const rpcArgs = {
     p_data_types => array(select jsonb_array_elements_text($1::jsonb->'p_data_types')), p_item_list => $1::jsonb->'p_item_list',
     p_purpose => $1::jsonb->>'p_purpose', p_purpose_other => $1::jsonb->>'p_purpose_other',
     p_formats => array(select jsonb_array_elements_text($1::jsonb->'p_formats')), p_format_other => $1::jsonb->>'p_format_other',
-    p_need_date => ($1::jsonb->>'p_need_date')::date, p_external_note => $1::jsonb->>'p_external_note'`,
+    p_need_date => ($1::jsonb->>'p_need_date')::date, p_external_note => $1::jsonb->>'p_external_note',
+    p_test_reports => (select array_agg(x::smallint) from jsonb_array_elements_text(coalesce($1::jsonb->'p_test_reports', '[]')) x),
+    p_test_report_other => $1::jsonb->>'p_test_report_other'`,
+  admin_save_test_report: `p_id => ($1::jsonb->>'p_id')::smallint, p_category => $1::jsonb->>'p_category', p_name => $1::jsonb->>'p_name',
+    p_source => $1::jsonb->>'p_source', p_path => $1::jsonb->>'p_path', p_active => ($1::jsonb->>'p_active')::boolean`,
   search_products: `p_q => $1::jsonb->>'p_q', p_limit => ($1::jsonb->>'p_limit')::int`,
   import_products: `p_rows => $1::jsonb->'p_rows'`,
   deactivate_missing_products: `p_codes => array(select jsonb_array_elements_text($1::jsonb->'p_codes'))`,
@@ -149,6 +155,8 @@ async function api(route) {
       const rows = await asUser(uid, 'select id, display_name, is_admin, is_issuer, is_dcc, active, away_until from public.profiles where id = $1', [p.get('id').slice(3)]);
       return q.headers()['accept'].includes('object') ? (rows.length ? reply(rows[0]) : reply({ code: 'PGRST116', message: 'no rows' }, 406)) : reply(rows);
     }
+    if (u.pathname === '/rest/v1/test_reports') return reply(await asUser(uid, 'select id, category, name, source, active, sort_order from public.test_reports' +
+      (p.get('active') === 'eq.true' ? ' where active' : '') + ' order by sort_order, id'));
     if (u.pathname === '/rest/v1/departments') return reply(await asUser(uid, 'select id, name, manager_id from public.departments where active order by sort_order, id'));
     if (u.pathname === '/rest/v1/requests' && p.get('status')) {
       // 待我簽核：status=eq.X，可能有 department_id=in.(1,2)
@@ -182,6 +190,7 @@ async function api(route) {
     }
     const m = u.pathname.match(/^\/rest\/v1\/rpc\/(\w+)$/);
     if (m && m[1] === 'product_summary') return reply((await asUser(uid, 'select public.product_summary() as v'))[0].v);
+    if (m && m[1] === 'test_report_paths') return reply(await asUser(uid, 'select * from public.test_report_paths()'));
     if (m && ['create_login_code', 'create_backup_token', 'backup_status'].includes(m[1])) return reply((await asUser(uid, `select public.${m[1]}() as v`))[0].v);
     if (m && m[1] === 'export_requests') {
       return reply(await asUser(uid, `select * from public.export_requests(p_from => ($1::jsonb->>'p_from')::date, p_to => ($1::jsonb->>'p_to')::date)`, [q.postData()]));
@@ -279,7 +288,7 @@ function runAppsScript(token) {
       products: [],
     });
     const rq = rt[0][1][0], ev = rt[2][1][0], pf = rt[3][1][0], dp = rt[4][1][0];
-    ok(rt.map(x => x[0]).join(',') === '申請單,逐筆品項,簽核紀錄,帳號,部門,產品主檔' && rq['申請人'] === '示範甲' && rq['所屬部門'] === '開發部' &&
+    ok(rt.map(x => x[0]).join(',') === '申請單,逐筆品項,簽核紀錄,帳號,部門,產品主檔,測試報告清單' && rq['申請人'] === '示範甲' && rq['所屬部門'] === '開發部' &&
        rq['申請資料別'] === '圖面、測試報告' && rq['申請用途'] === '其他（示範）' && rq['外部用途'] === '否' && rq['第一關簽核人'] === '（已刪除的帳號）' &&
        rq['產品筆數'] === 1 && rq['new_col'] === 'x' && !('department_other' in rq) && rt[1][1][0]['單號'] === 'DOC-20261113-001' && rt[1][1][0]['來源'] === '手動輸入' &&
        ev['關卡'] === '第二關' && ev['操作人'] === '示範甲' && pf['休假到'] === '直到關掉' && dp['部門主管'] === '示範甲',
@@ -482,7 +491,7 @@ function runAppsScript(token) {
 
   // XSS 測試用第二筆：品名放 HTML；大小寫不同的品號可以一起送
   await p.selectOption('#department', { label: '品管課' });
-  await p.check('input[value="測試報告"]');
+  await p.check('input[value="樣品"]');
   await fillItems(p, [['X-1', '<img src=x onerror="window.__xss=1">'], ['x-1', '小寫的品號']]);
   await p.selectOption('#purpose', '設計參考');
   await p.check('input[value="3D STEP或STP"]');
@@ -1187,7 +1196,7 @@ function runAppsScript(token) {
   const bkFiles = bkDay ? bkDay.files.map(f => f.name).sort().join(',') : '';
   const bkDayName = bkDay ? bkDay.name : '';
   const nReqAll = (await pool.query('select count(*)::int n from public.requests')).rows[0].n;
-  ok(bkFiles === ['申請概況_' + bkDayName + '.xlsx', '完整備份.json', '申請單.csv', '逐筆品項.csv', '簽核紀錄.csv', '帳號.csv', '部門.csv', '產品主檔.csv', '摘要.txt'].sort().join(','),
+  ok(bkFiles === ['申請概況_' + bkDayName + '.xlsx', '完整備份.json', '申請單.csv', '逐筆品項.csv', '簽核紀錄.csv', '帳號.csv', '部門.csv', '產品主檔.csv', '測試報告清單.csv', '摘要.txt'].sort().join(','),
      'backup: Apps Script writes 申請概況 xlsx, json, 6 CSV and summary (' + bkFiles + ')');
   // 申請概況.xlsx：欄位與看板「匯出 Excel」完全相同、新的在前、時間是日期格式；暫時的試算表會刪掉
   const dashCols = [...fs.readFileSync(ROOT + '/dashboard.js', 'utf8').match(/var EXPORT_COLUMNS = \[([\s\S]*?)\];/)[1].matchAll(/\["\w+", "([^"]+)"\]/g)].map(m => m[1]);
@@ -1195,8 +1204,8 @@ function runAppsScript(token) {
   const xHead = xs.sheet.cells.find(c => c.r === 1).v[0];
   const xRows = xs.sheet.cells.find(c => c.r === 2).v;
   const newest = (await pool.query(`select doc_no, created_at from public.requests order by created_at desc limit 1`)).rows[0];
-  ok(xHead.join(',') === dashCols.join(',') && dashCols.length === 24, 'backup xlsx: same 24 columns as 看板匯出 Excel');
-  ok(xRows.length === nReqAll && xRows[0][0] === newest.doc_no && Object.prototype.toString.call(xRows[0][1]) === '[object Date]' && xRows[0][1].getTime() === newest.created_at.getTime() && ['是', '否'].includes(xRows[0][7]),
+  ok(xHead.join(',') === dashCols.join(',') && dashCols.length === 25, 'backup xlsx: same 25 columns as 看板匯出 Excel');
+  ok(xRows.length === nReqAll && xRows[0][0] === newest.doc_no && Object.prototype.toString.call(xRows[0][1]) === '[object Date]' && xRows[0][1].getTime() === newest.created_at.getTime() && ['是', '否'].includes(xRows[0][8]),
      'backup xlsx: every request, newest first, real date-times, 是/否');
   ok(xs.tz === 'Asia/Taipei' && xs.sheet.frozen === 1 && xs.sheet.filter && xs.sheet.formats.some(f => f.c === 2 && f.f === 'yyyy/mm/dd hh:mm') &&
      gas.trashed.includes(xs.id) && bkDay.files.find(f => f.name.endsWith('.xlsx')).data === 'xlsx-of-' + xs.id,
@@ -1332,6 +1341,77 @@ function runAppsScript(token) {
     ['admin', RWD, PAGE + '?tab=admin', '#view-admin:not([hidden]) .user-row'],
     ['dash', RWD, PAGE + 'dashboard.html', '#tiles .tile'],
   ];
+  // ===== 測試報告 =====
+  {
+    // 申請人：只勾測試報告 → 出現清單、隱藏產品明細；沒選報告不能送出；選了就送出
+    const pt = await openAs(U.app, PAGE + '#new');
+    await pt.waitForSelector('#test-report-list .tr-chip', { state: 'attached' });
+    await pt.selectOption('#department', { label: '品管課' });
+    await pt.check('input[name="data_types"][value="測試報告"]');
+    ok(await pt.locator('#test-report-field').isVisible() && await pt.locator('#items-field').isHidden(), 'test report: only 測試報告 shows the list and hides products');
+    ok((await pt.locator('#test-report-list .tr-cat').allTextContents()).join(',') === '施工架,支撐架' &&
+       (await pt.textContent('#test-report-list')).includes('成功大學'), 'test report: list grouped by 施工架／支撐架 with the lab name');
+    await pt.check('input[name="data_types"][value="圖面"]');
+    ok(await pt.locator('#items-field').isVisible(), 'test report: with 圖面 too, products are required again');
+    await pt.uncheck('input[name="data_types"][value="圖面"]');
+    await pt.selectOption('#purpose', '設計參考');
+    await pt.check('input[name="formats"][value="2D PDF"]');
+    await pt.click('#submit-btn');
+    await pt.waitForFunction(() => document.querySelector('.field-error[data-for="test_reports"]').textContent.includes('請選擇'));
+    ok(true, 'test report: must choose a report');
+    const scaffold = pt.locator('#test-report-list .tr-group', { hasText: '施工架' }).locator('input[name="test_reports"]').first();
+    await scaffold.check();
+    if (process.env.SHOT_DIR) await pt.locator('#test-report-field').screenshot({ path: process.env.SHOT_DIR + '/test-report-form.png' });
+    await pt.click('#submit-btn');
+    await pt.waitForSelector('#form-message.success');
+    const trReq = (await pool.query(`select r.id, r.doc_no, r.items, (select string_agg(t.category, ',') from public.request_test_reports t where t.request_id = r.id) cats,
+      (select count(*)::int from public.request_items i where i.request_id = r.id) n from public.requests r order by r.created_at desc limit 1`)).rows[0];
+    ok(trReq.cats === '施工架' && trReq.n === 0 && trReq.items === '測試報告/成功大學 圓盤系統施工架 48.6', 'test report: saved without products (' + trReq.doc_no + ')');
+    // 我的申請：摘要寫測試報告；明細有報告名稱，但申請人看不到路徑
+    await pt.goto(PAGE + '#mine');
+    const myTr = pt.locator('#mine-list .request-item', { hasText: trReq.doc_no });
+    await myTr.waitFor();
+    ok((await myTr.locator('.item-summary').textContent()).includes('測試報告：成功大學 圓盤系統施工架 48.6'), 'test report: card summary names the report');
+    await myTr.locator('.item-head').click();
+    await myTr.locator('.tr-block').waitFor();
+    ok((await myTr.locator('.tr-block').textContent()).includes('施工架') && await myTr.locator('.tr-path').count() === 0 && await myTr.locator('.items-full').count() === 0,
+       'test report: applicant sees the report but not the NAS path');
+    await pt.context().close();
+
+    // 文管：待發放卡片直接顯示網路磁碟路徑，可以複製
+    await pool.query(`update public.requests set status = '待文管發放', stage1_result = '已核准', stage2_result = '已核准', stage1_at = now(), stage2_at = now() where id = $1`, [trReq.id]);
+    const pd = await openAs(DCC, PAGE + '?tab=issue');
+    const dTr = pd.locator('#issue-list .request-item', { hasText: trReq.doc_no });
+    await dTr.locator('.tr-quick .tr-path').waitFor();
+    ok((await dTr.locator('.tr-quick .tr-path code').textContent()).startsWith('\\\\Sucoot-rs1619\\管理部-新\\開發部\\材質及測試資料\\') &&
+       await dTr.locator('.tr-quick .copy-btn').isVisible(), 'test report: dcc sees the NAS path with a copy button');
+    if (process.env.SHOT_DIR) await dTr.screenshot({ path: process.env.SHOT_DIR + '/test-report-dcc.png' });
+    await pool.query(`update public.requests set status = '已撤回' where id = $1`, [trReq.id]);
+    await pd.context().close();
+
+    // 系統管理員：測試報告清單（含路徑）可以新增、停用
+    const pm = await openAs(ADM, PAGE + '?tab=admin');
+    await pm.click('#admin-tab-products');
+    await pm.waitForSelector('#trm-list .trm-row');
+    ok(await pm.locator('#trm-list .trm-row').count() === 2 && (await pm.textContent('#trm-list')).includes('\\\\Sucoot-rs1619'), 'test report: admin sees the list with paths');
+    await pm.click('#trm-add');
+    await pm.fill('.trm-editing .trm-category', '支撐架');
+    await pm.fill('.trm-editing .trm-name', '示範委外支撐架');
+    await pm.fill('.trm-editing .trm-source', '示範實驗室');
+    await pm.fill('.trm-editing .trm-path', '\\\\nas\\示範');
+    await pm.click('.trm-editing .trm-save');
+    await pm.waitForFunction(() => document.querySelectorAll('#trm-list .trm-row').length === 3);
+    ok((await pool.query(`select count(*)::int n from public.test_reports where name = '示範委外支撐架' and active`)).rows[0].n === 1, 'test report: admin adds a report');
+    if (process.env.SHOT_DIR) await pm.locator('#trm-block').screenshot({ path: process.env.SHOT_DIR + '/test-report-admin.png' });
+    const newRow = pm.locator('#trm-list .trm-row', { hasText: '示範委外支撐架' });
+    await newRow.locator('.trm-edit').click();
+    await pm.locator('.trm-editing .trm-active .switch').uncheck();
+    await pm.click('.trm-editing .trm-save');
+    await pm.waitForSelector('#trm-list .trm-row.is-off');
+    ok((await pool.query(`select active from public.test_reports where name = '示範委外支撐架'`)).rows[0].active === false, 'test report: admin deactivates a report');
+    await pm.context().close();
+  }
+
   for (const w of [320, 375, 414, 768, 1024, 1280, 1440]) {
     for (const [view, uid, url, sel] of VIEWS) {
       const p = await openAt(uid, url, w, sel);

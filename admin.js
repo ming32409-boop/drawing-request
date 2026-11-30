@@ -430,8 +430,109 @@
       document.getElementById("admin-tab-" + k).setAttribute("aria-selected", String(which === k));
       document.getElementById("admin-" + k).hidden = which !== k;
     });
-    if (which === "products") loadProductSummary();
+    if (which === "products") { loadProductSummary(); loadTestReportsAdmin(); }
     if (which === "errors") { loadBackup(); loadErrors(); }
+  }
+
+  // ---------- 測試報告清單 ----------
+  var trmRows = [];
+  async function loadTestReportsAdmin() {
+    var r = await Promise.all([
+      ctx.client.from("test_reports").select("id, category, name, source, active, sort_order").order("sort_order").order("id"),
+      ctx.client.rpc("test_report_paths"),
+    ]);
+    var list = document.getElementById("trm-list");
+    if (r[0].error || r[1].error) {
+      list.replaceChildren(C.el("li", "empty", "無法讀取測試報告清單：" + errText(r[0].error || r[1].error)));
+      return;
+    }
+    var paths = {};
+    (r[1].data || []).forEach(function (x) { paths[x.id] = x.path; });
+    trmRows = r[0].data.map(function (t) { return Object.assign({}, t, { path: paths[t.id] || "" }); });
+    renderTestReportsAdmin();
+  }
+  function renderTestReportsAdmin(editId) {
+    var list = document.getElementById("trm-list");
+    list.replaceChildren();
+    document.getElementById("trm-n").textContent = trmRows.length ? String(trmRows.length) : "";
+    if (!trmRows.length && editId !== "new") list.appendChild(C.el("li", "empty", "清單是空的。"));
+    trmRows.forEach(function (t) { list.appendChild(editId === t.id ? trmEditor(t) : trmView(t)); });
+    if (editId === "new") list.appendChild(trmEditor({ id: null, category: "", name: "", source: "", path: "", active: true }));
+  }
+  function trmView(t) {
+    var li = C.el("li", "trm-row" + (t.active ? "" : " is-off"));
+    var main = C.el("div", "trm-main");
+    var name = C.el("p", "tr-item-name");
+    name.appendChild(C.el("span", "tr-item-cat", t.category));
+    name.appendChild(document.createTextNode((t.source ? t.source + " " : "") + t.name));
+    if (!t.active) name.appendChild(C.el("span", "badge", "已停用"));
+    main.appendChild(name);
+    main.appendChild(C.el("p", "trm-path", t.path || "（沒有填路徑）"));
+    li.appendChild(main);
+    var edit = C.el("button", "secondary small trm-edit", "編輯");
+    edit.type = "button";
+    edit.addEventListener("click", function () { renderTestReportsAdmin(t.id); });
+    li.appendChild(edit);
+    return li;
+  }
+  function trmEditor(t) {
+    var li = C.el("li", "trm-row trm-editing");
+    var form = C.el("div", "trm-form");
+    function field(label, key, ph, list) {
+      var id = "trm-" + key + "-" + (t.id || "new");
+      var lab = C.el("label", "trm-label", label);
+      lab.setAttribute("for", id);
+      var input = C.el("input", "trm-" + key);
+      input.type = "text"; input.id = id; input.value = t[key] || ""; input.placeholder = ph || "";
+      if (list) input.setAttribute("list", "trm-cats");
+      form.appendChild(lab);
+      form.appendChild(input);
+      return input;
+    }
+    var cats = C.el("datalist");
+    cats.id = "trm-cats";
+    trmRows.map(function (x) { return x.category; }).concat(["施工架", "支撐架"]).filter(function (v, i, a) { return a.indexOf(v) === i; })
+      .forEach(function (c) { var o = C.el("option"); o.value = c; cats.appendChild(o); });
+    form.appendChild(cats);
+    var cat = field("分類", "category", "例如：施工架、支撐架", true);
+    var name = field("報告名稱", "name", "例如：圓盤系統施工架 48.6");
+    var src = field("試驗單位", "source", "例如：成功大學");
+    var path = field("網路磁碟路徑", "path", "\\\\伺服器\\資料夾\\…");
+    var act = C.el("label", "switch-row compact trm-active");
+    var at = C.el("span", "switch-text");
+    at.appendChild(C.el("span", "switch-title", "啟用"));
+    at.appendChild(C.el("span", "switch-desc", "停用後同仁不能再選，舊申請不受影響。"));
+    act.appendChild(at);
+    var sw = C.el("input", "switch");
+    sw.type = "checkbox"; sw.setAttribute("role", "switch"); sw.checked = t.active !== false;
+    act.appendChild(sw);
+    form.appendChild(act);
+    var err = C.el("p", "field-error");
+    form.appendChild(err);
+    var actions = C.el("div", "trm-actions");
+    var cancel = C.el("button", "secondary small", "取消");
+    cancel.type = "button";
+    cancel.addEventListener("click", function () { renderTestReportsAdmin(); });
+    var save = C.el("button", "primary small trm-save", "儲存");
+    save.type = "button";
+    save.addEventListener("click", async function () {
+      if (!cat.value.trim() || !name.value.trim()) { err.textContent = "請填寫分類與報告名稱。"; return; }
+      save.disabled = true;
+      var res = await ctx.client.rpc("admin_save_test_report", {
+        p_id: t.id, p_category: cat.value.trim(), p_name: name.value.trim(),
+        p_source: src.value.trim() || null, p_path: path.value.trim() || null, p_active: sw.checked,
+      });
+      save.disabled = false;
+      if (res.error) { err.textContent = errText(res.error); return; }
+      C.showMessage(document.getElementById("trm-message"), "success", "已儲存「" + name.value.trim() + "」。");
+      loadTestReportsAdmin();
+    });
+    actions.appendChild(cancel);
+    actions.appendChild(save);
+    form.appendChild(actions);
+    li.appendChild(form);
+    setTimeout(function () { cat.focus(); }, 0);
+    return li;
   }
 
   // ---------- 自動備份 ----------
@@ -670,6 +771,7 @@
     document.getElementById("admin-tab-products").addEventListener("click", function () { selectTab("products"); });
     document.getElementById("admin-tab-errors").addEventListener("click", function () { selectTab("errors"); });
     document.getElementById("backup-token-btn").addEventListener("click", newBackupToken);
+    document.getElementById("trm-add").addEventListener("click", function () { renderTestReportsAdmin("new"); });
     document.getElementById("product-file").addEventListener("change", onFile);
     document.getElementById("product-import").addEventListener("click", importProducts);
     document.getElementById("admin-dept-add").addEventListener("submit", addDept);

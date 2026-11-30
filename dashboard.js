@@ -337,7 +337,7 @@
   // ---------- 匯出 Excel（CSV，加 BOM 讓 Excel 正確顯示中文） ----------
   var EXPORT_COLUMNS = [
     ["doc_no", "單號"], ["created_at", "申請時間"], ["applicant", "申請人"], ["department", "部門"],
-    ["data_types", "申請資料別"], ["items", "品號／零件名稱／規格"], ["purpose", "申請用途"], ["is_external", "外部用途"],
+    ["data_types", "申請資料別"], ["items", "品號／零件名稱／規格"], ["test_reports", "測試報告"], ["purpose", "申請用途"], ["is_external", "外部用途"],
     ["formats", "需求格式"], ["need_date", "需要日期"], ["external_note", "外發對象／備註"], ["status", "狀態"],
     ["stage1_result", "第一關"], ["stage1_by", "第一關簽核人"], ["stage1_at", "第一關時間"], ["stage1_reason", "第一關駁回原因"],
     ["stage2_result", "第二關"], ["stage2_by", "第二關簽核人"], ["stage2_at", "第二關時間"], ["stage2_reason", "第二關駁回原因"],

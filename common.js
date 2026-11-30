@@ -38,6 +38,46 @@
     todayTaipei: function () {
       return dateFmt.format(new Date());
     },
+    // ---------- 測試報告 ----------
+    testReportNames: function (r) {
+      var list = (r && r.request_test_reports || []).map(function (t) { return (t.source ? t.source + " " : "") + t.name; });
+      if (r && r.test_report_other) list.push("其他：" + r.test_report_other);
+      return list;
+    },
+    // 明細裡的「測試報告」清單；paths（文管、系統管理員才有）＝{ 報告id: 網路磁碟路徑 }，有的話附上路徑與複製鈕
+    testReportBlock: function (r, paths) {
+      var C = window.Common;
+      var trs = (r && r.request_test_reports) || [];
+      if (!trs.length && !(r && r.test_report_other)) return document.createDocumentFragment();
+      var box = C.el("div", "tr-block");
+      box.appendChild(C.el("p", "tr-block-title", "測試報告"));
+      var ul = C.el("ul", "tr-items");
+      trs.slice().sort(function (a, b) { return a.category < b.category ? -1 : a.category > b.category ? 1 : 0; }).forEach(function (t) {
+        var li = C.el("li", "tr-item");
+        var head = C.el("p", "tr-item-name");
+        head.appendChild(C.el("span", "tr-item-cat", t.category));
+        head.appendChild(document.createTextNode((t.source ? t.source + " " : "") + t.name));
+        li.appendChild(head);
+        var path = paths && paths[t.report_id];
+        if (path) {
+          var pr = C.el("p", "tr-path");
+          pr.appendChild(C.el("code", "", path));
+          pr.appendChild(C.copyButton(path, "複製路徑"));
+          li.appendChild(pr);
+        }
+        ul.appendChild(li);
+      });
+      if (r.test_report_other) {
+        var li = C.el("li", "tr-item");
+        var head = C.el("p", "tr-item-name");
+        head.appendChild(C.el("span", "tr-item-cat", "其他"));
+        head.appendChild(document.createTextNode(r.test_report_other));
+        li.appendChild(head);
+        ul.appendChild(li);
+      }
+      box.appendChild(ul);
+      return box;
+    },
     // 需求格式含 3D 原始檔（可直接修改與重製，外流風險最高）
     SOURCE_FORMAT: "3D 原始檔",
     hasSource: function (r) {
@@ -363,12 +403,15 @@
     itemsSummary: function (r) {
       var rows = typeof r === "object" ? this.itemRows(r) : null;
       if (rows) return rows[0].code + "　" + rows[0].name + (rows.length > 1 ? "（另 " + (rows.length - 1) + " 筆）" : "");
+      var trs = typeof r === "object" ? this.testReportNames(r) : [];
+      if (trs.length) return "測試報告：" + trs[0] + (trs.length > 1 ? "（另 " + (trs.length - 1) + " 份）" : "");
       var lines = String(typeof r === "object" ? r.items : r || "").split("\n").filter(function (l) { return l.trim(); });
       return (lines[0] || "") + (lines.length > 1 ? "（另 " + (lines.length - 1) + " 筆）" : "");
     },
     // 逐筆品項表：品號、品名／規格、備註；手動輸入的品號加上標示。舊申請顯示原本的文字
     itemTable: function (r) {
       var rows = this.itemRows(r);
+      if (!rows && this.testReportNames(r).length) return document.createDocumentFragment();   // 只申請測試報告：沒有產品明細
       if (!rows) {
         var pre = document.createElement("pre");
         pre.className = "items-full";

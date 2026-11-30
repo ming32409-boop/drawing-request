@@ -71,6 +71,9 @@ const rpcArgs = {
   deactivate_missing_products: `p_codes => array(select jsonb_array_elements_text($1::jsonb->'p_codes'))`,
   withdraw_request: `p_request_id => ($1::jsonb->>'p_request_id')::uuid`,
   admin_delete_user: `p_user_id => ($1::jsonb->>'p_user_id')::uuid`,
+  log_client_error: `p_message => $1::jsonb->>'p_message', p_detail => $1::jsonb->>'p_detail', p_version => $1::jsonb->>'p_version',
+    p_page => $1::jsonb->>'p_page', p_view => $1::jsonb->>'p_view', p_user_agent => $1::jsonb->>'p_user_agent'`,
+  admin_client_errors: `p_limit => ($1::jsonb->>'p_limit')::int`,
   deliver_request: `p_request_id => ($1::jsonb->>'p_request_id')::uuid, p_method => $1::jsonb->>'p_method',
     p_method_other => $1::jsonb->>'p_method_other', p_note => $1::jsonb->>'p_note'`,
   dashboard_data: `p_from => ($1::jsonb->>'p_from')::date, p_to => ($1::jsonb->>'p_to')::date`,
@@ -261,6 +264,37 @@ async function api(route) {
   await p.click('#submit-btn');
   await p.waitForSelector('#form-message.error');
   ok((await p.textContent('#form-message')).includes('尚未設定部門主管'), 'server error shown: ' + await p.textContent('#form-message'));
+  // 畫面上的錯誤自動記錄（帳號、版本、畫面、裝置）
+  for (let i = 0; i < 20 && !(await pool.query(`select 1 from public.client_errors where message like '%尚未設定部門主管%'`)).rows.length; i++) await p.waitForTimeout(100);
+  const ce = (await pool.query(`select user_id, version, page, view, user_agent, detail from public.client_errors where message like '%尚未設定部門主管%' order by id desc limit 1`)).rows[0];
+  ok(ce && ce.user_id === U.app && ce.version === pageVer && ce.page === 'index' && ce.view === '新增申請' && ce.user_agent.includes('iPhone'),
+     'client error logged with user, version, view and device');
+  // 回報問題：自動附上版本、帳號、畫面、裝置、最近的錯誤；複製後貼到群組
+  await p.click('#report-open');
+  await p.waitForSelector('.report-sheet');
+  await p.fill('#report-what', '送出時跳出紅字');
+  const rpv = await p.textContent('.report-preview');
+  ok(rpv.includes('版本：v' + pageVer) && rpv.includes('帳號：示範申請人') && rpv.includes('畫面：新增申請') && rpv.includes('裝置：iPhone・iOS') && rpv.includes('最近的錯誤：') && rpv.includes('尚未設定部門主管'),
+     'report: preview includes version, account, view, device and recent error');
+  await p.click('.report-copy');
+  await p.waitForFunction(() => document.querySelector('.report-status').textContent.includes('已複製'));
+  const repTxt = await p.evaluate(() => navigator.clipboard.readText());
+  ok(repTxt.startsWith('【圖面申請 問題回報】\n發生什麼事：送出時跳出紅字') && repTxt.includes('開啟方式：'), 'report: copied text ready to paste');
+  if (process.env.SHOT_DIR) await p.screenshot({ path: process.env.SHOT_DIR + '/report-sheet.png' });
+  await p.keyboard.press('Escape');
+  ok(await p.locator('.report-sheet').count() === 0, 'report: Esc closes');
+  // 新版提示：網站上的版本比目前新 → 下方提示更新
+  ok(await p.locator('.update-toast').count() === 0, 'update: no prompt when version is current');
+  await p.route(/\?check=/, async r => { const res = await r.fetch(); r.fulfill({ response: res, body: (await res.text()).replace(/\?v=\d+/g, '?v=999') }); });
+  await p.evaluate(() => window.Support.checkVersion());
+  await p.waitForSelector('.update-toast');
+  ok((await p.textContent('.update-toast')).includes('v999') && await p.locator('.update-toast .update-now').isVisible(), 'update: prompt shows new version with 更新 button');
+  await p.waitForTimeout(400);
+  const tb = await p.locator('.update-toast').boundingBox(), vw = p.viewportSize().width;
+  ok(tb.x >= 0 && tb.x + tb.width <= vw && Math.abs(tb.x - (vw - tb.x - tb.width)) < 2, 'update: prompt centered and fully on screen');
+  if (process.env.SHOT_DIR) await p.screenshot({ path: process.env.SHOT_DIR + '/update-toast.png' });
+  await p.unroute(/\?check=/);
+  await p.evaluate(() => document.querySelector('.update-toast').remove());
 
   // 逐筆檢查：錯誤標在那一筆，不呼叫後端；完全相同的品號不能重複，大小寫不同視為不同
   await fillItems(p, [['', '只有名稱'], ['AB-2', ''], ['AB-1', '示範甲'], ['AB-1', '示範乙'], ['ab-1', '示範丙']]);
@@ -432,6 +466,7 @@ async function api(route) {
   ok(notifyCalls > nPending && (await p2.textContent('#pending-hint')).includes('已用 LINE 通知管理員'), 'pending screen triggers admin notification');
   ok(await p2.locator('#tabs').isHidden() && await p2.locator('#view-new').isHidden(), 'inactive user: no tabs/form');
   ok(await p2.locator('.welcome-title').isVisible() && await p2.locator('#pending-hint').isVisible(), 'inactive user sees welcome screen with pending hint');
+  ok(await p2.locator('#install-open').isHidden() && await p2.locator('#report-open').isVisible(), 'inactive user: no 加到手機主畫面, 回報問題 still available');
   if (process.env.SHOT_DIR) await p2.screenshot({ path: process.env.SHOT_DIR + '/e-pending.png' });
   await b2.close();
 
@@ -996,6 +1031,13 @@ async function api(route) {
   ok((await pool.query(`select p.display_name from public.departments d join public.profiles p on p.id = d.manager_id where d.name = '採購課'`)).rows[0].display_name === '示範新同仁',
      'admin sets department manager');
   ok(!(await pa.textContent('#admin-check [data-check="managers"]')).includes('採購課'), 'launch check updates after setting a manager');
+  // 錯誤紀錄（只有管理員看得到）
+  await pa.click('#admin-tab-errors');
+  await pa.waitForSelector('#admin-error-list .error-row');
+  const er = await pa.textContent('#admin-error-list');
+  ok(er.includes('尚未設定部門主管') && er.includes('示範申請人') && er.includes('iPhone') && (await pa.textContent('#admin-errors-n')).includes('近 7 天'), 'admin: error log lists errors with who, device');
+  if (process.env.SHOT_DIR) await pa.screenshot({ path: process.env.SHOT_DIR + '/admin-errors.png', fullPage: true });
+  await pa.click('#admin-tab-depts');
   // 停用部門主管前要先換人
   await pa.click('#admin-tab-users');
   await pa.click(`.user-row[data-id="${NEWBIE}"] .user-head`);

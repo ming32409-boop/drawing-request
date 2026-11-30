@@ -355,6 +355,24 @@ import concurrent.futures as cf
 with cf.ThreadPoolExecutor(8) as ex:
     nos = list(ex.map(lambda _: val(submit(U['app'], QC), U['app']), range(8)))
 ok(len(set(nos)) == 8 and all(n.startswith('DOC-') for n in nos), 'concurrent submits get unique doc numbers')
+# 自動記錄畫面錯誤（015）
+ok(val("select log_client_error('無法連線到伺服器', 'TypeError: Failed to fetch', '27', 'index', '我的申請', 'Mozilla/5.0 (iPhone)')", U['app']) == 't', 'client error: logged by a user')
+ok(val("select log_client_error('登入失敗：LINE 登入已過期', null, '27', 'index', null, 'x')", None, role='anon') == 't', 'client error: logged before sign-in (anon)')
+ok(val("select log_client_error('   ')", U['app']) == 'f', 'client error: empty message ignored')
+val(f"select log_client_error(repeat('長', 500), repeat('x', 5000), '27')", U['app'])
+ok(val(f"select length(message)||'/'||length(detail) from client_errors where user_id = '{U['app']}' order by id desc limit 1", role=None) == '300/2000', 'client error: long text trimmed')
+expect_err("select count(*) from client_errors", U['admin'], 'permission denied', 'client error: table not readable directly')
+expect_err("select admin_client_errors()", U['app'], '只有系統管理員', 'client error: only admins can view')
+expect_err("select admin_client_errors()", None, 'permission denied', 'client error: anon cannot view', role='anon')
+ok(val("select (admin_client_errors()->'rows'->0->>'display_name')||'|'||(admin_client_errors()->>'week')", U['admin']) == '示範app|3', 'client error: admin sees newest first with name and weekly count')
+val(f"insert into client_errors (user_id, message) select '{U['app2']}', 'x' from generate_series(1, 30)", role=None)
+ok(val("select log_client_error('第 31 筆')", U['app2']) == 'f', 'client error: 30 per user per hour')
+val("insert into client_errors (message) select 'x' from generate_series(1, 60)", role=None)
+ok(val("select log_client_error('未登入第 61 筆')", None, role='anon') == 'f', 'client error: 60 anonymous per hour')
+val("update client_errors set created_at = now() - interval '91 days' where message = 'x'", role=None)
+val("select log_client_error('清理舊紀錄')", U['qcmgr'])
+ok(val("select count(*) from client_errors where message = 'x'", role=None) == '0', 'client error: older than 90 days removed')
+
 # 系統管理員刪除帳號（014）：只能刪沒有紀錄的帳號
 GONE = str(uuid.uuid4())
 val(f"insert into auth.users values ('{GONE}'); insert into profiles (id,line_user_id,display_name,active) values ('{GONE}','U{uuid.uuid4().hex}','示範誤登入',false);", role=None)
@@ -378,7 +396,7 @@ keep = val("select (select count(*) from profiles)||'/'||(select count(*) from d
 ok(int(val("select count(*) from requests", role=None)) > 0 and int(val("select count(*) from notifications", role=None)) > 0, 'reset: there is test data before')
 r = subprocess.run(['psql','-h',P,'-p',PORT,'-U','postgres','-d',DB,'-q','-v','ON_ERROR_STOP=1','-f',os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','supabase','reset_test_data.sql')],capture_output=True,text=True)
 ok(r.returncode == 0, 'reset: script runs' + ('' if r.returncode == 0 else ' ' + r.stderr[-200:]))
-ok(val("select (select count(*) from requests)+(select count(*) from request_items)+(select count(*) from request_events)+(select count(*) from notifications)+(select count(*) from doc_counters)+(select count(*) from login_codes)", role=None) == '0', 'reset: requests, items, events, notifications, counters, login codes cleared')
+ok(val("select (select count(*) from requests)+(select count(*) from request_items)+(select count(*) from request_events)+(select count(*) from notifications)+(select count(*) from doc_counters)+(select count(*) from login_codes)+(select count(*) from client_errors)", role=None) == '0', 'reset: requests, items, events, notifications, counters, login codes, client errors cleared')
 ok(val("select (select count(*) from profiles)||'/'||(select count(*) from departments)||'/'||(select count(*) from products)||'/'||(select count(*) from departments where manager_id is not null)", role=None) == keep, 'reset: accounts, departments (with managers), products kept (' + keep + ')')
 ok(val(submit(U['app'], QC), U['app']).endswith('-001'), 'reset: next doc number starts from 001')
 

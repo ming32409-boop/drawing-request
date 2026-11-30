@@ -1,7 +1,7 @@
 -- =====================================================================
 -- 清除測試資料（正式上線前執行一次；不是資料庫更新，平常不要執行）
 --
--- 會清掉：所有申請單、逐筆品項、簽核紀錄、LINE 通知紀錄、登入碼、單號流水號
+-- 會清掉：所有申請單、逐筆品項、簽核紀錄、LINE 通知紀錄、登入碼、畫面錯誤紀錄、單號流水號
 --         （下一張單號會從 001 重新開始）
 -- 會保留：帳號與角色、部門與部門主管、產品主檔
 --
@@ -20,6 +20,7 @@ delete from public.requests;
 delete from public.doc_counters;
 delete from public.login_codes;
 delete from public.login_code_failures;
+delete from public.client_errors;
 
 commit;
 
@@ -29,6 +30,7 @@ union all select '逐筆品項', count(*) from public.request_items
 union all select '簽核紀錄', count(*) from public.request_events
 union all select 'LINE 通知紀錄', count(*) from public.notifications
 union all select '登入碼', count(*) from public.login_codes
+union all select '畫面錯誤紀錄', count(*) from public.client_errors
 union all select '帳號（保留）', count(*) from public.profiles
 union all select '部門（保留）', count(*) from public.departments
 union all select '產品主檔（保留）', count(*) from public.products;

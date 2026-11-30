@@ -440,3 +440,38 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
   display: inline-flex; align-items: center; min-height: 44px; margin-top: 16px; padding: 0 8px;
   color: var(--ink-2); font-size: var(--fs-label); text-decoration: underline; text-underline-offset: 3px;
 }
+
+/* 頁尾：回報問題、加到手機主畫面、版本 */
+.foot-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 4px; }
+
+/* 回報問題 */
+.report-what { width: 100%; margin-top: 14px; min-height: 84px; }
+.report-preview {
+  margin: 10px 0 0; padding: 10px 12px; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md);
+  color: var(--ink-2); font-family: var(--mono); font-size: var(--fs-small); line-height: 1.65;
+}
+.report-status { margin-top: 10px; color: var(--ok); font-size: var(--fs-small); min-height: 1em; }
+.report-status:empty { display: none; }
+
+/* 新版提示 */
+.update-toast {
+  position: fixed; left: 0; right: 0; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 55; margin: 0 auto;
+  display: flex; align-items: center; gap: 12px; width: fit-content; max-width: calc(100% - 24px);
+  padding: 10px 10px 10px 16px; border-radius: var(--r-lg); background: var(--ink); color: var(--bg);
+  box-shadow: var(--shadow-pop); font-size: var(--fs-label); line-height: 1.5; animation: sheet-up 0.28s var(--ease) both;
+}
+.update-toast .update-now { flex: none; background: var(--bg); color: var(--ink); border-color: transparent; }
+.update-toast .update-now:hover:not(:disabled) { background: var(--surface-2); }
+
+/* 管理設定：錯誤紀錄 */
+#admin-errors-n { font-family: var(--font); letter-spacing: 0; }
+.error-row { padding: 12px 0; border-top: 1px solid var(--line); }
+.error-row:first-child { border-top: 0; }
+.error-meta { color: var(--ink-3); font-family: var(--mono); font-size: var(--fs-overline); letter-spacing: 0.02em; }
+.error-msg { margin-top: 4px; font-weight: 600; font-size: var(--fs-body-md); line-height: 1.55; word-break: break-word; }
+.error-where { margin-top: 2px; color: var(--ink-3); font-size: var(--fs-small); }
+.error-detail { margin-top: 6px; font-size: var(--fs-small); color: var(--ink-3); }
+.error-detail summary { cursor: pointer; min-height: 32px; display: inline-flex; align-items: center; }
+.error-detail pre { margin: 4px 0 0; padding: 8px 10px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; background: var(--surface-2); border-radius: var(--r-sm); font-family: var(--mono); font-size: 0.75rem; white-space: pre-wrap; word-break: break-all; }
+@media (pointer: coarse) { .error-detail summary { min-height: 44px; } }

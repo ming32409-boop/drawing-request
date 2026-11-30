@@ -16,8 +16,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="圖面申請">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="theme.css?v=27">
-  <link rel="stylesheet" href="dashboard.css?v=27">
+  <link rel="stylesheet" href="theme.css?v=28">
+  <link rel="stylesheet" href="dashboard.css?v=28">
 </head>
 <body>
   <div class="viz-root">
@@ -158,16 +158,23 @@
         </div>
       </div>
     </main>
-    <p class="app-version dash-version" data-app-version></p>
+    <div class="dash-foot">
+      <button type="button" id="report-open" class="link-btn">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H7l-3 2.5v-2.5h-.5a1 1 0 0 1-1-1z"/><path d="M8 5v2.6M8 9.3v.01"/></svg>
+        回報問題
+      </button>
+      <p class="app-version" data-app-version></p>
+    </div>
     <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
   </div>
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="config.js?v=27"></script>
-  <script src="auth.js?v=27"></script>
-  <script src="common.js?v=27"></script>
-  <script src="dashboard.js?v=27"></script>
-  <script src="pwa.js?v=27"></script>
+  <script src="config.js?v=28"></script>
+  <script src="auth.js?v=28"></script>
+  <script src="common.js?v=28"></script>
+  <script src="support.js?v=28"></script>
+  <script src="dashboard.js?v=28"></script>
+  <script src="pwa.js?v=28"></script>
 </body>
 </html>

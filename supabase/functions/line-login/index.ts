@@ -7,6 +7,10 @@
 //      新使用者預設「未啟用」，要由系統管理員啟用後才能送出申請。
 //   4. 產生 Supabase 登入 session（access token、refresh token）回傳給網頁。
 //
+// 另一種登入：手機主畫面 App（PWA）送 {"login_code": "ABCD-EFGH"}。
+//   登入碼由已登入的人在 LINE 裡取得（資料庫函式 create_login_code），10 分鐘內有效、只能用一次；
+//   這裡呼叫 redeem_login_code 兌換，成功就登入同一個帳號。
+//
 // 部署設定：這個函式要關閉「Verify JWT」，因為呼叫時使用者還沒登入。
 // 機密：只使用 Supabase 自動提供的環境變數，不需要也不可以把任何金鑰寫進程式。
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -133,25 +137,69 @@ async function ensureUser(admin: SupabaseClient, line: LineProfile): Promise<{ i
   return { id: userId!, email };
 }
 
+// 用 magic link 的 token 換成登入 session（不寄信）
+async function issueSession(deps: Deps, admin: SupabaseClient, url: string, pub: string, email: string) {
+  const { data: link, error: linkError } = await admin.auth.admin.generateLink({ type: "magiclink", email });
+  const tokenHash = link?.properties?.hashed_token;
+  if (!tokenHash) throw new Error("產生登入資訊失敗：" + (linkError?.message ?? "未知錯誤"));
+  const anon = deps.createClient(url, pub, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: deps.fetch } });
+  const { data: verified, error: verifyError } = await anon.auth.verifyOtp({ type: "magiclink", token_hash: tokenHash });
+  if (!verified?.session) throw new Error("建立登入失敗：" + (verifyError?.message ?? "未知錯誤"));
+  return {
+    access_token: verified.session.access_token,
+    refresh_token: verified.session.refresh_token,
+    expires_at: verified.session.expires_at,
+  };
+}
+
+type Redeemed = { user_id?: string; line_user_id?: string; error?: string } | null;
+
 export async function handle(req: Request, deps: Deps): Promise<Response> {
   const origin = req.headers.get("Origin");
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(origin) });
   if (req.method !== "POST") return json({ error: "只接受 POST" }, 405, origin);
   if (origin && !ALLOWED_ORIGINS.includes(origin)) return json({ error: "不允許的來源" }, 403, origin);
 
-  let idToken: unknown;
+  let idToken: unknown, loginCode: unknown;
   try {
-    idToken = (await req.json())?.id_token;
+    const body = await req.json();
+    idToken = body?.id_token;
+    loginCode = body?.login_code;
   } catch {
     return json({ error: "格式錯誤" }, 400, origin);
-  }
-  if (typeof idToken !== "string" || idToken.length < 20 || idToken.length > 5000) {
-    return json({ error: "缺少 LINE ID token" }, 400, origin);
   }
 
   const url = deps.env("SUPABASE_URL");
   const secret = serviceKey(deps.env);
   const pub = publicKey(deps.env);
+
+  if (loginCode !== undefined) {
+    if (typeof loginCode !== "string" || !/^[0-9A-Za-z\s-]{8,16}$/.test(loginCode)) {
+      return json({ error: "登入碼格式不對，請輸入 8 碼英數字", code: "invalid_login_code" }, 400, origin);
+    }
+    if (!url || !secret || !pub) return json({ error: "伺服器設定不完整" }, 500, origin);
+    const admin = deps.createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: deps.fetch } });
+    try {
+      const { data, error } = await admin.rpc("redeem_login_code", { p_code: loginCode });
+      if (error) throw new Error("兌換登入碼失敗：" + error.message);
+      const r = data as Redeemed;
+      if (r?.error === "throttled") {
+        return json({ error: "嘗試次數太多，請 10 分鐘後再試", code: "throttled" }, 429, origin);
+      }
+      if (!r?.line_user_id) {
+        return json({ error: "登入碼錯誤、已過期或已使用，請在 LINE 裡重新取得", code: "invalid_login_code" }, 401, origin);
+      }
+      const email = `${r.line_user_id.toLowerCase()}@${PSEUDO_EMAIL_DOMAIN}`;
+      return json(await issueSession(deps, admin, url, pub, email), 200, origin);
+    } catch (err) {
+      console.error(err);
+      return json({ error: err instanceof Error ? err.message : "登入失敗" }, 500, origin);
+    }
+  }
+
+  if (typeof idToken !== "string" || idToken.length < 20 || idToken.length > 5000) {
+    return json({ error: "缺少 LINE ID token" }, 400, origin);
+  }
   if (!url || !secret || !pub) return json({ error: "伺服器設定不完整" }, 500, origin);
 
   const channelId = deps.env("LINE_LOGIN_CHANNEL_ID") ?? DEFAULT_LINE_CHANNEL_ID;
@@ -163,19 +211,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
   try {
     const user = await ensureUser(admin, line);
-    const { data: link, error: linkError } = await admin.auth.admin.generateLink({ type: "magiclink", email: user.email });
-    const tokenHash = link?.properties?.hashed_token;
-    if (!tokenHash) throw new Error("產生登入資訊失敗：" + (linkError?.message ?? "未知錯誤"));
-
-    const anon = deps.createClient(url, pub, options);
-    const { data: verified, error: verifyError } = await anon.auth.verifyOtp({ type: "magiclink", token_hash: tokenHash });
-    if (!verified?.session) throw new Error("建立登入失敗：" + (verifyError?.message ?? "未知錯誤"));
-
-    return json({
-      access_token: verified.session.access_token,
-      refresh_token: verified.session.refresh_token,
-      expires_at: verified.session.expires_at,
-    }, 200, origin);
+    return json(await issueSession(deps, admin, url, pub, user.email), 200, origin);
   } catch (err) {
     console.error(err);
     return json({ error: err instanceof Error ? err.message : "登入失敗" }, 500, origin);

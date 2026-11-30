@@ -324,6 +324,32 @@ ok(val("select dashboard_categories('2000-01-01', '2000-01-31')->>'total'", U['d
 expect_err("select dashboard_categories()", U['app'], '沒有權限', 'categories: applicant denied')
 expect_err("select dashboard_categories()", None, 'permission denied', 'categories: anon denied', role='anon')
 
+# 手機主畫面 App 的一次性登入碼（013）
+code = val("select create_login_code()->>'code'", U['app'])
+ok(len(code) == 8 and all(ch in '23456789ABCDEFGHJKMNPQRSTUVWXYZ' for ch in code), 'login code: 8 chars without ambiguous letters (' + code + ')')
+ok(val(f"select count(*) from login_codes where code_hash = '{code}'", role=None) == '0', 'login code: only the hash is stored')
+expect_err("select count(*) from login_codes", U['app'], 'permission denied', 'login code: table not readable by users')
+expect_err(f"select redeem_login_code('{code}')", U['app'], 'permission denied', 'login code: users cannot redeem')
+expect_err("select create_login_code()", None, 'permission denied', 'login code: anon cannot create', role='anon')
+lid = val(f"select line_user_id from profiles where id = '{U['app']}'", role=None)
+ok(val(f"select redeem_login_code('{code[:4].lower()}-{code[4:]}')->>'line_user_id'", role='service_role') == lid, 'login code: redeem (dash and lowercase ok) returns the LINE user')
+ok(val(f"select coalesce(redeem_login_code('{code}')::text, 'null')", role='service_role') == 'null', 'login code: single use')
+c1 = val("select create_login_code()->>'code'", U['app2'])
+c2 = val("select create_login_code()->>'code'", U['app2'])
+ok(val(f"select coalesce(redeem_login_code('{c1}')::text, 'null')", role='service_role') == 'null', 'login code: getting a new code voids the old one')
+ok(val(f"select redeem_login_code('{c2}')->>'user_id'", role='service_role') == U['app2'], 'login code: newest code works')
+c3 = val("select create_login_code()->>'code'", U['qcmgr'])
+val("update login_codes set expires_at = now() - interval '1 second' where used_at is null", role=None)
+ok(val(f"select coalesce(redeem_login_code('{c3}')::text, 'null')", role='service_role') == 'null', 'login code: expired code refused')
+val("insert into login_code_failures (at) select now() from generate_series(1, 30)", role=None)
+c4 = val("select create_login_code()->>'code'", U['qcmgr'])
+ok(val(f"select redeem_login_code('{c4}')->>'error'", role='service_role') == 'throttled', 'login code: too many failures pauses redeeming')
+val("delete from login_code_failures", role=None)
+ok(val(f"select redeem_login_code('{c4}')->>'user_id'", role='service_role') == U['qcmgr'], 'login code: works again after the pause')
+val(f"update login_codes set created_at = now() where user_id = '{U['dcc1']}'", role=None)
+val(f"insert into login_codes (code_hash, user_id, expires_at) select 'h' || g, '{U['dcc1']}', now() from generate_series(1, 10) g", role=None)
+expect_err("select create_login_code()", U['dcc1'], '太頻繁', 'login code: rate limited to 10 per hour')
+
 # concurrency of doc numbers
 import concurrent.futures as cf
 with cf.ThreadPoolExecutor(8) as ex:

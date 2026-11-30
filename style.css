@@ -559,3 +559,16 @@ label, legend {
 .doc-row .copy-btn, .delivery-note .copy-btn { margin-left: 0; }
 .delivery-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 @media (prefers-reduced-motion: reduce) { .form-actions .primary.is-sent::before { display: none; } }
+
+/* ---------- 頁尾：加到手機主畫面 ---------- */
+.app-foot {
+  display: flex; justify-content: center; margin-top: -48px;
+  padding: 0 16px calc(28px + env(safe-area-inset-bottom));
+}
+.link-btn {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
+  border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink-2);
+  font-size: var(--fs-label); font-weight: 600; letter-spacing: 0.02em;
+}
+.link-btn svg { width: 16px; height: 16px; flex: none; }
+.link-btn:hover { color: var(--ink); background: var(--surface-2); }

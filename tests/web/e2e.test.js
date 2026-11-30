@@ -15,7 +15,7 @@ const pool = new Pool({ host: process.env.PGHOST || 'localhost', port: Number(pr
   user: process.env.PGUSER || 'postgres', database: process.argv[2], max: 4 });
 
 // 靜態網頁伺服器（只提供儲存庫根目錄的檔案）
-const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css' };
+const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const server = http.createServer((req, res) => {
   const file = path.join(ROOT, decodeURIComponent(new URL(req.url, PAGE).pathname).replace(/\/$/, '/index.html'));
   if (!file.startsWith(ROOT) || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
@@ -98,7 +98,25 @@ async function api(route) {
       }
       notifyCalls++; return reply({ sent: 0, failed: 0 });
     }
-    if (u.pathname === '/functions/v1/line-login') return reply({ access_token: jwtFor(global.CURRENT), refresh_token: 'r', expires_at: 9999999999 });
+    if (u.pathname === '/functions/v1/line-login') {
+      // 主畫面 App 的登入碼：以後端身分兌換（和 Edge Function 一樣呼叫 redeem_login_code）
+      const body = JSON.parse(q.postData() || '{}');
+      if (body.login_code !== undefined) {
+        global.CODE_LOGINS = (global.CODE_LOGINS || 0) + 1;
+        const c = await pool.connect();
+        let r;
+        try {
+          await c.query('begin'); await c.query('set local role service_role');
+          r = (await c.query('select public.redeem_login_code($1) as v', [body.login_code])).rows[0].v;
+          await c.query('commit');
+        } finally { c.release(); }
+        if (!r || !r.line_user_id) return reply({ error: '登入碼錯誤、已過期或已使用，請在 LINE 裡重新取得', code: 'invalid_login_code' }, 401);
+        const id = (await pool.query('select id from public.profiles where line_user_id = $1', [r.line_user_id])).rows[0].id;
+        return reply({ access_token: jwtFor(id), refresh_token: 'r', expires_at: 9999999999 });
+      }
+      global.LINE_LOGINS = (global.LINE_LOGINS || 0) + 1;
+      return reply({ access_token: jwtFor(global.CURRENT), refresh_token: 'r', expires_at: 9999999999 });
+    }
     if (u.pathname === '/auth/v1/user') return reply({ id: uid, aud: 'authenticated', role: 'authenticated' });
     if (u.pathname.startsWith('/auth/v1/logout')) return route.fulfill({ status: 204, headers: H });
     // 管理設定：列出全部帳號、修改角色、部門的新增與修改（都以登入者身分執行，權限與觸發器都是真的）
@@ -159,6 +177,7 @@ async function api(route) {
     }
     const m = u.pathname.match(/^\/rest\/v1\/rpc\/(\w+)$/);
     if (m && m[1] === 'product_summary') return reply((await asUser(uid, 'select public.product_summary() as v'))[0].v);
+    if (m && m[1] === 'create_login_code') return reply((await asUser(uid, 'select public.create_login_code() as v'))[0].v);
     if (m && m[1] === 'export_requests') {
       return reply(await asUser(uid, `select * from public.export_requests(p_from => ($1::jsonb->>'p_from')::date, p_to => ($1::jsonb->>'p_to')::date)`, [q.postData()]));
     }
@@ -1016,6 +1035,115 @@ async function api(route) {
       await p.context().close();
     }
   }
+  // ===== 手機主畫面 App（PWA） =====
+  const man = JSON.parse(fs.readFileSync(ROOT + '/manifest.webmanifest', 'utf8'));
+  const pngSize = f => { const b = fs.readFileSync(ROOT + '/' + f); return b.readUInt32BE(16) + 'x' + b.readUInt32BE(20); };
+  ok(man.display === 'standalone' && man.start_url === './' && man.scope === './' && man.short_name === '圖面申請', 'manifest: standalone app scoped to the site');
+  ok(man.icons.every(i => fs.existsSync(ROOT + '/' + i.src) && pngSize(i.src) === i.sizes) && man.icons.some(i => i.purpose === 'maskable'),
+    'manifest: icons exist with declared sizes (incl. maskable)');
+  ok(pngSize('icons/apple-touch-icon.png') === '180x180', 'apple touch icon 180x180');
+  const swSrc = fs.readFileSync(ROOT + '/sw.js', 'utf8'), idx = fs.readFileSync(ROOT + '/index.html', 'utf8');
+  const pageV = (idx.match(/\?v=(\d+)/) || [])[1];
+  ok(swSrc.includes('var VERSION = "' + pageV + '"'), 'service worker version matches page ?v= (' + pageV + ')');
+  ok(['index.html', 'dashboard.html'].every(f => /rel="manifest"/.test(fs.readFileSync(ROOT + '/' + f, 'utf8'))), 'both pages link the manifest');
+
+  // 在 LINE 裡：加到主畫面引導（取得登入碼、用 Safari 打開）
+  const LINE_UA = devices['iPhone 13'].userAgent + ' Line/14.19.0';
+  async function pwaContext(extra, liffBody) {
+    const c = await b3.newContext({ ...devices['iPhone 13'], ...RM, ...extra });
+    await c.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: PAGE.replace(/\/$/, '') });
+    await c.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body: liffBody }));
+    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript' }));
+    await c.route(SB + '/**', api);
+    await c.addInitScript(AUTO_SHEET);
+    return c;
+  }
+  const LIFF_IN = `window.__opened=[];window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},openWindow:(o)=>window.__opened.push(o),getIDToken:()=>'fake.id.token-for-testing',getDecodedIDToken:()=>({sub:'U'+'8'.repeat(32)})};`;
+  {
+    const c = await pwaContext({ userAgent: LINE_UA }, LIFF_IN);
+    global.CURRENT = U.app;
+    const pg = await c.newPage();
+    pg.on('pageerror', e => ok(false, 'page error ' + e));
+    await pg.goto(PAGE);
+    await pg.waitForSelector('#tabs:not([hidden])');
+    ok(await pg.locator('#install-open').isVisible(), 'pwa: 加到手機主畫面 link shown in LINE');
+    await pg.click('#install-open');
+    await pg.waitForSelector('.install-sheet');
+    const steps = await pg.locator('.install-steps > li').allTextContents();
+    ok(steps.length === 4 && steps[1].includes('用 Safari 打開') && steps[2].includes('加入主畫面'), 'pwa: LINE sheet shows code → Safari → add → enter code');
+    await pg.click('.install-code-btn');
+    await pg.waitForSelector('.install-code-value');
+    const shown = (await pg.textContent('.install-code-value')).trim();
+    ok(/^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/.test(shown) && (await pg.textContent('.install-code-note')).includes('10 分鐘'), 'pwa: login code shown as XXXX-XXXX with expiry (' + shown + ')');
+    await pg.click('.install-code-row .copy-btn');
+    await pg.waitForSelector('.install-code-row .copy-btn.is-copied');
+    ok(await pg.evaluate(() => navigator.clipboard.readText()) === shown, 'pwa: login code copy button');
+    await pg.click('.install-open-ext');
+    const opened = await pg.evaluate(() => window.__opened);
+    ok(opened.length === 1 && opened[0].external === true && opened[0].url === PAGE, 'pwa: opens this page in the external browser');
+    if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/pwa-install-line.png' });
+    await pg.click('.install-actions button');
+    ok(await pg.locator('.install-sheet').count() === 0, 'pwa: install sheet closes');
+    global.PWA_CODE = shown;
+    await c.close();
+  }
+
+  // 主畫面 App（獨立視窗）：還沒登入 → 登入畫面；輸入登入碼後登入，重開不用再登入
+  const STANDALONE = `Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true });`;
+  const LIFF_OUT = `window.__lineLogin=0;window.liff={init:async()=>{},isLoggedIn:()=>false,login:()=>{window.__lineLogin++},logout:()=>{},getIDToken:()=>null,getDecodedIDToken:()=>null};`;
+  {
+    const c = await pwaContext({}, LIFF_OUT);
+    await c.addInitScript(STANDALONE);
+    global.CURRENT = U.mgr;   // 若誤走 LINE 登入，會登入成別人
+    const before = global.LINE_LOGINS || 0;
+    const pg = await c.newPage();
+    pg.on('pageerror', e => ok(false, 'page error ' + e));
+    await pg.goto(PAGE);
+    await pg.waitForSelector('.app-login');
+    ok(await pg.locator('#install-open').isHidden(), 'pwa app: no install link inside the installed app');
+    if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/pwa-login.png' });
+    await pg.fill('.app-login-code', 'abc');
+    await pg.click('.app-login-submit');
+    ok((await pg.textContent('.app-login-error')).includes('8 碼'), 'pwa app: short code rejected before sending');
+    await pg.fill('.app-login-code', 'ZZZZ-ZZZZ');
+    await pg.click('.app-login-submit');
+    await pg.waitForFunction(() => document.querySelector('.app-login-error').textContent.includes('已過期'));
+    ok(true, 'pwa app: wrong code shows error');
+    await pg.click('.app-login-line');
+    ok(await pg.evaluate(() => window.__lineLogin) === 1, 'pwa app: 用 LINE 登入 starts LINE login');
+    await pg.fill('.app-login-code', global.PWA_CODE.toLowerCase().replace('-', ''));
+    ok(await pg.inputValue('.app-login-code') === global.PWA_CODE, 'pwa app: code input auto-formats to XXXX-XXXX');
+    await pg.click('.app-login-submit');
+    await pg.waitForSelector('#tabs:not([hidden])');
+    ok(await pg.textContent('#who') === '示範申請人' && await pg.locator('.app-login').count() === 0, 'pwa app: login code signs in as the code owner');
+    ok((global.LINE_LOGINS || 0) === before, 'pwa app: LINE token exchange not used');
+    const n = global.CODE_LOGINS;
+    await pg.reload();
+    await pg.waitForSelector('#tabs:not([hidden])');
+    ok(await pg.textContent('#who') === '示範申請人' && global.CODE_LOGINS === n && await pg.locator('.app-login').count() === 0, 'pwa app: reopening stays signed in');
+    // 同一個碼不能再用
+    const c2 = await pwaContext({}, LIFF_OUT);
+    await c2.addInitScript(STANDALONE);
+    const pg2 = await c2.newPage();
+    await pg2.goto(PAGE);
+    await pg2.fill('.app-login-code', global.PWA_CODE);
+    await pg2.click('.app-login-submit');
+    await pg2.waitForFunction(() => document.querySelector('.app-login-error').textContent.includes('已使用'));
+    ok(true, 'pwa app: used code cannot sign in again');
+    await c2.close();
+
+    // service worker：註冊成功；沒有網路時打開顯示離線頁
+    const swOk = await pg.evaluate(async () => { const r = await navigator.serviceWorker.ready; return !!r.active; });
+    ok(swOk, 'pwa: service worker registered');
+    await pg.reload();
+    await pg.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    await c.setOffline(true);
+    await pg.goto(PAGE).catch(() => {});
+    ok(((await pg.textContent('body').catch(() => '')) || '').includes('目前沒有網路連線'), 'pwa: offline page when there is no network');
+    await c.setOffline(false);
+    await c.close();
+  }
+
   await b3.close();
   await pool.end(); server.close();
 })().catch(e => { console.error(e); process.exit(1); });

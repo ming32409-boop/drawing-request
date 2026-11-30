@@ -9,6 +9,7 @@
 - 網頁：GitHub Pages（`main` 分支根目錄），在 LINE 裡用 LIFF 開啟。目前有「新增申請」「我的申請」「待我簽核」「文管發放」「查詢」「管理設定」。
   - 網址：https://ming32409-boop.github.io/drawing-request/
   - LINE 裡開啟：https://liff.line.me/2012594772-22NJxRHt
+  - 也可以加到手機主畫面當 App 使用（PWA，見下方「手機主畫面 App」）
 - 登入：LINE Login
 - 資料庫：Supabase（`supabase/schema.sql`）
 - 通知：LINE 官方帳號（Messaging API），由 Edge Function `line-notify` 發送
@@ -39,6 +40,7 @@ Supabase secret key、LINE Channel secret、Channel access token **不可以**�
 10. `supabase/010_dcc_claim.sql`（文管認領：`claim_request`、認領人欄位與簽核紀錄；查詢也帶出認領人）
 11. `supabase/011_products.sql`（產品主檔、逐筆品項 `request_items`、`submit_request_items`、產品搜尋與匯入；舊申請的品項會自動轉成逐筆）
 12. `supabase/012_category_stats.sql`（管理看板「各產品分類調閱次數」的統計函式 `dashboard_categories`）
+13. `supabase/013_login_codes.sql`（手機主畫面 App 的一次性登入碼：`create_login_code`、`redeem_login_code`）
 
 ### 資料庫重點
 - 未登入的訪客沒有任何權限。
@@ -58,6 +60,16 @@ Supabase secret key、LINE Channel secret、Channel access token **不可以**�
 - 部署時要關閉 **Verify JWT**（`supabase/config.toml` 已設定）。
 - 只使用 Supabase 自動提供的環境變數，不需要另外設定任何金鑰。
 - LIFF 的 Endpoint URL：`https://ming32409-boop.github.io/drawing-request/`
+- 也接受 `{"login_code": "ABCD-EFGH"}`：兌換一次性登入碼（給手機主畫面 App，見下一段）。
+
+## 手機主畫面 App（PWA）
+- `manifest.webmanifest`（名稱「圖面申請」、圖示在 `icons/`）、`sw.js`（service worker）、`pwa.js`（註冊與安裝引導）、`offline.html`（沒有網路時顯示）。
+- **加入方式**：在 LINE 打開系統 → 頁面最下方「加到手機主畫面」。LINE 裡不能直接加入，面板會引導：①取得登入碼 ②用 Safari／Chrome 打開本頁 ③加入主畫面（iPhone：分享 →「加入主畫面」；Android Chrome：右上「⋮」→「安裝應用程式」，支援時直接顯示「安裝」按鈕；Samsung 網際網路：下方「≡」→「新增頁面至」→「主畫面」）④打開 App 輸入登入碼。
+- 從 LINE 用瀏覽器打開時網址帶 `?install=1`：瀏覽器先不要求 LINE 登入，只顯示「加到主畫面」說明頁（否則會跳到 LINE 登入頁，加到主畫面的會是登入頁）；也可按「不加入，直接在瀏覽器使用」。從主畫面打開時不顯示這個連結；電腦不顯示。
+- **登入**：主畫面 App 和 LINE 是分開的環境（iPhone 上和 Safari 也是分開的），LINE 的登入跳轉不一定能回到 App，所以 App 第一次打開時顯示登入畫面，可「用 LINE 登入」或輸入登入碼。登入後會記住，之後點圖示直接進入（Supabase 登入會自動更新）；只是網路不穩時按「重新登入」不會清掉登入。
+- **登入碼**：已登入的人在「加到手機主畫面」面板按「取得登入碼」。8 碼英數字（不含 0/O、1/I/L 等易混字），10 分鐘內有效、只能用一次；重新取得後舊碼作廢；每人每小時最多取得 10 次。資料庫只存雜湊。兌換只有 `line-login`（後端身分）能做；10 分鐘內全體錯誤超過 30 次會暫停兌換 10 分鐘。
+- **快取**：頁面一律向網路取最新版，沒有網路時顯示離線頁；帶 `?v=` 的 CSS、JS 與字型存在手機上，改版換版本號就會重新下載。
+- LINE 通知的連結還是在 LINE 裡打開。
 
 ## 管理看板（`dashboard.html`）
 - 網址：https://ming32409-boop.github.io/drawing-request/dashboard.html （申請頁右上角也有「管理看板」連結）
@@ -120,7 +132,7 @@ where display_name = '你的 LINE 名稱';
 - 英數字使用 Geist 字型（`fonts/geist-latin.woff2`，SIL Open Font License，授權見 `fonts/LICENSE-Geist.txt`）；中文使用裝置的系統字型，等寬字使用系統的 `ui-monospace`。
 - 動畫只使用 `transform` 與 `opacity`；使用者設定「減少動態效果」時會自動關閉。
 - 小互動：單號與發放連結旁有「複製」按鈕（按下變打勾；LINE 內建瀏覽器不支援時退回舊的複製方式）；送出成功時送出鍵的紙飛機飛出後變打勾；看板「匯出 Excel」匯出中轉圈、完成時補滿變打勾。
-- 修改樣式或程式後，請把 `index.html`、`dashboard.html` 裡的 `?v=數字` 加 1，手機上的 LINE 才會讀到新版。
+- 修改樣式或程式後，請把 `index.html`、`dashboard.html` 裡的 `?v=數字` 加 1，並把 `sw.js` 的 `VERSION` 改成相同數字，手機上的 LINE 與主畫面 App 才會讀到新版（網頁測試會檢查兩者一致）。
 
 ## 本機預覽
 ```bash

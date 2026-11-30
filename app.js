@@ -6,6 +6,7 @@
   var retryBtn = document.getElementById("retry-btn");
   var views = { status: "view-status", new: "view-new", mine: "view-mine", review: "view-review", issue: "view-issue", search: "view-search", admin: "view-admin" };
   var ready = false;
+  var authFailed = false;   // 這次失敗是不是登入本身的問題（重新登入時才需要清掉登入）
 
   function showView(name) {
     Object.keys(views).forEach(function (k) {
@@ -114,14 +115,17 @@
       route();
     } catch (err) {
       console.error(err);
-      C.showMessage(statusEl, "error", "登入失敗：" + C.describeError(err));
+      var why = C.describeError(err);
+      authFailed = /登入|JWT|token/i.test(why + " " + (err && err.message || ""));
+      C.showMessage(statusEl, "error", "登入失敗：" + why);
       retryBtn.hidden = false;
     }
   }
 
   window.addEventListener("hashchange", route);
   retryBtn.addEventListener("click", async function () {
-    await window.DrawingAuth.signOut();
+    // 主畫面 App 用登入碼登入：只是網路不穩時不要清掉登入，免得要重新取得登入碼
+    if (authFailed || !window.DrawingAuth.isStandalone()) await window.DrawingAuth.signOut();
     main();
   });
   main();

@@ -379,3 +379,64 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 :root { --i-copy: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5.5' y='5.5' width='8' height='8' rx='1.5'/%3E%3Cpath d='M10.5 5.5V3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2'/%3E%3C/svg%3E");
         --i-plane: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 2L7 9M14 2l-4.5 12-2.5-5-5-2.5z'/%3E%3C/svg%3E"); }
+
+/* ---------- 手機主畫面 App：登入畫面（還沒登入時蓋在頁面上） ---------- */
+.app-login {
+  position: fixed; inset: 0; z-index: 70; overflow-y: auto; display: flex; align-items: center; justify-content: center;
+  padding: calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom)); background: var(--bg);
+}
+.app-login-card { width: 100%; max-width: 400px; text-align: center; animation: sheet-up 0.28s var(--ease) both; }
+.app-login-icon { display: block; width: 56px; height: 56px; margin: 0 auto; }
+.app-login-title { margin-top: 18px; font-size: var(--fs-title); font-weight: 600; letter-spacing: 0.01em; line-height: 1.3; }
+.app-login-sub { margin-top: 10px; color: var(--ink-2); font-size: var(--fs-body-md); line-height: 1.7; }
+.app-login-line { width: 100%; margin-top: 28px; }
+.app-login-or {
+  display: flex; align-items: center; gap: 12px; margin: 24px 0 14px; color: var(--ink-3);
+  font-size: var(--fs-small); letter-spacing: 0.04em;
+}
+.app-login-or::before, .app-login-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.app-login-form { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.app-login .app-login-code {
+  text-align: center; font-family: var(--mono); font-size: 1.25rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
+}
+.app-login .app-login-code::placeholder { font-size: var(--fs-body-md); font-weight: 400; letter-spacing: 0.02em; text-transform: none; }
+.app-login-submit { min-width: 88px; }
+.app-login-help { margin-top: 14px; color: var(--ink-3); font-size: var(--fs-small); line-height: 1.65; text-align: left; }
+.app-login-error { margin-top: 14px; text-align: left; }
+
+/* ---------- 加到手機主畫面：步驟面板 ---------- */
+.install-sheet { max-height: calc(100vh - 24px); overflow-y: auto; }
+.install-steps { counter-reset: step; list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 14px; }
+.install-steps > li { counter-increment: step; display: grid; grid-template-columns: 26px 1fr; column-gap: 10px; align-items: start; }
+.install-steps > li::before {
+  content: counter(step); grid-row: span 2; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--surface-3); color: var(--ink-2); font-family: var(--mono); font-size: var(--fs-label-sm); font-weight: 600;
+}
+.install-steps > li > :not(.install-step-text) { grid-column: 2; margin-top: 10px; }
+.install-step-text { padding-top: 2px; color: var(--ink); font-size: var(--fs-body-md); line-height: 1.6; }
+.install-steps .primary, .install-steps .secondary { width: 100%; }
+.install-code-out { margin-top: 10px; }
+.install-code-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 16px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-2);
+}
+.install-code-value { font-family: var(--mono); font-size: 1.375rem; font-weight: 600; letter-spacing: 0.14em; color: var(--ink); }
+.install-code-row .copy-btn { margin-left: 0; }
+.install-code-note { margin-top: 8px; color: var(--ink-3); font-size: var(--fs-small); line-height: 1.6; }
+.install-code-error { color: var(--danger); font-size: var(--fs-small); }
+.install-actions { display: grid; margin-top: 20px; }
+.install-actions button { width: 100%; }
+
+/* 從 LINE 用瀏覽器打開後的「加到主畫面」說明頁 */
+.install-landing-step {
+  margin-top: 24px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+  color: var(--ink); font-size: var(--fs-body-md); line-height: 1.7; text-align: left;
+}
+.install-landing-done {
+  margin-top: 24px; padding: 14px 16px; border-radius: var(--r-md); background: var(--ok-bg); color: var(--ok);
+  font-size: var(--fs-body-md); line-height: 1.7; text-align: left;
+}
+.install-landing-skip {
+  display: inline-flex; align-items: center; min-height: 44px; margin-top: 16px; padding: 0 8px;
+  color: var(--ink-2); font-size: var(--fs-label); text-decoration: underline; text-underline-offset: 3px;
+}

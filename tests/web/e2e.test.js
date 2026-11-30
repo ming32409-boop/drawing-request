@@ -279,7 +279,7 @@ function runAppsScript(token) {
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: PAGE.replace(/\/$/, '') });
   await ctx.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
     `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake.id.token-for-testing',getDecodedIDToken:()=>({sub:'U'+'9'.repeat(32)})};` }));
-  await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript' }));
+  await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
   await ctx.route(SB + '/**', api);
   await ctx.addInitScript(AUTO_SHEET);
   const p = await ctx.newPage();
@@ -513,7 +513,7 @@ function runAppsScript(token) {
   const b2 = await chromium.launch(); const c2 = await b2.newContext({ ...devices['iPhone 13'], ...RM });
   await c2.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
     `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake.id.token-for-testing',getDecodedIDToken:()=>({sub:'U'+'8'.repeat(32)})};` }));
-  await c2.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript' }));
+  await c2.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
   await c2.route(SB + '/**', api);
   await c2.addInitScript(AUTO_SHEET);
   global.CURRENT = U.off;
@@ -538,7 +538,7 @@ function runAppsScript(token) {
     await c.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: PAGE.replace(/\/$/, '') });
     await c.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
       `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake.id.token-for-testing',getDecodedIDToken:()=>({sub:'U'+'7'.repeat(32)})};` }));
-    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript' }));
+    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
     await c.route(SB + '/**', api);
     await c.addInitScript(AUTO_SHEET);
     global.CURRENT = uid;
@@ -554,7 +554,7 @@ function runAppsScript(token) {
     const c = await b3.newContext(opts);
     await c.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
       `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake.id.token-for-testing',getDecodedIDToken:()=>({sub:'U'+'7'.repeat(32)})};` }));
-    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript' }));
+    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
     await c.route(SB + '/**', api);
     await c.addInitScript(AUTO_SHEET);
     global.CURRENT = uid;
@@ -942,7 +942,7 @@ function runAppsScript(token) {
       const cd = await b3.newContext({ ...devices['iPhone 13'], ...RM, colorScheme: 'dark' });
       await cd.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
         `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake.id.token-for-testing',getDecodedIDToken:()=>({sub:'U'+'7'.repeat(32)})};` }));
-      await cd.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript' }));
+      await cd.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
       await cd.route(SB + '/**', api);
       await cd.addInitScript(AUTO_SHEET);
       global.CURRENT = uid;
@@ -1219,7 +1219,7 @@ function runAppsScript(token) {
     const c = await b3.newContext({ viewport: { width, height: phone ? 760 : 900 }, isMobile: phone, hasTouch: phone, deviceScaleFactor: 1, ...RM });
     await c.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
       `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake.id.token-for-testing',getDecodedIDToken:()=>({sub:'U'+'7'.repeat(32)})};` }));
-    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript' }));
+    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
     await c.route(SB + '/**', api);
     await c.addInitScript(AUTO_SHEET);
     global.CURRENT = uid;
@@ -1285,6 +1285,12 @@ function runAppsScript(token) {
   const swSrc = fs.readFileSync(ROOT + '/sw.js', 'utf8'), idx = fs.readFileSync(ROOT + '/index.html', 'utf8');
   const pageV = (idx.match(/\?v=(\d+)/) || [])[1];
   ok(swSrc.includes('var VERSION = "' + pageV + '"'), 'service worker version matches page ?v= (' + pageV + ')');
+  // 外部套件鎖定版本並有完整性檢查（被竄改就不會執行）
+  const sriWant = 'sha384-' + require('crypto').createHash('sha384').update(UMD).digest('base64');
+  const umdVer = require(require.resolve('@supabase/supabase-js/package.json')).version;
+  ok(['index.html', 'dashboard.html'].every(f => { const h = fs.readFileSync(ROOT + '/' + f, 'utf8');
+    return h.includes('@supabase/supabase-js@' + umdVer + '/dist/umd/supabase.js" integrity="' + sriWant + '" crossorigin="anonymous"'); }),
+    'supabase-js pinned to ' + umdVer + ' with matching integrity on both pages');
   ok(['index.html', 'dashboard.html'].every(f => /rel="manifest"/.test(fs.readFileSync(ROOT + '/' + f, 'utf8'))), 'both pages link the manifest');
 
   // 在 LINE 裡：加到主畫面引導（取得登入碼、用 Safari 打開）
@@ -1293,7 +1299,7 @@ function runAppsScript(token) {
     const c = await b3.newContext({ ...devices['iPhone 13'], ...RM, ...extra });
     await c.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: PAGE.replace(/\/$/, '') });
     await c.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body: liffBody }));
-    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript' }));
+    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
     await c.route(SB + '/**', api);
     await c.addInitScript(AUTO_SHEET);
     return c;

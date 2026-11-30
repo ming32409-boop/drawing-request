@@ -71,6 +71,7 @@ const rpcArgs = {
   deactivate_missing_products: `p_codes => array(select jsonb_array_elements_text($1::jsonb->'p_codes'))`,
   withdraw_request: `p_request_id => ($1::jsonb->>'p_request_id')::uuid`,
   admin_delete_user: `p_user_id => ($1::jsonb->>'p_user_id')::uuid`,
+  set_away: `p_until => ($1::jsonb->>'p_until')::date, p_user_id => coalesce(($1::jsonb->>'p_user_id')::uuid, auth.uid())`,
   log_client_error: `p_message => $1::jsonb->>'p_message', p_detail => $1::jsonb->>'p_detail', p_version => $1::jsonb->>'p_version',
     p_page => $1::jsonb->>'p_page', p_view => $1::jsonb->>'p_view', p_user_agent => $1::jsonb->>'p_user_agent'`,
   admin_client_errors: `p_limit => ($1::jsonb->>'p_limit')::int`,
@@ -139,13 +140,13 @@ async function api(route) {
       return reply(rows, q.method() === 'POST' ? 201 : 200);
     }
     if (u.pathname === '/rest/v1/profiles' && !p.get('id')) {
-      return reply(await asUser(uid, 'select id, display_name, is_admin, is_issuer, is_dcc, active, created_at from public.profiles'));
+      return reply(await asUser(uid, 'select id, display_name, is_admin, is_issuer, is_dcc, active, created_at, away_until from public.profiles'));
     }
     if (u.pathname === '/rest/v1/departments' && (p.get('select') || '').includes('sort_order')) {
       return reply(await asUser(uid, 'select id, name, sort_order, active, manager_id from public.departments order by sort_order, id'));
     }
     if (u.pathname === '/rest/v1/profiles') {
-      const rows = await asUser(uid, 'select id, display_name, is_admin, is_issuer, is_dcc, active from public.profiles where id = $1', [p.get('id').slice(3)]);
+      const rows = await asUser(uid, 'select id, display_name, is_admin, is_issuer, is_dcc, active, away_until from public.profiles where id = $1', [p.get('id').slice(3)]);
       return q.headers()['accept'].includes('object') ? (rows.length ? reply(rows[0]) : reply({ code: 'PGRST116', message: 'no rows' }, 406)) : reply(rows);
     }
     if (u.pathname === '/rest/v1/departments') return reply(await asUser(uid, 'select id, name, manager_id from public.departments where active order by sort_order, id'));
@@ -651,6 +652,26 @@ async function api(route) {
   pg = await openAs(DCC, PAGE + '?tab=issue');
   await pg.waitForSelector('#view-issue:not([hidden]) .issue-item');
   ok(await pg.locator('#view-issue').isVisible() && await pg.textContent('#issue-count') === '1', 'dcc: ?tab=issue opens, count 1');
+  // 休假模式：開啟（直到關掉）→ 選日期 → 關掉；待發放通知略過休假中的文管
+  const awayOf = async id => (await pool.query(`select to_char(away_until, 'YYYY-MM-DD') a, away_until = 'infinity' inf from public.profiles where id = $1`, [id])).rows[0];
+  ok(await pg.locator('#issue-away .away-switch').isVisible() && !(await pg.locator('#issue-away .away-switch').isChecked()), 'away: dcc sees 休假模式 off');
+  await pg.locator('#issue-away .away-switch').check();
+  await pg.waitForFunction(() => document.querySelector('#issue-away .away-status').textContent.includes('直到關掉'));
+  ok((await awayOf(DCC)).inf === true && await pg.locator('#issue-away .away-date').isVisible(), 'away: switch on saves 直到關掉 and shows date');
+  const until = (await pool.query(`select to_char((now() at time zone 'Asia/Taipei')::date + 5, 'YYYY-MM-DD') d`)).rows[0].d;
+  await pg.fill('#issue-away .away-date', until);
+  await pg.waitForFunction(u => document.querySelector('#issue-away .away-status').textContent.includes(u.slice(5).replace('-', '/')), until);
+  ok((await awayOf(DCC)).a === until, 'away: picking an end date saves it (' + until + ')');
+  if (process.env.SHOT_DIR) await pg.locator('#issue-away').screenshot({ path: process.env.SHOT_DIR + '/away-on.png' });
+  const reqForAway = (await pool.query(`select id from public.requests limit 1`)).rows[0].id;
+  await pool.query(`delete from public.notifications where kind = '待發放' and request_id = $1`, [reqForAway]);
+  await pool.query(`select public._notify_dcc($1)`, [reqForAway]);
+  const awayRecips = (await pool.query(`select recipient_id from public.notifications where kind = '待發放' and request_id = $1`, [reqForAway])).rows.map(r => r.recipient_id);
+  ok(!awayRecips.includes(DCC) && awayRecips.includes(DCC2), 'away: 待發放 notice skips the dcc on leave');
+  await pool.query(`delete from public.notifications where kind = '待發放' and request_id = $1`, [reqForAway]);
+  await pg.locator('#issue-away .away-switch').uncheck();
+  await pg.waitForFunction(() => document.querySelector('#issue-away .away-status').textContent === '');
+  ok((await awayOf(DCC)).a === null && await pg.locator('#issue-away .away-date').isHidden(), 'away: switch off ends leave');
   const itD = pg.locator('.issue-item', { hasText: 'RV-0001' });
   ok((await itD.textContent()).includes('已核准（示範主管）') && (await itD.textContent()).includes('示範核發主管'), 'shows both approvers');
   if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/s8-issue.png', fullPage: true });
@@ -1031,6 +1052,17 @@ async function api(route) {
   ok((await pool.query(`select p.display_name from public.departments d join public.profiles p on p.id = d.manager_id where d.name = '採購課'`)).rows[0].display_name === '示範新同仁',
      'admin sets department manager');
   ok(!(await pa.textContent('#admin-check [data-check="managers"]')).includes('採購課'), 'launch check updates after setting a manager');
+  // 管理員替文管開休假：標籤與上線檢查同步
+  await pa.click('#admin-tab-users');
+  await pa.click(`.user-row[data-id="${DCC}"] .user-head`);
+  await pa.locator(`.user-row[data-id="${DCC}"] .away-switch`).check();
+  await pa.waitForSelector(`.user-row[data-id="${DCC}"] .badge-away`);
+  ok((await pool.query(`select away_until = 'infinity' a from public.profiles where id = '${DCC}'`)).rows[0].a &&
+     (await pa.textContent('#admin-check [data-check="dcc"]')).includes('休假中'), 'away: admin sets leave for a dcc; tag and launch check update');
+  await pa.locator(`.user-row[data-id="${DCC}"] .away-switch`).uncheck();
+  await pa.waitForFunction(id => !document.querySelector(`.user-row[data-id="${id}"] .badge-away`), DCC);
+  await pa.click(`.user-row[data-id="${DCC}"] .user-head`);
+  await pa.click('#admin-tab-depts');
   // 錯誤紀錄（只有管理員看得到）
   await pa.click('#admin-tab-errors');
   await pa.waitForSelector('#admin-error-list .error-row');

@@ -242,6 +242,10 @@
 
   function init(context) {
     ctx = context;
+    // 休假模式（只有文管自己）
+    var awayEl = document.getElementById("issue-away");
+    awayEl.replaceChildren();
+    if (ctx.profile.active && ctx.profile.is_dcc) awayEl.appendChild(C.awayControl(ctx.client, ctx.profile, true));
     listEl = document.getElementById("issue-list");
     msgEl = document.getElementById("issue-message");
     refreshBtn = document.getElementById("issue-refresh");

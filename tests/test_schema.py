@@ -355,6 +355,32 @@ import concurrent.futures as cf
 with cf.ThreadPoolExecutor(8) as ex:
     nos = list(ex.map(lambda _: val(submit(U['app'], QC), U['app']), range(8)))
 ok(len(set(nos)) == 8 and all(n.startswith('DOC-') for n in nos), 'concurrent submits get unique doc numbers')
+# 文管休假模式（016）
+RID = val("select id from requests order by created_at limit 1", role=None)
+def dcc_notified():
+    val("delete from notifications where kind = '待發放'", role=None)
+    val(f"select public._notify_dcc('{RID}')", role=None)
+    return set(val("select coalesce(string_agg(recipient_id::text, ',' order by recipient_id), '') from notifications where kind = '待發放'", role=None).split(',')) - {''}
+ALL_DCC = set(val("select string_agg(id::text, ',') from profiles where active and is_dcc", role=None).split(','))
+ok(len(ALL_DCC) >= 2 and dcc_notified() == ALL_DCC, f'away: all {len(ALL_DCC)} active dcc notified normally')
+ok(val("select set_away((now() at time zone 'Asia/Taipei')::date + 3)", U['dcc1']) != '', 'away: dcc sets own leave until a date')
+ok(dcc_notified() == ALL_DCC - {U['dcc1']}, 'away: dcc on leave is skipped')
+val("update profiles set away_until = 'infinity' where active and is_dcc", role=None)
+ok(dcc_notified() == ALL_DCC, 'away: everyone on leave -> notify all anyway')
+val("update profiles set away_until = null where active and is_dcc", role=None)
+val(f"update profiles set away_until = (now() at time zone 'Asia/Taipei')::date - 1 where id = '{U['dcc1']}'", role=None)
+ok(dcc_notified() == ALL_DCC, 'away: leave ends automatically after the date')
+ok(val(f"select set_away('infinity', '{U['dcc1']}')", U['admin']) == 'infinity', 'away: admin sets leave for a dcc')
+ok(dcc_notified() == ALL_DCC - {U['dcc1']}, 'away: admin-set leave honored')
+expect_err(f"select set_away(null, '{U['dcc1']}')", U['dcc2'], '只能設定自己', 'away: dcc cannot change another dcc')
+expect_err("select set_away('infinity')", U['app'], '只給文管', 'away: only for dcc')
+expect_err("select set_away('2000-01-01')", U['dcc2'], '不能早於今天', 'away: end date cannot be in the past')
+expect_err("select set_away(null)", None, 'permission denied', 'away: anon denied', role='anon')
+expect_err(f"update profiles set away_until = null where id = '{U['dcc1']}'", U['dcc1'], 'permission denied', 'away: column not directly writable')
+ok(val(f"select away_until from profiles where id = '{U['dcc1']}'", U['app']) == 'infinity', 'away: visible to signed-in users')
+val(f"select set_away(null, '{U['dcc1']}')", U['admin'])
+val("delete from notifications where kind = '待發放'", role=None)
+
 # 自動記錄畫面錯誤（015）
 ok(val("select log_client_error('無法連線到伺服器', 'TypeError: Failed to fetch', '27', 'index', '我的申請', 'Mozilla/5.0 (iPhone)')", U['app']) == 't', 'client error: logged by a user')
 ok(val("select log_client_error('登入失敗：LINE 登入已過期', null, '27', 'index', null, 'x')", None, role='anon') == 't', 'client error: logged before sign-in (anon)')

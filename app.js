@@ -77,7 +77,7 @@
       applyTabParam();
       var client = session.client;
       var me = await client.from("profiles")
-        .select("id, display_name, is_admin, is_issuer, is_dcc, active")
+        .select("id, display_name, is_admin, is_issuer, is_dcc, active, away_until")
         .eq("id", session.user.id).single();
       if (me.error) throw me.error;
       document.getElementById("who").textContent = me.data.display_name;

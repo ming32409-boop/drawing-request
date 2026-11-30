@@ -609,3 +609,18 @@ label, legend {
 .user-delete { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .user-delete .switch-desc { flex: 1; }
 .user-delete .delete-user { flex: none; }
+
+/* 文管休假模式 */
+.issue-away { margin-bottom: 14px; }
+.issue-away:empty { display: none; }
+.issue-away .away-box { padding: 12px 16px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card); }
+.away-box.is-on { border-color: var(--warn); }
+.user-edit .away-box { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.away-box .switch-row { padding-top: 0; }
+.away-until { display: grid; gap: 6px; margin-top: 12px; }
+.away-until-label { font-size: var(--fs-small); color: var(--ink-2); font-weight: 500; }
+.away-date { max-width: 220px; }
+.away-status { margin-top: 8px; color: var(--warn); font-size: var(--fs-small); font-weight: 600; }
+.away-status:empty { display: none; }
+.away-status.is-error { color: var(--danger); font-weight: 500; }
+.badge-away { background: var(--warn-bg); color: var(--warn); }

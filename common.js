@@ -38,6 +38,80 @@
     todayTaipei: function () {
       return dateFmt.format(new Date());
     },
+    // 文管休假：away_until 是 'infinity' 或今天（含）以後
+    isAway: function (until) {
+      return Boolean(until) && (until === "infinity" || until >= window.Common.todayTaipei());
+    },
+    awayText: function (until) {
+      if (!window.Common.isAway(until)) return "";
+      return until === "infinity" ? "休假中，直到關掉休假模式" : "休假中，到 " + until.slice(5).replace("-", "/") + "（含）";
+    },
+    // 文管休假模式開關（文管發放分頁：自己；管理設定：系統管理員替文管設定）
+    // user：{ id, away_until }；self：是不是自己；onSaved(新值)
+    awayControl: function (client, user, self, onSaved) {
+      var C = window.Common;
+      var box = C.el("div", "away-box");
+      var row = C.el("label", "switch-row compact");
+      var text = C.el("span", "switch-text");
+      text.appendChild(C.el("span", "switch-title", "休假模式"));
+      text.appendChild(C.el("span", "switch-desc", (self ? "開啟後你" : "開啟後") + "不會收到「待發放」的 LINE 通知；打開系統仍可處理。所有文管都休假時，通知照常發給全部文管。"));
+      row.appendChild(text);
+      var sw = C.el("input", "switch away-switch");
+      sw.type = "checkbox";
+      sw.setAttribute("role", "switch");
+      row.appendChild(sw);
+      box.appendChild(row);
+
+      var dateRow = C.el("div", "away-until");
+      var id = "away-until-" + user.id;
+      var lab = C.el("label", "away-until-label", "休假到（含當天，不填＝直到關掉）");
+      lab.setAttribute("for", id);
+      var date = C.el("input", "away-date");
+      date.type = "date";
+      date.id = id;
+      dateRow.appendChild(lab);
+      dateRow.appendChild(date);
+      box.appendChild(dateRow);
+      var status = C.el("p", "away-status");
+      status.setAttribute("aria-live", "polite");
+      box.appendChild(status);
+
+      function paint() {
+        var on = C.isAway(user.away_until);
+        sw.checked = on;
+        box.classList.toggle("is-on", on);
+        dateRow.hidden = !on;
+        date.min = C.todayTaipei();
+        date.value = on && user.away_until !== "infinity" ? user.away_until : "";
+        status.className = "away-status";
+        status.textContent = C.awayText(user.away_until);
+      }
+      async function save(until) {
+        sw.disabled = true;
+        date.disabled = true;
+        var args = { p_until: until };
+        if (!self) args.p_user_id = user.id;
+        var res = await client.rpc("set_away", args);
+        sw.disabled = false;
+        date.disabled = false;
+        if (res.error) {
+          paint();
+          status.className = "away-status is-error";
+          status.textContent = C.describeError(res.error);
+          return;
+        }
+        user.away_until = until;
+        paint();
+        if (onSaved) onSaved(until);
+      }
+      sw.addEventListener("change", function () { save(sw.checked ? "infinity" : null); });
+      date.addEventListener("change", function () {
+        if (date.value && date.value < C.todayTaipei()) { date.value = ""; return; }
+        save(date.value || "infinity");
+      });
+      paint();
+      return box;
+    },
     showMessage: function (el, type, text) {
       el.className = "message " + type;
       el.textContent = text;

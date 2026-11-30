@@ -104,6 +104,7 @@
     if (u.is_admin) box.appendChild(C.el("span", "badge role-admin", "系統管理員"));
     if (u.is_issuer) box.appendChild(C.el("span", "badge", "核發主管"));
     if (u.is_dcc) box.appendChild(C.el("span", "badge", "文管"));
+    if (u.is_dcc && C.isAway(u.away_until)) box.appendChild(C.el("span", "badge badge-away", u.away_until === "infinity" ? "休假中" : "休假至 " + u.away_until.slice(5).replace("-", "/")));
     managedBy(u.id).forEach(function (n) { box.appendChild(C.el("span", "badge", n + "主管")); });
     if (!box.children.length) box.appendChild(C.el("span", "user-meta", "一般申請人"));
     return box;
@@ -146,6 +147,13 @@
     edit.appendChild(C.el("p", "manager-note", m.length
       ? "部門主管：" + m.join("、") + "（在「部門與主管」更換）"
       : "不是任何部門的主管（在「部門與主管」設定）"));
+    if (u.is_dcc && u.active) {
+      edit.appendChild(C.awayControl(ctx.client, u, u.id === ctx.profile.id, function () {
+        var row = document.querySelector('#admin-user-list .user-row[data-id="' + u.id + '"]');
+        if (row) row.querySelector(".user-tags").replaceWith(tags(u));
+        renderCheck();
+      }));
+    }
     if (u.id !== ctx.profile.id) {
       var del = C.el("div", "user-delete");
       del.appendChild(C.el("p", "switch-desc", "只有還沒有任何申請或簽核紀錄的帳號可以刪除（例如誤登入、測試用）。有紀錄的人請關閉上方「啟用帳號」，紀錄會保留。"));
@@ -334,6 +342,7 @@
     var activeDepts = depts.filter(function (d) { return d.active; }).length;
     var issuers = active.filter(function (u) { return u.is_issuer; }).length;
     var dccs = active.filter(function (u) { return u.is_dcc; }).length;
+    var dccAway = active.filter(function (u) { return u.is_dcc && C.isAway(u.away_until); }).length;
     var pending = users.length - active.length;
     var items = [
       { key: "managers", go: "depts", ok: !noMgr.length, title: "每個部門都有部門主管",
@@ -341,8 +350,10 @@
           : activeDepts + " 個部門都設定好了。" },
       { key: "issuer", go: "users", ok: issuers > 0, title: "核發主管（第二關）",
         detail: issuers ? issuers + " 位。" : "還沒有人。第一關核准後，申請會停在第二關沒人簽。" },
-      { key: "dcc", go: "users", ok: dccs > 0, title: "文管",
-        detail: dccs ? dccs + " 位。" : "還沒有人。核准後的申請會沒人發放。" },
+      { key: "dcc", go: "users", ok: dccs > 0 && dccAway < dccs, title: "文管",
+        detail: !dccs ? "還沒有人。核准後的申請會沒人發放。"
+          : dccAway >= dccs ? "所有文管都在休假中。發放通知會照常發給全部文管，請確認有人能處理。"
+          : dccs + " 位" + (dccAway ? "（" + dccAway + " 位休假中）" : "") + "。" },
       { key: "products", go: "products", ok: productsActive > 0, title: "產品主檔",
         detail: productsActive === null ? "讀取中…" : productsActive ? "啟用中 " + productsActive + " 筆。"
           : "還沒有匯入。同仁只能手動輸入品號，看板也無法統計產品分類。" },
@@ -398,7 +409,7 @@
     refreshBtn.disabled = true;
     try {
       var r = await Promise.all([
-        ctx.client.from("profiles").select("id, display_name, is_admin, is_issuer, is_dcc, active, created_at"),
+        ctx.client.from("profiles").select("id, display_name, is_admin, is_issuer, is_dcc, active, created_at, away_until"),
         ctx.client.from("departments").select("id, name, sort_order, active, manager_id").order("sort_order").order("id"),
       ]);
       var failed = r[0].error || r[1].error;
@@ -420,7 +431,51 @@
       document.getElementById("admin-" + k).hidden = which !== k;
     });
     if (which === "products") loadProductSummary();
-    if (which === "errors") loadErrors();
+    if (which === "errors") { loadBackup(); loadErrors(); }
+  }
+
+  // ---------- 自動備份 ----------
+  var backupConfigured = false;
+  async function loadBackup() {
+    var el = document.getElementById("backup-status");
+    var btn = document.getElementById("backup-token-btn");
+    var res = await ctx.client.rpc("backup_status");
+    if (res.error) { el.className = "backup-status is-warn"; el.textContent = "無法讀取備份狀態：" + errText(res.error); return; }
+    var s = res.data || {};
+    backupConfigured = Boolean(s.configured);
+    btn.textContent = backupConfigured ? "重新產生備份碼" : "產生備份碼";
+    var hours = s.last_backup_at ? (Date.now() - new Date(s.last_backup_at).getTime()) / 3600000 : null;
+    if (!backupConfigured) {
+      el.className = "backup-status is-warn";
+      el.textContent = "還沒設定。先產生備份碼，再照「設定步驟」在 Google Apps Script 設定。";
+    } else if (hours === null) {
+      el.className = "backup-status is-warn";
+      el.textContent = "已產生備份碼（" + C.formatTime(s.token_set_at) + "），還沒有收到第一次備份。";
+    } else {
+      el.className = "backup-status " + (hours > 48 ? "is-warn" : "is-ok");
+      el.textContent = "上次備份：" + C.formatTime(s.last_backup_at) + (hours > 48 ? "。超過 2 天沒有備份，請檢查 Apps Script 是否還在執行。" : "");
+    }
+  }
+  async function newBackupToken() {
+    if (backupConfigured && !(await C.confirm({
+      title: "重新產生備份碼？",
+      body: "舊的備份碼會立刻失效，要把 Apps Script「指令碼屬性」裡的 BACKUP_TOKEN 換成新的，否則明天開始備份會失敗。",
+      ok: "重新產生", danger: true,
+    }))) return;
+    var btn = document.getElementById("backup-token-btn");
+    var out = document.getElementById("backup-token-out");
+    btn.disabled = true;
+    var res = await ctx.client.rpc("create_backup_token");
+    btn.disabled = false;
+    out.replaceChildren();
+    out.hidden = false;
+    if (res.error) { out.appendChild(C.el("p", "install-code-error", errText(res.error))); return; }
+    var row = C.el("div", "install-code-row backup-token-row");
+    row.appendChild(C.el("code", "backup-token", res.data));
+    row.appendChild(C.copyButton(res.data, "複製"));
+    out.appendChild(row);
+    out.appendChild(C.el("p", "install-code-note", "只會顯示這一次。請貼到 Apps Script 的「專案設定 → 指令碼屬性」，名稱 BACKUP_TOKEN。不要傳到群組或寫在文件裡。"));
+    loadBackup();
   }
 
   // ---------- 錯誤紀錄（同仁畫面上的錯誤，自動記錄） ----------
@@ -614,6 +669,7 @@
     document.getElementById("admin-tab-depts").addEventListener("click", function () { selectTab("depts"); });
     document.getElementById("admin-tab-products").addEventListener("click", function () { selectTab("products"); });
     document.getElementById("admin-tab-errors").addEventListener("click", function () { selectTab("errors"); });
+    document.getElementById("backup-token-btn").addEventListener("click", newBackupToken);
     document.getElementById("product-file").addEventListener("change", onFile);
     document.getElementById("product-import").addEventListener("click", importProducts);
     document.getElementById("admin-dept-add").addEventListener("submit", addDept);

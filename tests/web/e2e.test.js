@@ -71,6 +71,7 @@ const rpcArgs = {
   deactivate_missing_products: `p_codes => array(select jsonb_array_elements_text($1::jsonb->'p_codes'))`,
   withdraw_request: `p_request_id => ($1::jsonb->>'p_request_id')::uuid`,
   admin_delete_user: `p_user_id => ($1::jsonb->>'p_user_id')::uuid`,
+  set_away: `p_until => ($1::jsonb->>'p_until')::date, p_user_id => coalesce(($1::jsonb->>'p_user_id')::uuid, auth.uid())`,
   log_client_error: `p_message => $1::jsonb->>'p_message', p_detail => $1::jsonb->>'p_detail', p_version => $1::jsonb->>'p_version',
     p_page => $1::jsonb->>'p_page', p_view => $1::jsonb->>'p_view', p_user_agent => $1::jsonb->>'p_user_agent'`,
   admin_client_errors: `p_limit => ($1::jsonb->>'p_limit')::int`,
@@ -139,13 +140,13 @@ async function api(route) {
       return reply(rows, q.method() === 'POST' ? 201 : 200);
     }
     if (u.pathname === '/rest/v1/profiles' && !p.get('id')) {
-      return reply(await asUser(uid, 'select id, display_name, is_admin, is_issuer, is_dcc, active, created_at from public.profiles'));
+      return reply(await asUser(uid, 'select id, display_name, is_admin, is_issuer, is_dcc, active, created_at, away_until from public.profiles'));
     }
     if (u.pathname === '/rest/v1/departments' && (p.get('select') || '').includes('sort_order')) {
       return reply(await asUser(uid, 'select id, name, sort_order, active, manager_id from public.departments order by sort_order, id'));
     }
     if (u.pathname === '/rest/v1/profiles') {
-      const rows = await asUser(uid, 'select id, display_name, is_admin, is_issuer, is_dcc, active from public.profiles where id = $1', [p.get('id').slice(3)]);
+      const rows = await asUser(uid, 'select id, display_name, is_admin, is_issuer, is_dcc, active, away_until from public.profiles where id = $1', [p.get('id').slice(3)]);
       return q.headers()['accept'].includes('object') ? (rows.length ? reply(rows[0]) : reply({ code: 'PGRST116', message: 'no rows' }, 406)) : reply(rows);
     }
     if (u.pathname === '/rest/v1/departments') return reply(await asUser(uid, 'select id, name, manager_id from public.departments where active order by sort_order, id'));
@@ -181,7 +182,7 @@ async function api(route) {
     }
     const m = u.pathname.match(/^\/rest\/v1\/rpc\/(\w+)$/);
     if (m && m[1] === 'product_summary') return reply((await asUser(uid, 'select public.product_summary() as v'))[0].v);
-    if (m && m[1] === 'create_login_code') return reply((await asUser(uid, 'select public.create_login_code() as v'))[0].v);
+    if (m && ['create_login_code', 'create_backup_token', 'backup_status'].includes(m[1])) return reply((await asUser(uid, `select public.${m[1]}() as v`))[0].v);
     if (m && m[1] === 'export_requests') {
       return reply(await asUser(uid, `select * from public.export_requests(p_from => ($1::jsonb->>'p_from')::date, p_to => ($1::jsonb->>'p_to')::date)`, [q.postData()]));
     }
@@ -193,7 +194,64 @@ async function api(route) {
   } catch (e) { return reply({ code: e.code, message: e.message }, 400); }
 }
 
+// 在 Node 裡執行 backup/google-apps-script.js：用假的 Google 服務（雲端硬碟存在記憶體、UrlFetchApp 直接呼叫本機資料庫）
+function runAppsScript(token) {
+  const vm = require('vm');
+  const mails = [];
+  const mkFolder = (name, parent) => ({ name, parent, folders: [], files: [],
+    getName() { return this.name; },
+    getFoldersByName(n) { const list = this.folders.filter(f => f.name === n); let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; },
+    getFolders() { const list = this.folders.slice(); let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; },
+    createFolder(n) { const f = mkFolder(n, this); this.folders.push(f); return f; },
+    createFile(blob) { this.files.push(blob); return blob; },
+    setTrashed() { this.parent.folders = this.parent.folders.filter(f => f !== this); },
+  });
+  const root = mkFolder('我的雲端硬碟', null);
+  const fmt = (d, tz, f) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(d).map(x => [x.type, x.value]));
+    return f.replace('yyyy', p.year).replace('MM', p.month).replace('dd', p.day).replace('HH', p.hour).replace('mm', p.minute).replace('ss', p.second);
+  };
+  let result = null;
+  const ctx = {
+    console: { log() {} },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k === 'BACKUP_TOKEN' ? token : null) }) },
+    UrlFetchApp: { fetch: () => result },
+    DriveApp: { getRootFolder: () => root },
+    Utilities: { formatDate: fmt, newBlob: (data, type, name) => ({ data, type, name }) },
+    Session: { getEffectiveUser: () => ({ getEmail: () => 'owner@example.invalid' }) },
+    MailApp: { sendEmail: (to, subject, body) => mails.push({ to, subject, body }) },
+    ScriptApp: {},
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(ROOT + '/backup/google-apps-script.js', 'utf8'), ctx);
+  return {
+    mails, drive: { root, find: n => root.folders.find(f => f.name === n) },
+    // UrlFetchApp 是同步的：先用資料庫（anon 身分）算好回應，再執行函式
+    async run(fn) {
+      let code = 200, text;
+      const c = await pool.connect();
+      try {
+        await c.query('begin'); await c.query('set local role anon');
+        text = JSON.stringify((await c.query('select public.backup_export($1) as v', [token])).rows[0].v);
+        await c.query('commit');
+      } catch (e) { await c.query('rollback'); code = 400; text = JSON.stringify({ message: e.message }); } finally { c.release(); }
+      result = { getResponseCode: () => code, getContentText: () => text };
+      return ctx[fn]();
+    },
+  };
+}
+
 (async () => {
+  // Apps Script 備份程式的工具函式：CSV 與保留規則
+  {
+    const gs = require(ROOT + '/backup/google-apps-script.js');
+    const csv = gs.toCsv([{ a: 1, b: 'x,"y"' }, { a: null, c: ['p', 'q'], b: '=SUM(A1)' }]);
+    const want = 'a,b,c\r\n1,"x,""y""",\r\n,\'=SUM(A1),"[""p"",""q""]"\r\n';
+    ok(csv === want, 'backup script: CSV quoting, arrays and formula guard');
+    const del = gs.foldersToDelete(['2026-11-30', '2026-10-02', '2026-09-30', '2026-09-01', '2024-11-01', '2024-12-01', 'notes'], '2026-11-30', 60, 24);
+    ok(del.join(',') === '2026-09-30,2024-11-01', 'backup script: keeps 60 days + 24 monthly, deletes the rest (' + del.join(',') + ')');
+  }
   const U = { app: 'aaaaaaaa-0000-4000-8000-000000000001', mgr: 'aaaaaaaa-0000-4000-8000-000000000002', off: 'aaaaaaaa-0000-4000-8000-000000000003' };
   await pool.query(`insert into auth.users values ($1),($2),($3);
     insert into public.profiles (id, line_user_id, display_name, active) values
@@ -221,7 +279,7 @@ async function api(route) {
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: PAGE.replace(/\/$/, '') });
   await ctx.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
     `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake.id.token-for-testing',getDecodedIDToken:()=>({sub:'U'+'9'.repeat(32)})};` }));
-  await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript' }));
+  await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
   await ctx.route(SB + '/**', api);
   await ctx.addInitScript(AUTO_SHEET);
   const p = await ctx.newPage();
@@ -455,7 +513,7 @@ async function api(route) {
   const b2 = await chromium.launch(); const c2 = await b2.newContext({ ...devices['iPhone 13'], ...RM });
   await c2.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
     `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake.id.token-for-testing',getDecodedIDToken:()=>({sub:'U'+'8'.repeat(32)})};` }));
-  await c2.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript' }));
+  await c2.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
   await c2.route(SB + '/**', api);
   await c2.addInitScript(AUTO_SHEET);
   global.CURRENT = U.off;
@@ -480,7 +538,7 @@ async function api(route) {
     await c.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: PAGE.replace(/\/$/, '') });
     await c.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
       `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake.id.token-for-testing',getDecodedIDToken:()=>({sub:'U'+'7'.repeat(32)})};` }));
-    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript' }));
+    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
     await c.route(SB + '/**', api);
     await c.addInitScript(AUTO_SHEET);
     global.CURRENT = uid;
@@ -496,7 +554,7 @@ async function api(route) {
     const c = await b3.newContext(opts);
     await c.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
       `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake.id.token-for-testing',getDecodedIDToken:()=>({sub:'U'+'7'.repeat(32)})};` }));
-    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript' }));
+    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
     await c.route(SB + '/**', api);
     await c.addInitScript(AUTO_SHEET);
     global.CURRENT = uid;
@@ -651,6 +709,26 @@ async function api(route) {
   pg = await openAs(DCC, PAGE + '?tab=issue');
   await pg.waitForSelector('#view-issue:not([hidden]) .issue-item');
   ok(await pg.locator('#view-issue').isVisible() && await pg.textContent('#issue-count') === '1', 'dcc: ?tab=issue opens, count 1');
+  // 休假模式：開啟（直到關掉）→ 選日期 → 關掉；待發放通知略過休假中的文管
+  const awayOf = async id => (await pool.query(`select to_char(away_until, 'YYYY-MM-DD') a, away_until = 'infinity' inf from public.profiles where id = $1`, [id])).rows[0];
+  ok(await pg.locator('#issue-away .away-switch').isVisible() && !(await pg.locator('#issue-away .away-switch').isChecked()), 'away: dcc sees 休假模式 off');
+  await pg.locator('#issue-away .away-switch').check();
+  await pg.waitForFunction(() => document.querySelector('#issue-away .away-status').textContent.includes('直到關掉'));
+  ok((await awayOf(DCC)).inf === true && await pg.locator('#issue-away .away-date').isVisible(), 'away: switch on saves 直到關掉 and shows date');
+  const until = (await pool.query(`select to_char((now() at time zone 'Asia/Taipei')::date + 5, 'YYYY-MM-DD') d`)).rows[0].d;
+  await pg.fill('#issue-away .away-date', until);
+  await pg.waitForFunction(u => document.querySelector('#issue-away .away-status').textContent.includes(u.slice(5).replace('-', '/')), until);
+  ok((await awayOf(DCC)).a === until, 'away: picking an end date saves it (' + until + ')');
+  if (process.env.SHOT_DIR) await pg.locator('#issue-away').screenshot({ path: process.env.SHOT_DIR + '/away-on.png' });
+  const reqForAway = (await pool.query(`select id from public.requests limit 1`)).rows[0].id;
+  await pool.query(`delete from public.notifications where kind = '待發放' and request_id = $1`, [reqForAway]);
+  await pool.query(`select public._notify_dcc($1)`, [reqForAway]);
+  const awayRecips = (await pool.query(`select recipient_id from public.notifications where kind = '待發放' and request_id = $1`, [reqForAway])).rows.map(r => r.recipient_id);
+  ok(!awayRecips.includes(DCC) && awayRecips.includes(DCC2), 'away: 待發放 notice skips the dcc on leave');
+  await pool.query(`delete from public.notifications where kind = '待發放' and request_id = $1`, [reqForAway]);
+  await pg.locator('#issue-away .away-switch').uncheck();
+  await pg.waitForFunction(() => document.querySelector('#issue-away .away-status').textContent === '');
+  ok((await awayOf(DCC)).a === null && await pg.locator('#issue-away .away-date').isHidden(), 'away: switch off ends leave');
   const itD = pg.locator('.issue-item', { hasText: 'RV-0001' });
   ok((await itD.textContent()).includes('已核准（示範主管）') && (await itD.textContent()).includes('示範核發主管'), 'shows both approvers');
   if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/s8-issue.png', fullPage: true });
@@ -864,7 +942,7 @@ async function api(route) {
       const cd = await b3.newContext({ ...devices['iPhone 13'], ...RM, colorScheme: 'dark' });
       await cd.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
         `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake.id.token-for-testing',getDecodedIDToken:()=>({sub:'U'+'7'.repeat(32)})};` }));
-      await cd.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript' }));
+      await cd.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
       await cd.route(SB + '/**', api);
       await cd.addInitScript(AUTO_SHEET);
       global.CURRENT = uid;
@@ -1031,12 +1109,56 @@ async function api(route) {
   ok((await pool.query(`select p.display_name from public.departments d join public.profiles p on p.id = d.manager_id where d.name = '採購課'`)).rows[0].display_name === '示範新同仁',
      'admin sets department manager');
   ok(!(await pa.textContent('#admin-check [data-check="managers"]')).includes('採購課'), 'launch check updates after setting a manager');
+  // 管理員替文管開休假：標籤與上線檢查同步
+  await pa.click('#admin-tab-users');
+  await pa.click(`.user-row[data-id="${DCC}"] .user-head`);
+  await pa.locator(`.user-row[data-id="${DCC}"] .away-switch`).check();
+  await pa.waitForSelector(`.user-row[data-id="${DCC}"] .badge-away`);
+  ok((await pool.query(`select away_until = 'infinity' a from public.profiles where id = '${DCC}'`)).rows[0].a &&
+     (await pa.textContent('#admin-check [data-check="dcc"]')).includes('休假中'), 'away: admin sets leave for a dcc; tag and launch check update');
+  await pa.locator(`.user-row[data-id="${DCC}"] .away-switch`).uncheck();
+  await pa.waitForFunction(id => !document.querySelector(`.user-row[data-id="${id}"] .badge-away`), DCC);
+  await pa.click(`.user-row[data-id="${DCC}"] .user-head`);
+  await pa.click('#admin-tab-depts');
   // 錯誤紀錄（只有管理員看得到）
   await pa.click('#admin-tab-errors');
   await pa.waitForSelector('#admin-error-list .error-row');
   const er = await pa.textContent('#admin-error-list');
   ok(er.includes('尚未設定部門主管') && er.includes('示範申請人') && er.includes('iPhone') && (await pa.textContent('#admin-errors-n')).includes('近 7 天'), 'admin: error log lists errors with who, device');
   if (process.env.SHOT_DIR) await pa.screenshot({ path: process.env.SHOT_DIR + '/admin-errors.png', fullPage: true });
+  // 自動備份：產生備份碼 → Apps Script（模擬 Google 雲端硬碟）用它備份 → 狀態顯示上次備份
+  ok((await pa.textContent('#backup-status')).includes('還沒設定') && (await pa.textContent('#backup-token-btn')) === '產生備份碼', 'backup: not configured yet');
+  await pa.click('#backup-token-btn');
+  await pa.waitForSelector('#backup-token-out .backup-token');
+  const bkTok = (await pa.textContent('#backup-token-out .backup-token')).trim();
+  await pa.waitForFunction(() => document.getElementById('backup-status').textContent.includes('還沒有收到第一次備份'));
+  ok(/^bk_[0-9a-f]{64}$/.test(bkTok) && (await pa.textContent('#backup-token-out')).includes('只會顯示這一次'), 'backup: admin generates a token shown once');
+  if (process.env.SHOT_DIR) await pa.locator('#admin-backup').screenshot({ path: process.env.SHOT_DIR + '/admin-backup.png' });
+  const gas = runAppsScript(bkTok);
+  await gas.run('backupNow');
+  const bkRoot = gas.drive.find('圖面申請備份');
+  const bkDay = bkRoot && bkRoot.folders[0];
+  const bkFiles = bkDay ? bkDay.files.map(f => f.name).sort().join(',') : '';
+  ok(bkFiles === ['完整備份.json', '申請單.csv', '逐筆品項.csv', '簽核紀錄.csv', '帳號.csv', '部門.csv', '產品主檔.csv', '摘要.txt'].sort().join(','),
+     'backup: Apps Script writes json, 6 CSV and summary (' + bkFiles + ')');
+  const reqCsv = bkDay.files.find(f => f.name === '申請單.csv').data;
+  const nReq = (await pool.query('select count(*)::int n from public.requests')).rows[0].n;
+  ok(reqCsv.startsWith('﻿') && reqCsv.split('\r\n')[0].includes('doc_no') && reqCsv.trim().split('\r\n').length >= nReq + 1,
+     'backup: 申請單.csv has BOM, header and every request (' + nReq + ')');
+  const full = JSON.parse(bkDay.files.find(f => f.name === '完整備份.json').data);
+  ok(full.tables.requests.length === nReq && full.tables.products.length === (await pool.query('select count(*)::int n from public.products')).rows[0].n,
+     'backup: full json has every request and product');
+  await gas.run('backupNow');
+  ok(gas.drive.find('圖面申請備份').folders.length === 1, 'backup: running twice a day keeps one folder for the day');
+  await pa.click('#admin-tab-users'); await pa.click('#admin-tab-errors');
+  await pa.waitForFunction(() => document.getElementById('backup-status').textContent.includes('上次備份'));
+  ok((await pa.locator('#backup-status.is-ok').count()) === 1 && (await pa.textContent('#backup-token-btn')) === '重新產生備份碼', 'backup: status shows last backup');
+  await pa.click('#backup-token-btn');   // 確認面板自動按確定
+  await pa.waitForFunction(old => { const t = document.querySelector('#backup-token-out .backup-token'); return t && t.textContent.trim() !== old; }, bkTok);
+  let gasErr = '';
+  try { await gas.run('backupNow'); } catch (e) { gasErr = e.message; }
+  ok(gasErr.includes('備份碼錯誤') && gas.mails.length === 1 && gas.mails[0].subject.includes('備份失敗'), 'backup: old token fails after regenerating and emails the owner');
+  await pa.click('#admin-tab-depts');
   await pa.click('#admin-tab-depts');
   // 停用部門主管前要先換人
   await pa.click('#admin-tab-users');
@@ -1097,7 +1219,7 @@ async function api(route) {
     const c = await b3.newContext({ viewport: { width, height: phone ? 760 : 900 }, isMobile: phone, hasTouch: phone, deviceScaleFactor: 1, ...RM });
     await c.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
       `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake.id.token-for-testing',getDecodedIDToken:()=>({sub:'U'+'7'.repeat(32)})};` }));
-    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript' }));
+    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
     await c.route(SB + '/**', api);
     await c.addInitScript(AUTO_SHEET);
     global.CURRENT = uid;
@@ -1163,6 +1285,12 @@ async function api(route) {
   const swSrc = fs.readFileSync(ROOT + '/sw.js', 'utf8'), idx = fs.readFileSync(ROOT + '/index.html', 'utf8');
   const pageV = (idx.match(/\?v=(\d+)/) || [])[1];
   ok(swSrc.includes('var VERSION = "' + pageV + '"'), 'service worker version matches page ?v= (' + pageV + ')');
+  // 外部套件鎖定版本並有完整性檢查（被竄改就不會執行）
+  const sriWant = 'sha384-' + require('crypto').createHash('sha384').update(UMD).digest('base64');
+  const umdVer = require(require.resolve('@supabase/supabase-js/package.json')).version;
+  ok(['index.html', 'dashboard.html'].every(f => { const h = fs.readFileSync(ROOT + '/' + f, 'utf8');
+    return h.includes('@supabase/supabase-js@' + umdVer + '/dist/umd/supabase.js" integrity="' + sriWant + '" crossorigin="anonymous"'); }),
+    'supabase-js pinned to ' + umdVer + ' with matching integrity on both pages');
   ok(['index.html', 'dashboard.html'].every(f => /rel="manifest"/.test(fs.readFileSync(ROOT + '/' + f, 'utf8'))), 'both pages link the manifest');
 
   // 在 LINE 裡：加到主畫面引導（取得登入碼、用 Safari 打開）
@@ -1171,7 +1299,7 @@ async function api(route) {
     const c = await b3.newContext({ ...devices['iPhone 13'], ...RM, ...extra });
     await c.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: PAGE.replace(/\/$/, '') });
     await c.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body: liffBody }));
-    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript' }));
+    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
     await c.route(SB + '/**', api);
     await c.addInitScript(AUTO_SHEET);
     return c;

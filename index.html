@@ -17,8 +17,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="圖面申請">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="theme.css?v=28">
-  <link rel="stylesheet" href="style.css?v=28">
+  <link rel="stylesheet" href="theme.css?v=30">
+  <link rel="stylesheet" href="style.css?v=30">
 </head>
 <body>
   <header class="app-bar">
@@ -211,6 +211,7 @@
         <h2>文管發放</h2></div>
         <button type="button" id="issue-refresh" class="secondary small">重新整理</button>
       </div>
+      <div id="issue-away" class="issue-away"></div>
       <div id="issue-message" class="message" role="status" aria-live="polite" hidden></div>
       <ul id="issue-list" class="request-list"></ul>
     </section>
@@ -256,7 +257,7 @@
         <button type="button" role="tab" id="admin-tab-users" aria-controls="admin-users" aria-selected="true">帳號與角色</button>
         <button type="button" role="tab" id="admin-tab-depts" aria-controls="admin-depts" aria-selected="false">部門與主管</button>
         <button type="button" role="tab" id="admin-tab-products" aria-controls="admin-products" aria-selected="false">產品主檔</button>
-        <button type="button" role="tab" id="admin-tab-errors" aria-controls="admin-errors" aria-selected="false">錯誤紀錄</button>
+        <button type="button" role="tab" id="admin-tab-errors" aria-controls="admin-errors" aria-selected="false">系統</button>
       </div>
       <div id="admin-message" class="message" role="status" aria-live="polite" hidden></div>
 
@@ -292,6 +293,13 @@
       </div>
 
       <div id="admin-errors" role="tabpanel" aria-labelledby="admin-tab-errors" hidden>
+        <div class="admin-block" id="admin-backup">
+          <h3 class="block-title">自動備份到 Google 雲端</h3>
+          <p class="hint-text">每天凌晨由你的 Google 帳號（Apps Script）把全部資料存到雲端硬碟「圖面申請備份」資料夾，同時讓系統每天都有活動，不會因為 7 天沒人用被暫停。<a href="https://github.com/ming32409-boop/drawing-request/blob/main/%E6%96%87%E4%BB%B6/%E8%87%AA%E5%8B%95%E5%82%99%E4%BB%BD%E8%A8%AD%E5%AE%9A.md" target="_blank" rel="noopener">設定步驟</a></p>
+          <p id="backup-status" class="backup-status"></p>
+          <button type="button" id="backup-token-btn" class="secondary small">產生備份碼</button>
+          <div id="backup-token-out" class="backup-token-out" hidden></div>
+        </div>
         <div class="admin-block">
           <h3 class="block-title">錯誤紀錄 <span id="admin-errors-n" class="block-n"></span></h3>
           <p class="hint-text">同仁畫面上出現錯誤（伺服器拒絕、連線失敗、程式錯誤）時自動記錄，最新的在最上面，保留 90 天。只記錯誤訊息、版本、畫面與裝置，不記表單內容。</p>
@@ -339,19 +347,19 @@
   </footer>
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="config.js?v=28"></script>
-  <script src="auth.js?v=28"></script>
-  <script src="common.js?v=28"></script>
-  <script src="support.js?v=28"></script>
-  <script src="items.js?v=28"></script>
-  <script src="form.js?v=28"></script>
-  <script src="mine.js?v=28"></script>
-  <script src="review.js?v=28"></script>
-  <script src="issue.js?v=28"></script>
-  <script src="search.js?v=28"></script>
-  <script src="admin.js?v=28"></script>
-  <script src="app.js?v=28"></script>
-  <script src="pwa.js?v=28"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
+  <script src="config.js?v=30"></script>
+  <script src="auth.js?v=30"></script>
+  <script src="common.js?v=30"></script>
+  <script src="support.js?v=30"></script>
+  <script src="items.js?v=30"></script>
+  <script src="form.js?v=30"></script>
+  <script src="mine.js?v=30"></script>
+  <script src="review.js?v=30"></script>
+  <script src="issue.js?v=30"></script>
+  <script src="search.js?v=30"></script>
+  <script src="admin.js?v=30"></script>
+  <script src="app.js?v=30"></script>
+  <script src="pwa.js?v=30"></script>
 </body>
 </html>

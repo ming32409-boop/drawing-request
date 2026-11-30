@@ -355,4 +355,14 @@ import concurrent.futures as cf
 with cf.ThreadPoolExecutor(8) as ex:
     nos = list(ex.map(lambda _: val(submit(U['app'], QC), U['app']), range(8)))
 ok(len(set(nos)) == 8 and all(n.startswith('DOC-') for n in nos), 'concurrent submits get unique doc numbers')
+# 清除測試資料（上線前手動執行的 reset_test_data.sql）
+import os
+keep = val("select (select count(*) from profiles)||'/'||(select count(*) from departments)||'/'||(select count(*) from products)||'/'||(select count(*) from departments where manager_id is not null)", role=None)
+ok(int(val("select count(*) from requests", role=None)) > 0 and int(val("select count(*) from notifications", role=None)) > 0, 'reset: there is test data before')
+r = subprocess.run(['psql','-h',P,'-p',PORT,'-U','postgres','-d',DB,'-q','-v','ON_ERROR_STOP=1','-f',os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','supabase','reset_test_data.sql')],capture_output=True,text=True)
+ok(r.returncode == 0, 'reset: script runs' + ('' if r.returncode == 0 else ' ' + r.stderr[-200:]))
+ok(val("select (select count(*) from requests)+(select count(*) from request_items)+(select count(*) from request_events)+(select count(*) from notifications)+(select count(*) from doc_counters)+(select count(*) from login_codes)", role=None) == '0', 'reset: requests, items, events, notifications, counters, login codes cleared')
+ok(val("select (select count(*) from profiles)||'/'||(select count(*) from departments)||'/'||(select count(*) from products)||'/'||(select count(*) from departments where manager_id is not null)", role=None) == keep, 'reset: accounts, departments (with managers), products kept (' + keep + ')')
+ok(val(submit(U['app'], QC), U['app']).endswith('-001'), 'reset: next doc number starts from 001')
+
 print('FAILS', fails); sys.exit(1 if fails else 0)

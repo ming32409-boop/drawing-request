@@ -379,5 +379,23 @@
       "已駁回": "s-rejected",
       "已撤回": "s-withdrawn",
     },
+    // 網頁版本（取自 <script src="common.js?v=數字">），顯示在頁尾，回報問題時用來確認是不是舊版
+    version: (function () {
+      var s = document.querySelector('script[src*="common.js?v="]');
+      var m = s && s.getAttribute("src").match(/[?&]v=(\d+)/);
+      return m ? m[1] : "";
+    })(),
+    // 頁面放到背景（切到別的 App、手機鎖定）超過 ms 毫秒再回來時呼叫 fn，用來更新清單
+    onReturn: function (fn, ms) {
+      var hiddenAt = 0;
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+        if (hiddenAt && Date.now() - hiddenAt >= ms) fn();
+        hiddenAt = 0;
+      });
+    },
   };
+  document.querySelectorAll("[data-app-version]").forEach(function (el) {
+    if (window.Common.version) el.textContent = "版本 v" + window.Common.version;
+  });
 })();

@@ -229,6 +229,8 @@ async function api(route) {
   await p.goto(PAGE);
   await p.waitForSelector('#tabs:not([hidden])');
   ok(await p.textContent('#who') === '示範申請人', 'header shows name');
+  const pageVer = (fs.readFileSync(ROOT + '/index.html', 'utf8').match(/common\.js\?v=(\d+)/) || [])[1];
+  ok(await p.textContent('#app-foot .app-version') === '版本 v' + pageVer, 'footer shows version v' + pageVer);
   if (process.env.SHOT_DIR) await p.screenshot({ path: process.env.SHOT_DIR + '/d-top.png' });
   ok(await p.locator('#view-new').isVisible(), 'default tab is 新增申請');
   ok((await p.$$eval('#department option', o => o.map(x => x.textContent))).join(',') === '請選擇,開發部,品管課,採購課,業務部,製造部,其他', 'department options from DB');
@@ -499,6 +501,37 @@ async function api(route) {
   ok(await pgN.locator('.review-item').count() === 2, 'deep link to a handled request explains and keeps the list');
   await pgN.context().close();
   if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/s7-review.png', fullPage: true });
+  // 切到別的 App 超過 1 分鐘再回來：清單自動更新；正在填駁回原因的卡片不會被清掉
+  const away = async (page, ms) => page.evaluate(ms => {
+    if (!window.__visHooked) {
+      window.__visHooked = true; window.__vis = 'visible'; window.__skew = 0;
+      Object.defineProperty(document, 'visibilityState', { get: () => window.__vis, configurable: true });
+      const now = Date.now.bind(Date); Date.now = () => now() + window.__skew;
+    }
+    window.__vis = 'hidden'; document.dispatchEvent(new Event('visibilitychange'));
+    window.__skew += ms;
+    window.__vis = 'visible'; document.dispatchEvent(new Event('visibilitychange'));
+  }, ms);
+  const mark = on => pool.query(`update public.requests set items = ${on ? "items || '（已更新）'" : "replace(items, '（已更新）', '')"} where items like 'RV-0001%';
+    update public.request_items set name = ${on ? "name || '（已更新）'" : "replace(name, '（已更新）', '')"} where request_id in (select id from public.requests where items like 'RV-0001%')`);
+  await mark(true);
+  await away(pg, 30 * 1000);
+  await pg.waitForTimeout(400);
+  ok(!(await pg.textContent('#review-list')).includes('已更新'), 'return after 30s: no reload');
+  await away(pg, 2 * 60 * 1000);
+  await pg.waitForFunction(() => document.getElementById('review-list').textContent.includes('已更新'));
+  ok(true, 'return after 2 min: review list reloads');
+  const itR = pg.locator('.review-item', { hasText: 'RV-0002' });
+  await itR.locator('button.reject').click();
+  await itR.locator('textarea').fill('還沒寫完的原因');
+  await mark(false);
+  await away(pg, 2 * 60 * 1000);
+  await pg.waitForTimeout(500);
+  ok(await itR.locator('textarea').inputValue() === '還沒寫完的原因' && (await pg.textContent('#review-list')).includes('已更新'),
+     'return while typing a reject reason: list kept as is');
+  await itR.locator('button.cancel-reject, button:has-text("取消")').first().click().catch(() => {});
+  await pg.click('#review-refresh');
+  await pg.waitForFunction(() => !document.getElementById('review-list').textContent.includes('已更新'));
   const n0 = notifyCalls;
   const itA = pg.locator('.review-item', { hasText: 'RV-0001' });
   await itA.locator('button.approve').click();
@@ -917,6 +950,16 @@ async function api(route) {
   ok(await pa.locator('#admin-user-list .user-row').count() === 1, 'search filters users');
   await pa.fill('#admin-search', '');
   if (process.env.SHOT_DIR) await pa.screenshot({ path: process.env.SHOT_DIR + '/admin-users.png', fullPage: true });
+  // 上線檢查：列出還沒有主管的部門；角色、主管改了會立刻更新
+  await pa.waitForFunction(() => document.querySelector('#admin-check [data-check="products"]') && !document.querySelector('#admin-check').textContent.includes('讀取中'));
+  const chk = async k => pa.locator(`#admin-check [data-check="${k}"]`).getAttribute('class');
+  ok(await pa.locator('#admin-check').isVisible() && /\d／4 完成/.test(await pa.textContent('#admin-check .check-score')), 'launch check shown with score');
+  ok((await chk('managers')).includes('is-todo') && (await pa.textContent('#admin-check [data-check="managers"]')).includes('採購課'), 'launch check lists departments without managers');
+  ok((await chk('issuer')).includes('is-ok') && (await chk('dcc')).includes('is-ok') && (await chk('products')).includes('is-ok'), 'launch check: issuer, dcc, products ok');
+  ok((await pa.textContent('#admin-check .check-info')).includes('未啟用'), 'launch check mentions inactive accounts');
+  if (process.env.SHOT_DIR) await pa.locator('#admin-check').screenshot({ path: process.env.SHOT_DIR + '/admin-check.png' });
+  await pa.locator('#admin-check [data-check="managers"] .check-go').click();
+  ok(await pa.locator('#admin-depts').isVisible(), 'launch check 去設定 opens 部門與主管');
   // 部門主管
   await pa.click('#admin-tab-depts');
   const buyRow = pa.locator('.dept-row', { has: pa.locator('.dept-name', { hasText: /^採購課$/ }) });
@@ -925,6 +968,7 @@ async function api(route) {
   await pa.waitForFunction(() => document.getElementById('admin-message').textContent.includes('部門主管已設為'));
   ok((await pool.query(`select p.display_name from public.departments d join public.profiles p on p.id = d.manager_id where d.name = '採購課'`)).rows[0].display_name === '示範新同仁',
      'admin sets department manager');
+  ok(!(await pa.textContent('#admin-check [data-check="managers"]')).includes('採購課'), 'launch check updates after setting a manager');
   // 停用部門主管前要先換人
   await pa.click('#admin-tab-users');
   await pa.click(`.user-row[data-id="${NEWBIE}"] .user-head`);

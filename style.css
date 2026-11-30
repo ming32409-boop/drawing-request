@@ -562,9 +562,11 @@ label, legend {
 
 /* ---------- 頁尾：加到手機主畫面 ---------- */
 .app-foot {
-  display: flex; justify-content: center; margin-top: -48px;
-  padding: 0 16px calc(28px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: -48px;
+  padding: 0 16px calc(24px + env(safe-area-inset-bottom));
 }
+.app-version { color: var(--ink-3); font-family: var(--mono); font-size: var(--fs-overline); letter-spacing: 0.04em; }
+.app-version:empty { display: none; }
 .link-btn {
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
   border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink-2);
@@ -572,3 +574,32 @@ label, legend {
 }
 .link-btn svg { width: 16px; height: 16px; flex: none; }
 .link-btn:hover { color: var(--ink); background: var(--surface-2); }
+
+/* ---------- 上線檢查 ---------- */
+.admin-check {
+  margin-bottom: 14px; padding: 16px; background: var(--surface);
+  border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: var(--r-lg); box-shadow: var(--shadow-card);
+}
+.admin-check.is-done { border-left-color: var(--ok); }
+.check-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.check-head .block-title { margin-bottom: 0; }
+.check-score { font-family: var(--mono); font-size: var(--fs-label-sm); font-weight: 600; color: var(--warn); white-space: nowrap; }
+.admin-check.is-done .check-score { color: var(--ok); }
+.admin-check > .hint-text { margin: 6px 0 10px; }
+.check-list { list-style: none; margin: 0; padding: 0; }
+.check-item { display: grid; grid-template-columns: 22px 1fr auto; align-items: start; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+.check-item:first-child { border-top: 0; }
+.check-mark { width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; }
+.check-item.is-ok .check-mark { background: var(--ok-bg); }
+.check-item.is-ok .check-mark::after {
+  content: ""; width: 12px; height: 12px; background-color: var(--ok);
+  -webkit-mask: var(--i-check) center / contain no-repeat; mask: var(--i-check) center / contain no-repeat;
+}
+.check-item.is-todo .check-mark { box-shadow: inset 0 0 0 1.5px var(--warn); }
+.check-title { font-weight: 600; font-size: var(--fs-body-md); line-height: 1.5; }
+.check-item.is-ok .check-title { color: var(--ink-2); font-weight: 500; }
+.check-detail { margin-top: 2px; color: var(--ink-3); font-size: var(--fs-small); line-height: 1.6; }
+.check-item.is-todo .check-detail { color: var(--ink-2); }
+.admin-check.is-done > .check-detail { margin-top: 6px; }
+.check-go { align-self: center; }
+.check-info { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: var(--fs-small); line-height: 1.6; }

@@ -6,9 +6,11 @@
   var retryBtn = document.getElementById("retry-btn");
   var views = { status: "view-status", new: "view-new", mine: "view-mine", review: "view-review", issue: "view-issue", search: "view-search", admin: "view-admin" };
   var ready = false;
+  var current = "status";   // 目前顯示的分頁
   var authFailed = false;   // 這次失敗是不是登入本身的問題（重新登入時才需要清掉登入）
 
   function showView(name) {
+    current = name;
     Object.keys(views).forEach(function (k) {
       document.getElementById(views[k]).hidden = k !== name;
     });
@@ -121,6 +123,24 @@
       retryBtn.hidden = false;
     }
   }
+
+  // 切到別的 App 超過 1 分鐘再回來：重新載入目前分頁與待辦數字（主畫面 App 不會自己重新整理）。
+  // 正在填寫的卡片（駁回原因、發放方式）不重新載入，免得內容被清掉。
+  function busy(viewId) {
+    var view = document.getElementById(viewId);
+    return Array.prototype.some.call(view.querySelectorAll(".request-item textarea, .request-item input, .request-item select"), function (f) {
+      return f === document.activeElement || (f.type !== "checkbox" && f.type !== "radio" && f.value);
+    });
+  }
+  function refreshOnReturn() {
+    if (!ready) return;
+    if (window.ReviewQueue.canReview() && !busy("view-review")) window.ReviewQueue.load();
+    if (window.IssueQueue.canIssue() && !busy("view-issue")) window.IssueQueue.load();
+    if (window.AdminPanel.canAdmin()) window.AdminPanel.load();
+    if (current === "mine") window.MyRequests.load();
+    if (current === "search") window.SearchPanel.load();
+  }
+  C.onReturn(refreshOnReturn, 60 * 1000);
 
   window.addEventListener("hashchange", route);
   retryBtn.addEventListener("click", async function () {

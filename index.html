@@ -17,8 +17,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="圖面申請">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="theme.css?v=25">
-  <link rel="stylesheet" href="style.css?v=25">
+  <link rel="stylesheet" href="theme.css?v=26">
+  <link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
   <header class="app-bar">
@@ -251,6 +251,7 @@
         <h2>管理設定</h2></div>
         <button type="button" id="admin-refresh" class="secondary small">重新整理</button>
       </div>
+      <section id="admin-check" class="admin-check" aria-labelledby="admin-check-title" hidden></section>
       <div class="subtabs" role="tablist" aria-label="管理項目">
         <button type="button" role="tab" id="admin-tab-users" aria-controls="admin-users" aria-selected="true">帳號與角色</button>
         <button type="button" role="tab" id="admin-tab-depts" aria-controls="admin-depts" aria-selected="false">部門與主管</button>
@@ -314,26 +315,27 @@
     </section>
   </main>
 
-  <footer id="app-foot" class="app-foot" hidden>
-    <button type="button" id="install-open" class="link-btn">
+  <footer id="app-foot" class="app-foot">
+    <button type="button" id="install-open" class="link-btn" hidden>
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="1.5" width="8" height="13" rx="1.8"/><path d="M8 5v4.5M5.8 7.3 8 9.5l2.2-2.2M7 12.3h2"/></svg>
       加到手機主畫面
     </button>
+    <p class="app-version" data-app-version></p>
   </footer>
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="config.js?v=25"></script>
-  <script src="auth.js?v=25"></script>
-  <script src="common.js?v=25"></script>
-  <script src="items.js?v=25"></script>
-  <script src="form.js?v=25"></script>
-  <script src="mine.js?v=25"></script>
-  <script src="review.js?v=25"></script>
-  <script src="issue.js?v=25"></script>
-  <script src="search.js?v=25"></script>
-  <script src="admin.js?v=25"></script>
-  <script src="app.js?v=25"></script>
-  <script src="pwa.js?v=25"></script>
+  <script src="config.js?v=26"></script>
+  <script src="auth.js?v=26"></script>
+  <script src="common.js?v=26"></script>
+  <script src="items.js?v=26"></script>
+  <script src="form.js?v=26"></script>
+  <script src="mine.js?v=26"></script>
+  <script src="review.js?v=26"></script>
+  <script src="issue.js?v=26"></script>
+  <script src="search.js?v=26"></script>
+  <script src="admin.js?v=26"></script>
+  <script src="app.js?v=26"></script>
+  <script src="pwa.js?v=26"></script>
 </body>
 </html>

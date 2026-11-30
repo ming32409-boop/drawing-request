@@ -38,6 +38,32 @@
     todayTaipei: function () {
       return dateFmt.format(new Date());
     },
+    // 需求格式含 3D 原始檔（可直接修改與重製，外流風險最高）
+    SOURCE_FORMAT: "3D 原始檔",
+    hasSource: function (r) {
+      return Boolean(r && r.formats && r.formats.indexOf("3D 原始檔") !== -1);
+    },
+    // 卡片上單號下方的標記：3D 原始檔（紅）、外部用途（橘）
+    flags: function (r) {
+      var C = window.Common;
+      if (!C.hasSource(r) && !(r && r.is_external)) return null;
+      var box = C.el("span", "item-flags");
+      if (C.hasSource(r)) {
+        var b = C.el("span", "badge source-badge", "3D 原始檔");
+        b.setAttribute("title", "含 3D 原始檔：可直接修改與重製");
+        box.appendChild(b);
+      }
+      if (r.is_external) box.appendChild(C.el("span", "badge external-badge", "外部用途"));
+      return box;
+    },
+    // 簽核、發放卡片上的紅色提醒
+    sourceAlert: function (who) {
+      var p = window.Common.el("p", "source-alert",
+        who === "dcc" ? "含 3D 原始檔：請只發放核准的範圍，並確認發放方式與對象。"
+                      : "含 3D 原始檔：可直接修改與重製，外流風險最高。請確認用途與對象再核准。");
+      p.setAttribute("role", "note");
+      return p;
+    },
     // 文管休假：away_until 是 'infinity' 或今天（含）以後
     isAway: function (until) {
       return Boolean(until) && (until === "infinity" || until >= window.Common.todayTaipei());

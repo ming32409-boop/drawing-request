@@ -352,6 +352,12 @@ function runAppsScript(token) {
   await fillItems(p, [['AB-CD-000001-1', '示範零件']]);
   await p.selectOption('#purpose', '設計參考');
   await p.check('input[value="2D PDF"]');
+  // 勾選 3D 原始檔：申請人先看到紅色提醒
+  ok(await p.locator('#source-note').isHidden(), '3D source: no notice by default');
+  await p.check('input[value="3D 原始檔"]');
+  ok(await p.locator('#source-note').isVisible() && (await p.textContent('#source-note')).includes('主管會特別審核'), '3D source: applicant sees a notice when choosing it');
+  await p.uncheck('input[value="3D 原始檔"]');
+  ok(await p.locator('#source-note').isHidden(), '3D source: notice hides when unchecked');
   await p.click('#submit-btn');
   await p.waitForSelector('#form-message.error');
   ok((await p.textContent('#form-message')).includes('尚未設定部門主管'), 'server error shown: ' + await p.textContent('#form-message'));
@@ -611,6 +617,7 @@ function runAppsScript(token) {
   await pg.context().close();
 
   // 部門主管：看到 2 筆，核准一筆、駁回一筆
+  await pool.query(`update public.requests set formats = array['2D PDF', '3D 原始檔'] where items like 'RV-0001%'`);
   pg = await openAs(U.mgr, PAGE + '?tab=review');
   await pg.waitForSelector('#view-review:not([hidden]) .review-item');
   ok(await pg.locator('#view-review').isVisible(), 'manager: ?tab=review opens review tab');
@@ -661,10 +668,16 @@ function runAppsScript(token) {
   await pg.waitForFunction(() => !document.getElementById('review-list').textContent.includes('已更新'));
   const n0 = notifyCalls;
   const itA = pg.locator('.review-item', { hasText: 'RV-0001' });
+  // 3D 原始檔：卡片紅色標記與提醒；沒有的卡片不顯示
+  const itB0 = pg.locator('.review-item', { hasText: 'RV-0002' });
+  ok(await itA.locator('.source-badge').isVisible() && await itA.locator('.source-alert').isVisible() && (await itA.getAttribute('class')).includes('has-source') &&
+     await itB0.locator('.source-badge').count() === 0 && await itB0.locator('.source-alert').count() === 0, '3D source: review card flagged in red, others not');
+  if (process.env.SHOT_DIR) await itA.screenshot({ path: process.env.SHOT_DIR + '/source-review.png' });
   await itA.locator('button.approve').click();
   await pg.waitForSelector('#review-message.success');
   await pg.waitForFunction(() => document.querySelectorAll('.review-item').length === 1);
   ok((await pool.query(`select status, stage1_by from public.requests where items like 'RV-0001%'`)).rows[0].status === '核發主管簽核中', 'approve stage1 updates DB');
+  ok((await pg.evaluate(() => window.__sheetLog)).some(m => m.includes('核准') && m.includes('【含 3D 原始檔】')), '3D source: approve confirmation says it includes source files');
   ok(notifyCalls > n0, 'approve triggers LINE notify');
   const itB = pg.locator('.review-item', { hasText: 'RV-0002' });
   await itB.locator('button.reject').click();

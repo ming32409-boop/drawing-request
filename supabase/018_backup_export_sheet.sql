@@ -1,5 +1,5 @@
 -- =====================================================================
--- 018：自動備份加存「申請概況.xlsx」（和看板「匯出 Excel」一樣的欄位）
+-- 018：自動備份加存「申請概況.xlsx」（和看板「匯出 Excel」一樣的欄位）；LINE 通知帶出需求格式
 --   - 把看板匯出的查詢抽成共用的 _export_rows，看板（export_requests）與備份（backup_export）都用它，
 --     以後改欄位兩邊會一起變。
 --   - backup_export 多回傳 export：全部期間的申請概況（新的在前）。
@@ -98,3 +98,66 @@ begin
     ));
 end;
 $$;
+
+-- ---------------------------------------------------------------------
+-- LINE 通知帶出「需求格式」：含 3D 原始檔時，通知標題會特別標示
+-- ---------------------------------------------------------------------
+drop function public.claim_notifications(integer);
+
+create function public.claim_notifications(p_limit integer default 20)
+returns table (
+  id            bigint,
+  kind          text,
+  line_user_id  text,
+  doc_no        text,
+  applicant     text,
+  department    text,
+  data_types    text[],
+  items         text,
+  purpose       text,
+  is_external   boolean,
+  stage1_reason text,
+  stage2_reason text,
+  delivery_method text,
+  delivery_note text,
+  subject_name  text,
+  formats       text[]
+)
+language sql security definer set search_path = ''
+as $$
+  with picked as (
+    select n.id
+    from public.notifications n
+    where n.sent_at is null
+      and n.attempts < 3
+      and (n.last_attempt_at is null or n.last_attempt_at < now() - interval '1 minute')
+    order by n.id
+    limit greatest(1, least(coalesce(p_limit, 20), 100))
+    for update skip locked
+  ), claimed as (
+    update public.notifications n
+    set attempts = n.attempts + 1, last_attempt_at = now()
+    from picked
+    where n.id = picked.id
+    returning n.id, n.kind, n.recipient_id, n.request_id, n.subject_id
+  )
+  select c.id, c.kind, p.line_user_id, r.doc_no, a.display_name,
+         case when r.id is null then null
+              else coalesce(d.name, '') || coalesce('（' || r.department_other || '）', '') end,
+         r.data_types, r.items, coalesce(r.purpose_other, r.purpose), r.is_external,
+         r.stage1_reason, r.stage2_reason,
+         coalesce(r.delivery_method_other, r.delivery_method),
+         r.delivery_note,
+         s.display_name,
+         r.formats
+  from claimed c
+  join public.profiles p on p.id = c.recipient_id
+  left join public.requests r on r.id = c.request_id
+  left join public.profiles a on a.id = r.applicant_id
+  left join public.departments d on d.id = r.department_id
+  left join public.profiles s on s.id = c.subject_id
+  order by c.id
+$$;
+
+revoke all on function public.claim_notifications(integer) from public, anon, authenticated;
+grant execute on function public.claim_notifications(integer) to service_role;

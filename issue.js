@@ -93,9 +93,11 @@
 
     var top = C.el("div", "item-top");
     top.appendChild(C.el("span", "doc-no", r.doc_no));
-    if (r.is_external) top.appendChild(C.el("span", "badge external-badge", "外部用途"));
+    var flags = C.flags(r);
+    if (flags) top.appendChild(flags);
     top.appendChild(C.el("span", "badge status s-issue", "待文管發放"));
     box.appendChild(top);
+    if (C.hasSource(r)) li.classList.add("has-source");
 
     // 摘要：要發什麼、什麼格式、急不急；發放表單直接可填，完整明細收在「查看明細」
     var deptName = (r.department ? r.department.name : "") + (r.department_other ? "（" + r.department_other + "）" : "");

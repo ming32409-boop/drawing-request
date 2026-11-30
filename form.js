@@ -5,7 +5,7 @@
   var EXTERNAL_PURPOSES = ["提供給客戶", "廠商詢價或發包"];
 
   var form, deptSelect, deptOther, purposeSelect, purposeOther, formatOther,
-      externalNote, needDate, submitBtn, msg, prefillNote, draftTimer, ctx;
+      externalNote, sourceNote, needDate, submitBtn, msg, prefillNote, draftTimer, ctx;
   var Items = window.ItemEditor;
 
   // ---------- 草稿與上次的部門：只存在這台手機上，依登入帳號分開 ----------
@@ -118,6 +118,7 @@
     purposeOther.hidden = purposeSelect.value !== "其他";
     formatOther.hidden = checked("formats").indexOf("其他") === -1;
     externalNote.hidden = EXTERNAL_PURPOSES.indexOf(purposeSelect.value) === -1;
+    sourceNote.hidden = checked("formats").indexOf("3D 原始檔") === -1;
   }
 
   function readAndValidate() {
@@ -265,6 +266,7 @@
     purposeOther = document.getElementById("purpose_other");
     formatOther = document.getElementById("format_other");
     externalNote = document.getElementById("external-note");
+    sourceNote = document.getElementById("source-note");
     needDate = document.getElementById("need_date");
     submitBtn = document.getElementById("submit-btn");
     msg = document.getElementById("form-message");

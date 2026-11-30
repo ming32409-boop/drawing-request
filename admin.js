@@ -47,10 +47,17 @@
       info.appendChild(C.el("span", "user-name", u.display_name));
       info.appendChild(C.el("span", "user-meta", "首次登入 " + C.formatTime(u.created_at)));
       li.appendChild(info);
+      var actions = C.el("div", "pending-actions");
+      var del = C.el("button", "secondary small delete-user", "刪除");
+      del.type = "button";
+      del.setAttribute("aria-label", "刪除 " + u.display_name);
+      del.addEventListener("click", function () { removeUser(u, del); });
+      actions.appendChild(del);
       var btn = C.el("button", "primary small activate", "啟用");
       btn.type = "button";
       btn.addEventListener("click", function () { activate(u, btn); });
-      li.appendChild(btn);
+      actions.appendChild(btn);
+      li.appendChild(actions);
       list.appendChild(li);
     });
   }
@@ -69,6 +76,26 @@
     show("success", "已啟用 " + u.display_name + "，系統已用 LINE 通知對方。接著請在下方設定角色。");
     var row = document.querySelector('#admin-user-list .user-row[data-id="' + u.id + '"]');
     if (row) row.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  // 刪除帳號：只能刪沒有任何申請或簽核紀錄的帳號（資料庫檢查），有紀錄的請停用
+  async function removeUser(u, btn) {
+    var yes = await C.confirm({
+      title: "刪除 " + u.display_name + " 的帳號？",
+      body: "刪除後無法復原。只有還沒有任何申請或簽核紀錄的帳號可以刪除；對方之後如果再用 LINE 登入，會重新出現在「待啟用帳號」。",
+      ok: "刪除", danger: true,
+    });
+    if (!yes) return;
+    btn.disabled = true;
+    var res = await ctx.client.rpc("admin_delete_user", { p_user_id: u.id });
+    if (res.error) {
+      btn.disabled = false;
+      show("error", "無法刪除：" + errText(res.error));
+      return;
+    }
+    if (openId === u.id) openId = null;
+    await load();
+    show("success", "已刪除 " + (res.data || u.display_name) + " 的帳號。");
   }
 
   // ---------- 使用者與角色 ----------
@@ -119,6 +146,15 @@
     edit.appendChild(C.el("p", "manager-note", m.length
       ? "部門主管：" + m.join("、") + "（在「部門與主管」更換）"
       : "不是任何部門的主管（在「部門與主管」設定）"));
+    if (u.id !== ctx.profile.id) {
+      var del = C.el("div", "user-delete");
+      del.appendChild(C.el("p", "switch-desc", "只有還沒有任何申請或簽核紀錄的帳號可以刪除（例如誤登入、測試用）。有紀錄的人請關閉上方「啟用帳號」，紀錄會保留。"));
+      var delBtn = C.el("button", "danger small delete-user", "刪除帳號");
+      delBtn.type = "button";
+      delBtn.addEventListener("click", function () { removeUser(u, delBtn); });
+      del.appendChild(delBtn);
+      edit.appendChild(del);
+    }
     li.appendChild(edit);
 
     var open = openId === u.id;

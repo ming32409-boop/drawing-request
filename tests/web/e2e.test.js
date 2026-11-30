@@ -70,6 +70,7 @@ const rpcArgs = {
   import_products: `p_rows => $1::jsonb->'p_rows'`,
   deactivate_missing_products: `p_codes => array(select jsonb_array_elements_text($1::jsonb->'p_codes'))`,
   withdraw_request: `p_request_id => ($1::jsonb->>'p_request_id')::uuid`,
+  admin_delete_user: `p_user_id => ($1::jsonb->>'p_user_id')::uuid`,
   deliver_request: `p_request_id => ($1::jsonb->>'p_request_id')::uuid, p_method => $1::jsonb->>'p_method',
     p_method_other => $1::jsonb->>'p_method_other', p_note => $1::jsonb->>'p_note'`,
   dashboard_data: `p_from => ($1::jsonb->>'p_from')::date, p_to => ($1::jsonb->>'p_to')::date`,
@@ -911,7 +912,7 @@ async function api(route) {
   await pu.context().close();
 
   // ---------- 管理設定（系統管理員） ----------
-  const ADM = 'aaaaaaaa-0000-4000-8000-000000000009', NEWBIE = 'aaaaaaaa-0000-4000-8000-000000000010';
+  const ADM = 'aaaaaaaa-0000-4000-8000-000000000009', NEWBIE = 'aaaaaaaa-0000-4000-8000-000000000010', STRAY = 'aaaaaaaa-0000-4000-8000-000000000011';
   await pool.query(`insert into auth.users values ('${ADM}'), ('${NEWBIE}');
     insert into public.profiles (id, line_user_id, display_name, active, is_admin) values ('${ADM}', 'U${'a'.repeat(32)}', '示範管理員', true, true);
     insert into public.profiles (id, line_user_id, display_name, active) values ('${NEWBIE}', 'U${'b'.repeat(32)}', '示範新同仁', false);`);
@@ -945,6 +946,32 @@ async function api(route) {
   ok((await pa.textContent('#admin-message')).includes('至少要保留一位') &&
      await pa.locator(`.user-row[data-id="${ADM}"] input.switch[data-field="is_admin"]`).isChecked() &&
      (await pool.query(`select is_admin from public.profiles where id = '${ADM}'`)).rows[0].is_admin, 'cannot remove the last admin; switch reverts');
+  // 刪除帳號：待啟用的陌生人可以刪；有申請紀錄的人不能刪（請改停用）；按取消不會刪
+  await pool.query(`insert into auth.users values ('${STRAY}');
+    insert into public.profiles (id, line_user_id, display_name, active) values ('${STRAY}', 'U${'c'.repeat(32)}', '示範陌生人', false);`);
+  await pa.click('#admin-refresh');
+  await pa.waitForSelector(`.pending-row[data-id="${STRAY}"]`);
+  await pa.evaluate(() => { window.__autoSheet = false; });
+  const strayRow = pa.locator(`.pending-row[data-id="${STRAY}"]`);
+  await strayRow.locator('.delete-user').click();
+  await pa.waitForSelector('#confirm-sheet:not([hidden])');
+  ok((await pa.textContent('#confirm-sheet .sheet-title')).includes('示範陌生人') && (await pa.textContent('#confirm-sheet .sheet-body')).includes('無法復原'), 'delete user: confirm sheet explains');
+  await pa.click('#confirm-sheet .sheet-cancel');
+  ok((await pool.query(`select count(*)::int n from public.profiles where id = '${STRAY}'`)).rows[0].n === 1, 'delete user: cancel keeps the account');
+  await pa.evaluate(() => { window.__autoSheet = true; });
+  await strayRow.locator('.delete-user').click();
+  await pa.waitForFunction(() => document.getElementById('admin-message').textContent.includes('已刪除 示範陌生人'));
+  ok((await pool.query(`select (select count(*) from public.profiles where id = '${STRAY}') + (select count(*) from auth.users where id = '${STRAY}') as n`)).rows[0].n == 0 &&
+     await pa.locator(`.pending-row[data-id="${STRAY}"], .user-row[data-id="${STRAY}"]`).count() === 0, 'delete user: pending stranger removed from DB and list');
+  await pa.click(`.user-row[data-id="${U.app}"] .user-head`);
+  await pa.locator(`.user-row[data-id="${U.app}"] .delete-user`).click();
+  await pa.waitForSelector('#admin-message.error');
+  ok((await pa.textContent('#admin-message')).includes('已有申請或簽核紀錄') && (await pool.query(`select count(*)::int n from public.profiles where id = '${U.app}'`)).rows[0].n === 1,
+     'delete user: account with history refused, suggests 停用');
+  await pa.click(`.user-row[data-id="${ADM}"] .user-head`);
+  ok(await pa.locator(`.user-row[data-id="${ADM}"] .delete-user`).count() === 0, 'delete user: no delete button for yourself');
+  if (process.env.SHOT_DIR) await pa.locator(`.user-row[data-id="${U.app}"]`).screenshot({ path: process.env.SHOT_DIR + '/admin-delete.png' }).catch(() => {});
+  await pa.click(`.user-row[data-id="${ADM}"] .user-head`);
   // 搜尋
   await pa.fill('#admin-search', '新同仁');
   ok(await pa.locator('#admin-user-list .user-row').count() === 1, 'search filters users');

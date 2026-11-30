@@ -603,3 +603,9 @@ label, legend {
 .admin-check.is-done > .check-detail { margin-top: 6px; }
 .check-go { align-self: center; }
 .check-info { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: var(--fs-small); line-height: 1.6; }
+
+/* 刪除帳號 */
+.pending-actions { display: flex; gap: 8px; flex: none; }
+.user-delete { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.user-delete .switch-desc { flex: 1; }
+.user-delete .delete-user { flex: none; }

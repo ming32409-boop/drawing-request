@@ -355,6 +355,23 @@ import concurrent.futures as cf
 with cf.ThreadPoolExecutor(8) as ex:
     nos = list(ex.map(lambda _: val(submit(U['app'], QC), U['app']), range(8)))
 ok(len(set(nos)) == 8 and all(n.startswith('DOC-') for n in nos), 'concurrent submits get unique doc numbers')
+# 系統管理員刪除帳號（014）：只能刪沒有紀錄的帳號
+GONE = str(uuid.uuid4())
+val(f"insert into auth.users values ('{GONE}'); insert into profiles (id,line_user_id,display_name,active) values ('{GONE}','U{uuid.uuid4().hex}','示範誤登入',false);", role=None)
+code_g = val("select create_login_code()->>'code'", GONE)
+val(f"insert into notifications (recipient_id, subject_id, kind) select id, '{GONE}', '新帳號待啟用' from profiles where is_admin and active", role=None)
+expect_err(f"select admin_delete_user('{GONE}')", U['app'], '只有系統管理員', 'delete user: non-admin denied')
+expect_err(f"select admin_delete_user('{GONE}')", None, 'permission denied', 'delete user: anon denied', role='anon')
+expect_err(f"select admin_delete_user('{U['admin']}')", U['admin'], '不能刪除自己', 'delete user: cannot delete yourself')
+expect_err(f"select admin_delete_user('{U['qcmgr']}')", U['admin'], '部門主管', 'delete user: department manager must be replaced first')
+expect_err(f"select admin_delete_user('{U['app']}')", U['admin'], '已有申請或簽核紀錄', 'delete user: account with history refused (use 停用)')
+expect_err(f"select admin_delete_user('{U['dcc2']}')", U['admin'], '已有申請或簽核紀錄', 'delete user: dcc with claim/delivery history refused')
+ok(val(f"select admin_delete_user('{GONE}')", U['admin']) == '示範誤登入', 'delete user: returns the deleted name')
+ok(val(f"select (select count(*) from profiles where id='{GONE}')+(select count(*) from auth.users where id='{GONE}')+(select count(*) from login_codes where user_id='{GONE}')+(select count(*) from notifications where subject_id='{GONE}' or recipient_id='{GONE}')", role=None) == '0',
+   'delete user: profile, auth user, login codes and notices removed')
+expect_err(f"select admin_delete_user('{GONE}')", U['admin'], '找不到', 'delete user: already deleted')
+ok(int(val("select count(*) from profiles where id in (select id from auth.users)", role=None)) == int(val("select count(*) from profiles", role=None)), 'delete user: other accounts untouched')
+
 # 清除測試資料（上線前手動執行的 reset_test_data.sql）
 import os
 keep = val("select (select count(*) from profiles)||'/'||(select count(*) from departments)||'/'||(select count(*) from products)||'/'||(select count(*) from departments where manager_id is not null)", role=None)

@@ -11,11 +11,17 @@
   }
 
   var deferred = null;   // Android Chrome 的安裝提示
+  var onInstallable = [];
   window.addEventListener("beforeinstallprompt", function (e) {
     e.preventDefault();
     deferred = e;
+    onInstallable.forEach(function (fn) { fn(); });
   });
-  window.addEventListener("appinstalled", function () { deferred = null; });
+  var onInstalled = [];
+  window.addEventListener("appinstalled", function () {
+    deferred = null;
+    onInstalled.forEach(function (fn) { fn(); });
+  });
 
   var foot = document.getElementById("app-foot");
   var openBtn = document.getElementById("install-open");
@@ -25,8 +31,11 @@
   var inLine = /\bLine\//i.test(ua);
   var ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   var android = /Android/i.test(ua);
+  var samsung = /SamsungBrowser/i.test(ua);
   var mobile = inLine || ios || android || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
-  if (window.DrawingAuth.isStandalone() || !mobile) return;
+  if (window.DrawingAuth.isStandalone()) return;
+  if (window.DrawingAuth.isInstallLanding()) { showLanding(); return; }
+  if (!mobile) return;
   foot.hidden = false;
 
   function el(tag, cls, text) {
@@ -38,8 +47,54 @@
 
   function addStepText() {
     if (ios) return "在 Safari 按下方的「分享」按鈕，往下找「加入主畫面」，再按「新增」。";
+    if (samsung) return "在 Samsung 網際網路按下方的選單「≡」，選「新增頁面至」→「主畫面」。";
+    if (android && inLine) return "在瀏覽器的選單裡選「安裝應用程式」或「加到主畫面」（Chrome 在右上角「⋮」；Samsung 網際網路在下方「≡」→「新增頁面至」→「主畫面」）。";
     if (android) return "在 Chrome 按右上角「⋮」，選「安裝應用程式」或「加到主畫面」。";
     return "在瀏覽器的選單裡選「加到主畫面」或「安裝應用程式」。";
+  }
+
+  // 從 LINE 用瀏覽器打開後的說明頁（不要求登入）
+  function showLanding() {
+    var wrap = el("div", "app-login install-landing");
+    wrap.setAttribute("role", "dialog");
+    wrap.setAttribute("aria-modal", "true");
+    wrap.setAttribute("aria-labelledby", "landing-title");
+    var card = el("div", "app-login-card");
+    var icon = el("img", "app-login-icon");
+    icon.src = "icon.svg"; icon.alt = ""; icon.width = 56; icon.height = 56;
+    card.appendChild(icon);
+    var title = el("h2", "app-login-title", "加到主畫面");
+    title.id = "landing-title";
+    card.appendChild(title);
+    card.appendChild(el("p", "app-login-sub", "已經用瀏覽器打開了。把本頁加入主畫面，再從主畫面的「圖面申請」圖示打開，輸入剛才在 LINE 取得的登入碼。"));
+    var install = el("button", "primary app-login-line install-now", "安裝到主畫面");
+    install.type = "button";
+    install.hidden = true;
+    install.addEventListener("click", async function () {
+      var ev = deferred;
+      if (!ev) return;
+      deferred = null;
+      install.hidden = true;
+      ev.prompt();
+      try { await ev.userChoice; } catch (e) { /* 忽略 */ }
+    });
+    card.appendChild(install);
+    var how = el("p", "install-landing-step", addStepText());
+    card.appendChild(how);
+    var done = el("p", "install-landing-done", "已加入主畫面。請關掉瀏覽器，從主畫面的「圖面申請」打開。");
+    done.hidden = true;
+    card.appendChild(done);
+    var skip = el("a", "install-landing-skip", "不加入，直接在瀏覽器使用");
+    skip.href = location.pathname + location.hash;
+    card.appendChild(skip);
+    wrap.appendChild(card);
+    document.body.appendChild(wrap);
+    document.documentElement.classList.add("sheet-open");
+
+    function showInstall() { if (deferred) { install.hidden = false; how.hidden = true; } }
+    showInstall();
+    onInstallable.push(showInstall);
+    onInstalled.push(function () { install.hidden = true; how.hidden = true; done.hidden = false; });
   }
 
   // 取得登入碼：顯示 8 碼與複製按鈕
@@ -101,7 +156,7 @@
       var openExt = el("button", "primary install-open-ext", ios ? "用 Safari 打開" : "用瀏覽器打開");
       openExt.type = "button";
       openExt.addEventListener("click", function () {
-        var url = location.origin + location.pathname;
+        var url = location.origin + location.pathname + "?install=1";
         try {
           liff.openWindow({ url: url, external: true });
         } catch (e) {

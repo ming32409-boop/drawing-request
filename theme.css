@@ -426,3 +426,17 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
 .install-code-error { color: var(--danger); font-size: var(--fs-small); }
 .install-actions { display: grid; margin-top: 20px; }
 .install-actions button { width: 100%; }
+
+/* 從 LINE 用瀏覽器打開後的「加到主畫面」說明頁 */
+.install-landing-step {
+  margin-top: 24px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+  color: var(--ink); font-size: var(--fs-body-md); line-height: 1.7; text-align: left;
+}
+.install-landing-done {
+  margin-top: 24px; padding: 14px 16px; border-radius: var(--r-md); background: var(--ok-bg); color: var(--ok);
+  font-size: var(--fs-body-md); line-height: 1.7; text-align: left;
+}
+.install-landing-skip {
+  display: inline-flex; align-items: center; min-height: 44px; margin-top: 16px; padding: 0 8px;
+  color: var(--ink-2); font-size: var(--fs-label); text-decoration: underline; text-underline-offset: 3px;
+}

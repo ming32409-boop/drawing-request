@@ -75,8 +75,15 @@
     return session;
   }
 
+  // 從 LINE 的「加到手機主畫面」用瀏覽器打開（網址帶 ?install=1）：先不要求登入，
+  // 讓 pwa.js 顯示加入主畫面的說明；否則會跳到 LINE 登入頁，加到主畫面的會是登入頁。
+  function isInstallLanding() {
+    return !isStandalone() && new URLSearchParams(location.search).get("install") === "1";
+  }
+
   async function signIn() {
     if (isStandalone()) return appSignIn();
+    if (isInstallLanding()) return new Promise(function () {});
     await liff.init({ liffId: cfg.liffId, withLoginOnExternalBrowser: true });
     if (!liff.isLoggedIn()) {
       liff.login({ redirectUri: location.href });
@@ -204,5 +211,5 @@
     } catch (e) { /* LIFF 還沒初始化（主畫面 App 用登入碼登入）：不用登出 LINE */ }
   }
 
-  window.DrawingAuth = { client: client, signIn: signIn, signOut: signOut, isStandalone: isStandalone };
+  window.DrawingAuth = { client: client, signIn: signIn, signOut: signOut, isStandalone: isStandalone, isInstallLanding: isInstallLanding };
 })();

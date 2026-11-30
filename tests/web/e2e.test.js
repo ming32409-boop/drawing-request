@@ -1080,12 +1080,59 @@ async function api(route) {
     ok(await pg.evaluate(() => navigator.clipboard.readText()) === shown, 'pwa: login code copy button');
     await pg.click('.install-open-ext');
     const opened = await pg.evaluate(() => window.__opened);
-    ok(opened.length === 1 && opened[0].external === true && opened[0].url === PAGE, 'pwa: opens this page in the external browser');
+    ok(opened.length === 1 && opened[0].external === true && opened[0].url === PAGE + '?install=1', 'pwa: opens this page in the external browser (install landing)');
     if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/pwa-install-line.png' });
     await pg.click('.install-actions button');
     ok(await pg.locator('.install-sheet').count() === 0, 'pwa: install sheet closes');
     global.PWA_CODE = shown;
     await c.close();
+  }
+
+  // 用瀏覽器打開（?install=1）：不跳 LINE 登入，顯示加入主畫面說明；Android Chrome 有安裝按鈕
+  const LIFF_OUT0 = `window.__lineLogin=0;window.liff={init:async()=>{window.__inited=1},isLoggedIn:()=>false,login:()=>{window.__lineLogin++},logout:()=>{},getIDToken:()=>null,getDecodedIDToken:()=>null};`;
+  {
+    const c = await pwaContext({}, LIFF_OUT0);
+    const pg = await c.newPage();
+    pg.on('pageerror', e => ok(false, 'page error ' + e));
+    await pg.goto(PAGE + '?install=1');
+    await pg.waitForSelector('.install-landing');
+    ok(await pg.evaluate(() => window.__lineLogin) === 0, 'install landing (iPhone): no LINE login redirect');
+    ok((await pg.textContent('.install-landing-step')).includes('加入主畫面') && await pg.locator('.install-now').isHidden(), 'install landing (iPhone): Safari steps, no install button');
+    if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/pwa-landing-iphone.png' });
+    await pg.click('.install-landing-skip');
+    await pg.waitForFunction(() => window.__lineLogin === 1);
+    ok(!pg.url().includes('install='), 'install landing: 直接在瀏覽器使用 goes to normal login');
+    await c.close();
+
+    const c2 = await pwaContext({ ...devices['Pixel 7'] }, LIFF_OUT0);
+    const pg2 = await c2.newPage();
+    pg2.on('pageerror', e => ok(false, 'page error ' + e));
+    await pg2.goto(PAGE + '?install=1');
+    await pg2.waitForSelector('.install-landing');
+    ok((await pg2.textContent('.install-landing-step')).includes('Chrome'), 'install landing (Android): Chrome menu steps before install prompt');
+    await pg2.evaluate(() => {
+      const e = new Event('beforeinstallprompt', { cancelable: true });
+      window.__prompted = 0;
+      e.prompt = () => { window.__prompted++; return Promise.resolve(); };
+      e.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(e);
+    });
+    ok(await pg2.locator('.install-now').isVisible() && await pg2.locator('.install-landing-step').isHidden(), 'install landing (Android): 安裝 button when Chrome allows install');
+    if (process.env.SHOT_DIR) await pg2.screenshot({ path: process.env.SHOT_DIR + '/pwa-landing-android.png' });
+    await pg2.click('.install-now');
+    ok(await pg2.evaluate(() => window.__prompted) === 1, 'install landing (Android): button opens the install prompt');
+    await pg2.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+    ok(await pg2.locator('.install-landing-done').isVisible(), 'install landing (Android): shows done message after install');
+    ok(await pg2.evaluate(() => window.__lineLogin) === 0, 'install landing (Android): no LINE login redirect');
+    await c2.close();
+
+    // Samsung 網際網路：說明改成它的選單
+    const c3 = await pwaContext({ ...devices['Galaxy S9+'], userAgent: devices['Galaxy S9+'].userAgent.replace('Chrome/', 'SamsungBrowser/25.0 Chrome/') }, LIFF_OUT0);
+    const pg3 = await c3.newPage();
+    await pg3.goto(PAGE + '?install=1');
+    await pg3.waitForSelector('.install-landing');
+    ok((await pg3.textContent('.install-landing-step')).includes('新增頁面至'), 'install landing (Samsung Internet): Samsung menu steps');
+    await c3.close();
   }
 
   // 主畫面 App（獨立視窗）：還沒登入 → 登入畫面；輸入登入碼後登入，重開不用再登入

@@ -431,7 +431,51 @@
       document.getElementById("admin-" + k).hidden = which !== k;
     });
     if (which === "products") loadProductSummary();
-    if (which === "errors") loadErrors();
+    if (which === "errors") { loadBackup(); loadErrors(); }
+  }
+
+  // ---------- 自動備份 ----------
+  var backupConfigured = false;
+  async function loadBackup() {
+    var el = document.getElementById("backup-status");
+    var btn = document.getElementById("backup-token-btn");
+    var res = await ctx.client.rpc("backup_status");
+    if (res.error) { el.className = "backup-status is-warn"; el.textContent = "無法讀取備份狀態：" + errText(res.error); return; }
+    var s = res.data || {};
+    backupConfigured = Boolean(s.configured);
+    btn.textContent = backupConfigured ? "重新產生備份碼" : "產生備份碼";
+    var hours = s.last_backup_at ? (Date.now() - new Date(s.last_backup_at).getTime()) / 3600000 : null;
+    if (!backupConfigured) {
+      el.className = "backup-status is-warn";
+      el.textContent = "還沒設定。先產生備份碼，再照「設定步驟」在 Google Apps Script 設定。";
+    } else if (hours === null) {
+      el.className = "backup-status is-warn";
+      el.textContent = "已產生備份碼（" + C.formatTime(s.token_set_at) + "），還沒有收到第一次備份。";
+    } else {
+      el.className = "backup-status " + (hours > 48 ? "is-warn" : "is-ok");
+      el.textContent = "上次備份：" + C.formatTime(s.last_backup_at) + (hours > 48 ? "。超過 2 天沒有備份，請檢查 Apps Script 是否還在執行。" : "");
+    }
+  }
+  async function newBackupToken() {
+    if (backupConfigured && !(await C.confirm({
+      title: "重新產生備份碼？",
+      body: "舊的備份碼會立刻失效，要把 Apps Script「指令碼屬性」裡的 BACKUP_TOKEN 換成新的，否則明天開始備份會失敗。",
+      ok: "重新產生", danger: true,
+    }))) return;
+    var btn = document.getElementById("backup-token-btn");
+    var out = document.getElementById("backup-token-out");
+    btn.disabled = true;
+    var res = await ctx.client.rpc("create_backup_token");
+    btn.disabled = false;
+    out.replaceChildren();
+    out.hidden = false;
+    if (res.error) { out.appendChild(C.el("p", "install-code-error", errText(res.error))); return; }
+    var row = C.el("div", "install-code-row backup-token-row");
+    row.appendChild(C.el("code", "backup-token", res.data));
+    row.appendChild(C.copyButton(res.data, "複製"));
+    out.appendChild(row);
+    out.appendChild(C.el("p", "install-code-note", "只會顯示這一次。請貼到 Apps Script 的「專案設定 → 指令碼屬性」，名稱 BACKUP_TOKEN。不要傳到群組或寫在文件裡。"));
+    loadBackup();
   }
 
   // ---------- 錯誤紀錄（同仁畫面上的錯誤，自動記錄） ----------
@@ -625,6 +669,7 @@
     document.getElementById("admin-tab-depts").addEventListener("click", function () { selectTab("depts"); });
     document.getElementById("admin-tab-products").addEventListener("click", function () { selectTab("products"); });
     document.getElementById("admin-tab-errors").addEventListener("click", function () { selectTab("errors"); });
+    document.getElementById("backup-token-btn").addEventListener("click", newBackupToken);
     document.getElementById("product-file").addEventListener("change", onFile);
     document.getElementById("product-import").addEventListener("click", importProducts);
     document.getElementById("admin-dept-add").addEventListener("submit", addDept);

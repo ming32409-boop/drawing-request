@@ -624,3 +624,12 @@ label, legend {
 .away-status:empty { display: none; }
 .away-status.is-error { color: var(--danger); font-weight: 500; }
 .badge-away { background: var(--warn-bg); color: var(--warn); }
+
+/* 自動備份 */
+#admin-backup .hint-text a { color: var(--primary); font-weight: 600; }
+.backup-status { margin: 4px 0 12px; font-size: var(--fs-body-md); line-height: 1.6; }
+.backup-status.is-ok { color: var(--ok); }
+.backup-status.is-warn { color: var(--warn); }
+.backup-token-out { margin-top: 12px; }
+.backup-token-row { align-items: flex-start; }
+.backup-token { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--fs-small); word-break: break-all; color: var(--ink); }

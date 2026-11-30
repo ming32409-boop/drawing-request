@@ -182,7 +182,7 @@ async function api(route) {
     }
     const m = u.pathname.match(/^\/rest\/v1\/rpc\/(\w+)$/);
     if (m && m[1] === 'product_summary') return reply((await asUser(uid, 'select public.product_summary() as v'))[0].v);
-    if (m && m[1] === 'create_login_code') return reply((await asUser(uid, 'select public.create_login_code() as v'))[0].v);
+    if (m && ['create_login_code', 'create_backup_token', 'backup_status'].includes(m[1])) return reply((await asUser(uid, `select public.${m[1]}() as v`))[0].v);
     if (m && m[1] === 'export_requests') {
       return reply(await asUser(uid, `select * from public.export_requests(p_from => ($1::jsonb->>'p_from')::date, p_to => ($1::jsonb->>'p_to')::date)`, [q.postData()]));
     }
@@ -194,7 +194,64 @@ async function api(route) {
   } catch (e) { return reply({ code: e.code, message: e.message }, 400); }
 }
 
+// 在 Node 裡執行 backup/google-apps-script.js：用假的 Google 服務（雲端硬碟存在記憶體、UrlFetchApp 直接呼叫本機資料庫）
+function runAppsScript(token) {
+  const vm = require('vm');
+  const mails = [];
+  const mkFolder = (name, parent) => ({ name, parent, folders: [], files: [],
+    getName() { return this.name; },
+    getFoldersByName(n) { const list = this.folders.filter(f => f.name === n); let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; },
+    getFolders() { const list = this.folders.slice(); let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; },
+    createFolder(n) { const f = mkFolder(n, this); this.folders.push(f); return f; },
+    createFile(blob) { this.files.push(blob); return blob; },
+    setTrashed() { this.parent.folders = this.parent.folders.filter(f => f !== this); },
+  });
+  const root = mkFolder('我的雲端硬碟', null);
+  const fmt = (d, tz, f) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(d).map(x => [x.type, x.value]));
+    return f.replace('yyyy', p.year).replace('MM', p.month).replace('dd', p.day).replace('HH', p.hour).replace('mm', p.minute).replace('ss', p.second);
+  };
+  let result = null;
+  const ctx = {
+    console: { log() {} },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k === 'BACKUP_TOKEN' ? token : null) }) },
+    UrlFetchApp: { fetch: () => result },
+    DriveApp: { getRootFolder: () => root },
+    Utilities: { formatDate: fmt, newBlob: (data, type, name) => ({ data, type, name }) },
+    Session: { getEffectiveUser: () => ({ getEmail: () => 'owner@example.invalid' }) },
+    MailApp: { sendEmail: (to, subject, body) => mails.push({ to, subject, body }) },
+    ScriptApp: {},
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(ROOT + '/backup/google-apps-script.js', 'utf8'), ctx);
+  return {
+    mails, drive: { root, find: n => root.folders.find(f => f.name === n) },
+    // UrlFetchApp 是同步的：先用資料庫（anon 身分）算好回應，再執行函式
+    async run(fn) {
+      let code = 200, text;
+      const c = await pool.connect();
+      try {
+        await c.query('begin'); await c.query('set local role anon');
+        text = JSON.stringify((await c.query('select public.backup_export($1) as v', [token])).rows[0].v);
+        await c.query('commit');
+      } catch (e) { await c.query('rollback'); code = 400; text = JSON.stringify({ message: e.message }); } finally { c.release(); }
+      result = { getResponseCode: () => code, getContentText: () => text };
+      return ctx[fn]();
+    },
+  };
+}
+
 (async () => {
+  // Apps Script 備份程式的工具函式：CSV 與保留規則
+  {
+    const gs = require(ROOT + '/backup/google-apps-script.js');
+    const csv = gs.toCsv([{ a: 1, b: 'x,"y"' }, { a: null, c: ['p', 'q'], b: '=SUM(A1)' }]);
+    const want = 'a,b,c\r\n1,"x,""y""",\r\n,\'=SUM(A1),"[""p"",""q""]"\r\n';
+    ok(csv === want, 'backup script: CSV quoting, arrays and formula guard');
+    const del = gs.foldersToDelete(['2026-11-30', '2026-10-02', '2026-09-30', '2026-09-01', '2024-11-01', '2024-12-01', 'notes'], '2026-11-30', 60, 24);
+    ok(del.join(',') === '2026-09-30,2024-11-01', 'backup script: keeps 60 days + 24 monthly, deletes the rest (' + del.join(',') + ')');
+  }
   const U = { app: 'aaaaaaaa-0000-4000-8000-000000000001', mgr: 'aaaaaaaa-0000-4000-8000-000000000002', off: 'aaaaaaaa-0000-4000-8000-000000000003' };
   await pool.query(`insert into auth.users values ($1),($2),($3);
     insert into public.profiles (id, line_user_id, display_name, active) values
@@ -1069,6 +1126,39 @@ async function api(route) {
   const er = await pa.textContent('#admin-error-list');
   ok(er.includes('尚未設定部門主管') && er.includes('示範申請人') && er.includes('iPhone') && (await pa.textContent('#admin-errors-n')).includes('近 7 天'), 'admin: error log lists errors with who, device');
   if (process.env.SHOT_DIR) await pa.screenshot({ path: process.env.SHOT_DIR + '/admin-errors.png', fullPage: true });
+  // 自動備份：產生備份碼 → Apps Script（模擬 Google 雲端硬碟）用它備份 → 狀態顯示上次備份
+  ok((await pa.textContent('#backup-status')).includes('還沒設定') && (await pa.textContent('#backup-token-btn')) === '產生備份碼', 'backup: not configured yet');
+  await pa.click('#backup-token-btn');
+  await pa.waitForSelector('#backup-token-out .backup-token');
+  const bkTok = (await pa.textContent('#backup-token-out .backup-token')).trim();
+  await pa.waitForFunction(() => document.getElementById('backup-status').textContent.includes('還沒有收到第一次備份'));
+  ok(/^bk_[0-9a-f]{64}$/.test(bkTok) && (await pa.textContent('#backup-token-out')).includes('只會顯示這一次'), 'backup: admin generates a token shown once');
+  if (process.env.SHOT_DIR) await pa.locator('#admin-backup').screenshot({ path: process.env.SHOT_DIR + '/admin-backup.png' });
+  const gas = runAppsScript(bkTok);
+  await gas.run('backupNow');
+  const bkRoot = gas.drive.find('圖面申請備份');
+  const bkDay = bkRoot && bkRoot.folders[0];
+  const bkFiles = bkDay ? bkDay.files.map(f => f.name).sort().join(',') : '';
+  ok(bkFiles === ['完整備份.json', '申請單.csv', '逐筆品項.csv', '簽核紀錄.csv', '帳號.csv', '部門.csv', '產品主檔.csv', '摘要.txt'].sort().join(','),
+     'backup: Apps Script writes json, 6 CSV and summary (' + bkFiles + ')');
+  const reqCsv = bkDay.files.find(f => f.name === '申請單.csv').data;
+  const nReq = (await pool.query('select count(*)::int n from public.requests')).rows[0].n;
+  ok(reqCsv.startsWith('﻿') && reqCsv.split('\r\n')[0].includes('doc_no') && reqCsv.trim().split('\r\n').length >= nReq + 1,
+     'backup: 申請單.csv has BOM, header and every request (' + nReq + ')');
+  const full = JSON.parse(bkDay.files.find(f => f.name === '完整備份.json').data);
+  ok(full.tables.requests.length === nReq && full.tables.products.length === (await pool.query('select count(*)::int n from public.products')).rows[0].n,
+     'backup: full json has every request and product');
+  await gas.run('backupNow');
+  ok(gas.drive.find('圖面申請備份').folders.length === 1, 'backup: running twice a day keeps one folder for the day');
+  await pa.click('#admin-tab-users'); await pa.click('#admin-tab-errors');
+  await pa.waitForFunction(() => document.getElementById('backup-status').textContent.includes('上次備份'));
+  ok((await pa.locator('#backup-status.is-ok').count()) === 1 && (await pa.textContent('#backup-token-btn')) === '重新產生備份碼', 'backup: status shows last backup');
+  await pa.click('#backup-token-btn');   // 確認面板自動按確定
+  await pa.waitForFunction(old => { const t = document.querySelector('#backup-token-out .backup-token'); return t && t.textContent.trim() !== old; }, bkTok);
+  let gasErr = '';
+  try { await gas.run('backupNow'); } catch (e) { gasErr = e.message; }
+  ok(gasErr.includes('備份碼錯誤') && gas.mails.length === 1 && gas.mails[0].subject.includes('備份失敗'), 'backup: old token fails after regenerating and emails the owner');
+  await pa.click('#admin-tab-depts');
   await pa.click('#admin-tab-depts');
   // 停用部門主管前要先換人
   await pa.click('#admin-tab-users');

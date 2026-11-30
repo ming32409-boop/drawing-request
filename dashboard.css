@@ -13,7 +13,7 @@
 .seg {
   display: flex; gap: 2px; width: fit-content; max-width: 100%; padding: 3px; border-radius: var(--r-md);
   background: var(--surface-2); border: 1px solid var(--line);
-  overflow-x: auto; scrollbar-width: none;
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
 }
 .seg::-webkit-scrollbar { display: none; }
 .seg button {
@@ -165,7 +165,7 @@
 .col-labels span { flex: 1 1 0; display: flex; justify-content: center; font-family: var(--mono); font-size: 0.6875rem; color: var(--ink-3); min-width: 0; white-space: nowrap; }
 
 /* ---------- 表格 ---------- */
-.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
 table.data { width: 100%; min-width: 100%; border-collapse: collapse; font-size: var(--fs-label); }
 table.data th, table.data td { padding: 10px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 table.data th:first-child, table.data td:first-child { padding-left: 0; }

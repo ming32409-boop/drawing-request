@@ -1005,6 +1005,11 @@ async function api(route) {
       if (!r.width || !r.height) continue;
       if (r.right > vw + 1 || r.left < -1) out.push('overflow ' + name(el) + ' ' + Math.round(r.left) + '..' + Math.round(r.right));
     }
+    // 只能左右捲的區塊不能上下捲（iPhone 上手指一拖整排會上下回彈）
+    for (const el of document.querySelectorAll('.tabs, .seg, .status-filter, .table-scroll')) {
+      if (!el.getClientRects().length) continue;
+      if (getComputedStyle(el).overflowY !== 'hidden' || el.scrollHeight > el.clientHeight) out.push('vertical wobble ' + name(el) + ' ' + el.scrollHeight + '>' + el.clientHeight);
+    }
     if (matchMedia('(pointer: coarse)').matches) {
       for (const el of document.querySelectorAll('button, a, select, input:not([type=checkbox]), summary, .chip span')) {
         const r = el.getBoundingClientRect();

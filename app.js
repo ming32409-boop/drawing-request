@@ -84,6 +84,8 @@
       document.getElementById("dash-link").hidden =
         !(me.data.active && (me.data.is_admin || me.data.is_issuer || me.data.is_dcc));
 
+      // 讓其他元件（加到手機主畫面）知道帳號狀態
+      document.dispatchEvent(new CustomEvent("drawing:profile", { detail: me.data }));
       if (!me.data.active) {
         C.showMessage(statusEl, "info", "登入成功：" + me.data.display_name + "（待啟用）");
         document.getElementById("pending-hint").hidden = false;

@@ -415,11 +415,47 @@
   }
 
   function selectTab(which) {
-    ["users", "depts", "products"].forEach(function (k) {
+    ["users", "depts", "products", "errors"].forEach(function (k) {
       document.getElementById("admin-tab-" + k).setAttribute("aria-selected", String(which === k));
       document.getElementById("admin-" + k).hidden = which !== k;
     });
     if (which === "products") loadProductSummary();
+    if (which === "errors") loadErrors();
+  }
+
+  // ---------- 錯誤紀錄（同仁畫面上的錯誤，自動記錄） ----------
+  async function loadErrors() {
+    var list = document.getElementById("admin-error-list");
+    var n = document.getElementById("admin-errors-n");
+    var res = await ctx.client.rpc("admin_client_errors", { p_limit: 100 });
+    list.replaceChildren();
+    if (res.error) {
+      list.appendChild(C.el("li", "empty", "無法讀取錯誤紀錄：" + errText(res.error)));
+      return;
+    }
+    var d = res.data || {};
+    n.textContent = d.week ? "近 7 天 " + d.week + " 筆" : "";
+    if (!d.rows || !d.rows.length) {
+      list.appendChild(C.el("li", "empty", "目前沒有錯誤紀錄。"));
+      return;
+    }
+    d.rows.forEach(function (r) {
+      var li = C.el("li", "error-row");
+      var head = C.el("p", "error-meta",
+        C.formatTime(r.created_at) + "・" + (r.display_name || "未登入") + (r.version ? "・v" + r.version : ""));
+      li.appendChild(head);
+      li.appendChild(C.el("p", "error-msg", r.message));
+      var where = [r.page === "dashboard" ? "管理看板" : r.view, r.user_agent ? window.Support.deviceName(r.user_agent) : ""]
+        .filter(Boolean).join("・");
+      if (where) li.appendChild(C.el("p", "error-where", where));
+      if (r.detail) {
+        var det = C.el("details", "error-detail");
+        det.appendChild(C.el("summary", "", "技術細節"));
+        det.appendChild(C.el("pre", "", r.detail));
+        li.appendChild(det);
+      }
+      list.appendChild(li);
+    });
   }
 
   // ---------- 產品主檔 ----------
@@ -577,6 +613,7 @@
     document.getElementById("admin-tab-users").addEventListener("click", function () { selectTab("users"); });
     document.getElementById("admin-tab-depts").addEventListener("click", function () { selectTab("depts"); });
     document.getElementById("admin-tab-products").addEventListener("click", function () { selectTab("products"); });
+    document.getElementById("admin-tab-errors").addEventListener("click", function () { selectTab("errors"); });
     document.getElementById("product-file").addEventListener("change", onFile);
     document.getElementById("product-import").addEventListener("click", importProducts);
     document.getElementById("admin-dept-add").addEventListener("submit", addDept);

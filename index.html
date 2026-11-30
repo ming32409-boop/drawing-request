@@ -17,8 +17,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="圖面申請">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="theme.css?v=27">
-  <link rel="stylesheet" href="style.css?v=27">
+  <link rel="stylesheet" href="theme.css?v=28">
+  <link rel="stylesheet" href="style.css?v=28">
 </head>
 <body>
   <header class="app-bar">
@@ -256,6 +256,7 @@
         <button type="button" role="tab" id="admin-tab-users" aria-controls="admin-users" aria-selected="true">帳號與角色</button>
         <button type="button" role="tab" id="admin-tab-depts" aria-controls="admin-depts" aria-selected="false">部門與主管</button>
         <button type="button" role="tab" id="admin-tab-products" aria-controls="admin-products" aria-selected="false">產品主檔</button>
+        <button type="button" role="tab" id="admin-tab-errors" aria-controls="admin-errors" aria-selected="false">錯誤紀錄</button>
       </div>
       <div id="admin-message" class="message" role="status" aria-live="polite" hidden></div>
 
@@ -290,6 +291,14 @@
         </form>
       </div>
 
+      <div id="admin-errors" role="tabpanel" aria-labelledby="admin-tab-errors" hidden>
+        <div class="admin-block">
+          <h3 class="block-title">錯誤紀錄 <span id="admin-errors-n" class="block-n"></span></h3>
+          <p class="hint-text">同仁畫面上出現錯誤（伺服器拒絕、連線失敗、程式錯誤）時自動記錄，最新的在最上面，保留 90 天。只記錯誤訊息、版本、畫面與裝置，不記表單內容。</p>
+          <ul id="admin-error-list" class="plain-list error-list"></ul>
+        </div>
+      </div>
+
       <div id="admin-products" role="tabpanel" aria-labelledby="admin-tab-products" hidden>
         <div class="admin-block">
           <h3 class="block-title">產品主檔</h3>
@@ -316,26 +325,33 @@
   </main>
 
   <footer id="app-foot" class="app-foot">
+    <div class="foot-links">
+    <button type="button" id="report-open" class="link-btn">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H7l-3 2.5v-2.5h-.5a1 1 0 0 1-1-1z"/><path d="M8 5v2.6M8 9.3v.01"/></svg>
+      回報問題
+    </button>
     <button type="button" id="install-open" class="link-btn" hidden>
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="1.5" width="8" height="13" rx="1.8"/><path d="M8 5v4.5M5.8 7.3 8 9.5l2.2-2.2M7 12.3h2"/></svg>
       加到手機主畫面
     </button>
+    </div>
     <p class="app-version" data-app-version></p>
   </footer>
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="config.js?v=27"></script>
-  <script src="auth.js?v=27"></script>
-  <script src="common.js?v=27"></script>
-  <script src="items.js?v=27"></script>
-  <script src="form.js?v=27"></script>
-  <script src="mine.js?v=27"></script>
-  <script src="review.js?v=27"></script>
-  <script src="issue.js?v=27"></script>
-  <script src="search.js?v=27"></script>
-  <script src="admin.js?v=27"></script>
-  <script src="app.js?v=27"></script>
-  <script src="pwa.js?v=27"></script>
+  <script src="config.js?v=28"></script>
+  <script src="auth.js?v=28"></script>
+  <script src="common.js?v=28"></script>
+  <script src="support.js?v=28"></script>
+  <script src="items.js?v=28"></script>
+  <script src="form.js?v=28"></script>
+  <script src="mine.js?v=28"></script>
+  <script src="review.js?v=28"></script>
+  <script src="issue.js?v=28"></script>
+  <script src="search.js?v=28"></script>
+  <script src="admin.js?v=28"></script>
+  <script src="app.js?v=28"></script>
+  <script src="pwa.js?v=28"></script>
 </body>
 </html>

@@ -36,7 +36,10 @@
   if (window.DrawingAuth.isStandalone()) return;
   if (window.DrawingAuth.isInstallLanding()) { showLanding(); return; }
   if (!mobile) return;
-  openBtn.hidden = false;
+  // 帳號開通後才顯示（待啟用的人還不能使用，先不引導加到主畫面）
+  document.addEventListener("drawing:profile", function (e) {
+    openBtn.hidden = !(e.detail && e.detail.active);
+  });
 
   function el(tag, cls, text) {
     var n = document.createElement(tag);

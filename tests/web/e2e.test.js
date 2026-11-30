@@ -251,6 +251,23 @@ function runAppsScript(token) {
     ok(csv === want, 'backup script: CSV quoting, arrays and formula guard');
     const del = gs.foldersToDelete(['2026-11-30', '2026-10-02', '2026-09-30', '2026-09-01', '2024-11-01', '2024-12-01', 'notes'], '2026-11-30', 60, 24);
     ok(del.join(',') === '2026-09-30,2024-11-01', 'backup script: keeps 60 days + 24 monthly, deletes the rest (' + del.join(',') + ')');
+    ok(gs.taipeiTime('2026-11-13T07:37:33.726707+00:00') === '2026/11/13 15:37' && gs.taipeiTime('2026-11-30T17:05:00Z') === '2026/12/01 01:05', 'backup script: Taipei time');
+    const rt = gs.readableTables({
+      profiles: [{ id: 'u1', display_name: '示範甲', active: true, is_admin: false, is_issuer: false, is_dcc: true, away_until: 'infinity', created_at: '2026-11-01T00:00:00Z', line_user_id: 'U1' }],
+      departments: [{ id: 1, name: '開發部', manager_id: 'u1', active: true, sort_order: 1 }],
+      requests: [{ id: 'r1', doc_no: 'DOC-20261113-001', status: '已發放結案', applicant_id: 'u1', department_id: 1, department_other: null,
+        data_types: ['圖面', '測試報告'], formats: ['2D PDF'], format_other: null, purpose: '其他', purpose_other: '示範', is_external: false,
+        stage1_by: 'gone', created_at: '2026-11-13T07:37:33Z', new_col: 'x' }],
+      request_items: [{ request_id: 'r1', seq: 1, code: 'A-1', name: '示範', note: null, from_master: false }],
+      request_events: [{ id: 5, request_id: 'r1', action: '核准', stage: 2, actor_id: 'u1', note: null, created_at: '2026-11-13T08:00:00Z' }],
+      products: [],
+    });
+    const rq = rt[0][1][0], ev = rt[2][1][0], pf = rt[3][1][0], dp = rt[4][1][0];
+    ok(rt.map(x => x[0]).join(',') === '申請單,逐筆品項,簽核紀錄,帳號,部門,產品主檔' && rq['申請人'] === '示範甲' && rq['所屬部門'] === '開發部' &&
+       rq['申請資料別'] === '圖面、測試報告' && rq['申請用途'] === '其他（示範）' && rq['外部用途'] === '否' && rq['第一關簽核人'] === '（已刪除的帳號）' &&
+       rq['產品筆數'] === 1 && rq['new_col'] === 'x' && !('department_other' in rq) && rt[1][1][0]['單號'] === 'DOC-20261113-001' && rt[1][1][0]['來源'] === '手動輸入' &&
+       ev['關卡'] === '第二關' && ev['操作人'] === '示範甲' && pf['休假到'] === '直到關掉' && dp['部門主管'] === '示範甲',
+       'backup script: readable tables (names, joins, Chinese headers, new columns kept)');
   }
   const U = { app: 'aaaaaaaa-0000-4000-8000-000000000001', mgr: 'aaaaaaaa-0000-4000-8000-000000000002', off: 'aaaaaaaa-0000-4000-8000-000000000003' };
   await pool.query(`insert into auth.users values ($1),($2),($3);
@@ -1143,8 +1160,17 @@ function runAppsScript(token) {
      'backup: Apps Script writes json, 6 CSV and summary (' + bkFiles + ')');
   const reqCsv = bkDay.files.find(f => f.name === '申請單.csv').data;
   const nReq = (await pool.query('select count(*)::int n from public.requests')).rows[0].n;
-  ok(reqCsv.startsWith('﻿') && reqCsv.split('\r\n')[0].includes('doc_no') && reqCsv.trim().split('\r\n').length >= nReq + 1,
+  ok(reqCsv.startsWith('﻿') && reqCsv.split('\r\n')[0].startsWith('\uFEFF單號,申請時間,狀態,申請人,所屬部門') && reqCsv.trim().split('\r\n').length >= nReq + 1,
      'backup: 申請單.csv has BOM, header and every request (' + nReq + ')');
+  // 給人看的 CSV：申請人是名字、時間是台灣時間，不會出現系統編號（UUID）
+  const firstReq = (await pool.query(`select r.doc_no, p.display_name, to_char(r.created_at at time zone 'Asia/Taipei', 'YYYY/MM/DD HH24:MI') t
+    from public.requests r join public.profiles p on p.id = r.applicant_id order by r.created_at limit 1`)).rows[0];
+  const reqLine = reqCsv.split('\r\n').find(l => l.startsWith(firstReq.doc_no + ','));
+  const UUIDRE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+  ok(reqLine && reqLine.startsWith(firstReq.doc_no + ',' + firstReq.t + ',') && reqLine.includes(',' + firstReq.display_name + ',') &&
+     !UUIDRE.test(reqLine.split(',').slice(0, -1).join(',')), 'backup: 申請單.csv shows names and Taipei time, no IDs before 系統編號');
+  const evCsv = bkDay.files.find(f => f.name === '簽核紀錄.csv').data;
+  ok(evCsv.split('\r\n')[0] === '\uFEFF時間,單號,動作,關卡,操作人,說明,紀錄編號' && !UUIDRE.test(evCsv), 'backup: 簽核紀錄.csv readable with doc numbers and names');
   const full = JSON.parse(bkDay.files.find(f => f.name === '完整備份.json').data);
   ok(full.tables.requests.length === nReq && full.tables.products.length === (await pool.query('select count(*)::int n from public.products')).rows[0].n,
      'backup: full json has every request and product');

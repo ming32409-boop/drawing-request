@@ -10,6 +10,7 @@
  * 備份內容：每天一個資料夾（例如 圖面申請備份/2026-12-01），裡面有
  *   - 完整備份.json：全部資料，還原時用
  *   - 申請單.csv、逐筆品項.csv、簽核紀錄.csv、帳號.csv、部門.csv、產品主檔.csv：用 Excel 打開查看
+ *     （中文欄名、人員與部門顯示名字、台灣時間；完整備份.json 則是原始資料）
  *   - 摘要.txt：各表筆數
  * 保留最近 60 天；另外每個月 1 號的備份保留 24 個月。
  * 備份失敗會寄信給執行這個程式的 Google 帳號。
@@ -25,14 +26,6 @@ var KEEP_DAYS = 60;
 var KEEP_MONTHS = 24;
 var TZ = 'Asia/Taipei';
 
-var TABLES = [
-  ['requests', '申請單'],
-  ['request_items', '逐筆品項'],
-  ['request_events', '簽核紀錄'],
-  ['profiles', '帳號'],
-  ['departments', '部門'],
-  ['products', '產品主檔'],
-];
 
 /** 立刻備份一次（每天的排程也是執行這個） */
 function backupNow() {
@@ -62,11 +55,10 @@ function backupNow() {
     var folder = root.createFolder(day);
 
     folder.createFile(Utilities.newBlob(JSON.stringify(data), 'application/json', '完整備份.json'));
-    var summary = ['圖面資料申請 備份', '產生時間：' + Utilities.formatDate(new Date(data.generated_at), TZ, 'yyyy-MM-dd HH:mm:ss'), ''];
-    TABLES.forEach(function (t) {
-      var rows = (data.tables && data.tables[t[0]]) || [];
-      folder.createFile(Utilities.newBlob('﻿' + toCsv(rows), 'text/csv', t[1] + '.csv'));
-      summary.push(t[1] + '：' + rows.length + ' 筆');
+    var summary = ['圖面資料申請 備份', '產生時間：' + taipeiTime(data.generated_at), ''];
+    readableTables(data.tables || {}).forEach(function (t) {
+      folder.createFile(Utilities.newBlob('\uFEFF' + toCsv(t[1]), 'text/csv', t[0] + '.csv'));
+      summary.push(t[0] + '：' + t[1].length + ' 筆');
     });
     folder.createFile(Utilities.newBlob(summary.join('\n'), 'text/plain', '摘要.txt'));
 
@@ -103,6 +95,119 @@ function getOrCreateFolder_(parent, name) {
   return it.hasNext() ? it.next() : parent.createFolder(name);
 }
 
+/** ISO 時間 → 台灣時間 2026/12/01 14:05（台灣沒有日光節約時間，固定 +8 小時） */
+function taipeiTime(iso) {
+  if (!iso) return '';
+  var t = Date.parse(iso);
+  if (isNaN(t)) return String(iso);
+  var d = new Date(t + 8 * 3600 * 1000).toISOString();
+  return d.slice(0, 4) + '/' + d.slice(5, 7) + '/' + d.slice(8, 10) + ' ' + d.slice(11, 16);
+}
+
+/**
+ * 把資料庫的原始資料轉成方便用 Excel 看的表：中文欄名、人員與部門換成名字、台灣時間、多選用「、」連接。
+ * 回傳 [[檔名, 資料列], ...]。資料庫以後多了新欄位，會以原欄名附在最後，不會漏掉。
+ */
+function readableTables(t) {
+  var people = {}, depts = {}, docs = {}, itemCount = {};
+  (t.profiles || []).forEach(function (p) { people[p.id] = p.display_name; });
+  (t.departments || []).forEach(function (d) { depts[d.id] = d.name; });
+  (t.requests || []).forEach(function (r) { docs[r.id] = r.doc_no; });
+  (t.request_items || []).forEach(function (i) { itemCount[i.request_id] = (itemCount[i.request_id] || 0) + 1; });
+  var who = function (id) { return id ? people[id] || '（已刪除的帳號）' : ''; };
+  var yn = function (v) { return v === true ? '是' : v === false ? '否' : ''; };
+  var list = function (v) { return Array.isArray(v) ? v.join('、') : v == null ? '' : String(v); };
+  var withOther = function (main, other) { return other ? list(main) + '（' + other + '）' : list(main); };
+  var stage = function (n) { return n === 1 ? '第一關' : n === 2 ? '第二關' : n === 3 ? '發放' : n == null ? '' : String(n); };
+
+  function table(rows, spec) {
+    var used = {};
+    spec.forEach(function (c) { (c[2] || [c[0]]).forEach(function (k) { used[k] = true; }); });
+    return rows.map(function (r) {
+      var out = {};
+      spec.forEach(function (c) { out[c[1]] = c[3] ? c[3](r) : r[c[0]] == null ? '' : r[c[0]]; });
+      Object.keys(r).forEach(function (k) { if (!used[k]) out[k] = r[k]; });
+      return out;
+    });
+  }
+  // 欄位規格：[主要欄位, 中文欄名, 用到的欄位（省略＝只有主要欄位）, 轉換函式]
+  var requests = table(t.requests || [], [
+    ['doc_no', '單號'],
+    ['created_at', '申請時間', null, function (r) { return taipeiTime(r.created_at); }],
+    ['status', '狀態'],
+    ['applicant_id', '申請人', null, function (r) { return who(r.applicant_id); }],
+    ['department_id', '所屬部門', ['department_id', 'department_other'], function (r) { return r.department_other ? '其他：' + r.department_other : depts[r.department_id] || ''; }],
+    ['data_types', '申請資料別', null, function (r) { return list(r.data_types); }],
+    ['items', '產品明細'],
+    ['id', '產品筆數', [], function (r) { return itemCount[r.id] || ''; }],
+    ['purpose', '申請用途', ['purpose', 'purpose_other'], function (r) { return withOther(r.purpose, r.purpose_other); }],
+    ['formats', '需求格式', ['formats', 'format_other'], function (r) { return withOther(r.formats, r.format_other); }],
+    ['need_date', '需要日期'],
+    ['is_external', '外部用途', null, function (r) { return yn(r.is_external); }],
+    ['external_note', '外發對象／備註'],
+    ['stage1_result', '第一關結果'],
+    ['stage1_by', '第一關簽核人', null, function (r) { return who(r.stage1_by); }],
+    ['stage1_at', '第一關時間', null, function (r) { return taipeiTime(r.stage1_at); }],
+    ['stage1_reason', '第一關駁回原因'],
+    ['stage2_result', '第二關結果'],
+    ['stage2_by', '第二關簽核人', null, function (r) { return who(r.stage2_by); }],
+    ['stage2_at', '第二關時間', null, function (r) { return taipeiTime(r.stage2_at); }],
+    ['stage2_reason', '第二關駁回原因'],
+    ['claimed_by', '認領文管', null, function (r) { return who(r.claimed_by); }],
+    ['claimed_at', '認領時間', null, function (r) { return taipeiTime(r.claimed_at); }],
+    ['delivery_method', '發放方式', ['delivery_method', 'delivery_method_other'], function (r) { return withOther(r.delivery_method, r.delivery_method_other); }],
+    ['delivery_note', '發放連結／備註'],
+    ['delivered_by', '發放人', null, function (r) { return who(r.delivered_by); }],
+    ['delivered_at', '發放時間', null, function (r) { return taipeiTime(r.delivered_at); }],
+    ['id', '系統編號'],
+  ]);
+  var items = table(t.request_items || [], [
+    ['request_id', '單號', null, function (r) { return docs[r.request_id] || r.request_id; }],
+    ['seq', '序號'],
+    ['code', '品號'],
+    ['name', '品名／規格'],
+    ['note', '備註'],
+    ['from_master', '來源', null, function (r) { return r.from_master ? '產品主檔' : '手動輸入'; }],
+  ]);
+  var events = table(t.request_events || [], [
+    ['created_at', '時間', null, function (r) { return taipeiTime(r.created_at); }],
+    ['request_id', '單號', null, function (r) { return docs[r.request_id] || r.request_id; }],
+    ['action', '動作'],
+    ['stage', '關卡', null, function (r) { return stage(r.stage); }],
+    ['actor_id', '操作人', null, function (r) { return who(r.actor_id); }],
+    ['note', '說明'],
+    ['id', '紀錄編號'],
+  ]);
+  var profiles = table(t.profiles || [], [
+    ['display_name', '名稱'],
+    ['active', '已啟用', null, function (r) { return yn(r.active); }],
+    ['is_admin', '系統管理員', null, function (r) { return yn(r.is_admin); }],
+    ['is_issuer', '核發主管', null, function (r) { return yn(r.is_issuer); }],
+    ['is_dcc', '文管', null, function (r) { return yn(r.is_dcc); }],
+    ['away_until', '休假到', null, function (r) { return r.away_until === 'infinity' ? '直到關掉' : r.away_until || ''; }],
+    ['created_at', '首次登入', null, function (r) { return taipeiTime(r.created_at); }],
+    ['line_user_id', 'LINE 識別碼'],
+    ['id', '系統編號'],
+  ]);
+  var departments = table(t.departments || [], [
+    ['name', '部門'],
+    ['manager_id', '部門主管', null, function (r) { return who(r.manager_id); }],
+    ['active', '啟用', null, function (r) { return yn(r.active); }],
+    ['sort_order', '排序'],
+    ['id', '部門編號'],
+  ]);
+  var products = table(t.products || [], [
+    ['code', '品號'],
+    ['name', '品名'],
+    ['spec', '規格'],
+    ['category', '產品分類'],
+    ['category_name', '類別名稱'],
+    ['active', '啟用', null, function (r) { return yn(r.active); }],
+    ['updated_at', '最後更新', null, function (r) { return taipeiTime(r.updated_at); }],
+  ]);
+  return [['申請單', requests], ['逐筆品項', items], ['簽核紀錄', events], ['帳號', profiles], ['部門', departments], ['產品主檔', products]];
+}
+
 /** 轉成 CSV：欄位取所有資料列出現過的欄位；陣列、物件轉成文字；開頭是 = + - @ 的加上 ' 避免被 Excel 當成公式 */
 function toCsv(rows) {
   var cols = [];
@@ -134,4 +239,4 @@ function foldersToDelete(names, today, keepDays, keepMonths) {
   });
 }
 
-if (typeof module !== 'undefined') module.exports = { toCsv: toCsv, foldersToDelete: foldersToDelete };
+if (typeof module !== 'undefined') module.exports = { toCsv: toCsv, foldersToDelete: foldersToDelete, readableTables: readableTables, taipeiTime: taipeiTime };

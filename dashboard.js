@@ -423,6 +423,8 @@
       await load();
       setupReveal();
       loadUsage();   // 不等它：LINE 查詢較慢，不影響看板其他內容
+      // 離開超過 5 分鐘再回來：重新載入（期間不變）
+      C.onReturn(function () { load(); loadUsage(); }, 5 * 60 * 1000);
     } catch (err) {
       console.error(err);
       C.showMessage(statusEl, "error", "登入失敗：" + C.describeError(err));

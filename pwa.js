@@ -36,7 +36,7 @@
   if (window.DrawingAuth.isStandalone()) return;
   if (window.DrawingAuth.isInstallLanding()) { showLanding(); return; }
   if (!mobile) return;
-  foot.hidden = false;
+  openBtn.hidden = false;
 
   function el(tag, cls, text) {
     var n = document.createElement(tag);

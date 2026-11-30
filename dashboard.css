@@ -263,3 +263,6 @@ table.data td.part { white-space: nowrap; max-width: 14em; overflow: hidden; tex
   .hbars.two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; row-gap: 2px; grid-auto-flow: row; }
 }
 .category-note { margin: 12px 0 0; }
+
+.dash-version { padding: 0 16px calc(24px + env(safe-area-inset-bottom)); text-align: center; color: var(--ink-3); font-family: var(--mono); font-size: var(--fs-overline); letter-spacing: 0.04em; }
+.dash-version:empty { display: none; }

@@ -5,6 +5,7 @@
   "use strict";
   var C = window.Common;
   var ctx, users = [], depts = [], openId = null;
+  var productsActive = null;   // 產品主檔啟用中的筆數（null = 還沒讀到）
   var msgEl, countEl, refreshBtn, searchEl;
 
   var ROLES = [
@@ -46,10 +47,17 @@
       info.appendChild(C.el("span", "user-name", u.display_name));
       info.appendChild(C.el("span", "user-meta", "首次登入 " + C.formatTime(u.created_at)));
       li.appendChild(info);
+      var actions = C.el("div", "pending-actions");
+      var del = C.el("button", "secondary small delete-user", "刪除");
+      del.type = "button";
+      del.setAttribute("aria-label", "刪除 " + u.display_name);
+      del.addEventListener("click", function () { removeUser(u, del); });
+      actions.appendChild(del);
       var btn = C.el("button", "primary small activate", "啟用");
       btn.type = "button";
       btn.addEventListener("click", function () { activate(u, btn); });
-      li.appendChild(btn);
+      actions.appendChild(btn);
+      li.appendChild(actions);
       list.appendChild(li);
     });
   }
@@ -68,6 +76,26 @@
     show("success", "已啟用 " + u.display_name + "，系統已用 LINE 通知對方。接著請在下方設定角色。");
     var row = document.querySelector('#admin-user-list .user-row[data-id="' + u.id + '"]');
     if (row) row.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  // 刪除帳號：只能刪沒有任何申請或簽核紀錄的帳號（資料庫檢查），有紀錄的請停用
+  async function removeUser(u, btn) {
+    var yes = await C.confirm({
+      title: "刪除 " + u.display_name + " 的帳號？",
+      body: "刪除後無法復原。只有還沒有任何申請或簽核紀錄的帳號可以刪除；對方之後如果再用 LINE 登入，會重新出現在「待啟用帳號」。",
+      ok: "刪除", danger: true,
+    });
+    if (!yes) return;
+    btn.disabled = true;
+    var res = await ctx.client.rpc("admin_delete_user", { p_user_id: u.id });
+    if (res.error) {
+      btn.disabled = false;
+      show("error", "無法刪除：" + errText(res.error));
+      return;
+    }
+    if (openId === u.id) openId = null;
+    await load();
+    show("success", "已刪除 " + (res.data || u.display_name) + " 的帳號。");
   }
 
   // ---------- 使用者與角色 ----------
@@ -118,6 +146,15 @@
     edit.appendChild(C.el("p", "manager-note", m.length
       ? "部門主管：" + m.join("、") + "（在「部門與主管」更換）"
       : "不是任何部門的主管（在「部門與主管」設定）"));
+    if (u.id !== ctx.profile.id) {
+      var del = C.el("div", "user-delete");
+      del.appendChild(C.el("p", "switch-desc", "只有還沒有任何申請或簽核紀錄的帳號可以刪除（例如誤登入、測試用）。有紀錄的人請關閉上方「啟用帳號」，紀錄會保留。"));
+      var delBtn = C.el("button", "danger small delete-user", "刪除帳號");
+      delBtn.type = "button";
+      delBtn.addEventListener("click", function () { removeUser(u, delBtn); });
+      del.appendChild(delBtn);
+      edit.appendChild(del);
+    }
     li.appendChild(edit);
 
     var open = openId === u.id;
@@ -162,6 +199,7 @@
     if (field === "active") { openId = null; renderAll(); return; }
     var row = sw.closest(".user-row");
     row.querySelector(".user-tags").replaceWith(tags(u));
+    renderCheck();
   }
 
   function renderUsers() {
@@ -282,6 +320,77 @@
     renderPending();
     renderUsers();
     renderDepts();
+    renderCheck();
+  }
+
+  // ---------- 上線檢查：同仁開始使用前一定要設好的項目 ----------
+  function renderCheck() {
+    var box = document.getElementById("admin-check");
+    var active = users.filter(function (u) { return u.active; });
+    var noMgr = depts.filter(function (d) {
+      var m = d.manager_id && userById(d.manager_id);
+      return d.active && !(m && m.active);
+    });
+    var activeDepts = depts.filter(function (d) { return d.active; }).length;
+    var issuers = active.filter(function (u) { return u.is_issuer; }).length;
+    var dccs = active.filter(function (u) { return u.is_dcc; }).length;
+    var pending = users.length - active.length;
+    var items = [
+      { key: "managers", go: "depts", ok: !noMgr.length, title: "每個部門都有部門主管",
+        detail: noMgr.length ? "還沒有主管：" + noMgr.map(function (d) { return d.name; }).join("、") + "。同仁選這些部門會無法送出申請。"
+          : activeDepts + " 個部門都設定好了。" },
+      { key: "issuer", go: "users", ok: issuers > 0, title: "核發主管（第二關）",
+        detail: issuers ? issuers + " 位。" : "還沒有人。第一關核准後，申請會停在第二關沒人簽。" },
+      { key: "dcc", go: "users", ok: dccs > 0, title: "文管",
+        detail: dccs ? dccs + " 位。" : "還沒有人。核准後的申請會沒人發放。" },
+      { key: "products", go: "products", ok: productsActive > 0, title: "產品主檔",
+        detail: productsActive === null ? "讀取中…" : productsActive ? "啟用中 " + productsActive + " 筆。"
+          : "還沒有匯入。同仁只能手動輸入品號，看板也無法統計產品分類。" },
+    ];
+    var done = items.filter(function (i) { return i.ok; }).length;
+    var all = done === items.length;
+
+    box.replaceChildren();
+    box.hidden = false;
+    box.classList.toggle("is-done", all);
+    var head = C.el("div", "check-head");
+    var title = C.el("h3", "block-title", "上線檢查");
+    title.id = "admin-check-title";
+    head.appendChild(title);
+    head.appendChild(C.el("span", "check-score", all ? "全部完成" : done + "／" + items.length + " 完成"));
+    box.appendChild(head);
+    if (!all) box.appendChild(C.el("p", "hint-text", "同仁開始使用前，這幾項都要設定好。"));
+
+    var list = C.el("ul", "check-list");
+    items.forEach(function (it) {
+      if (all) return;
+      var li = C.el("li", "check-item " + (it.ok ? "is-ok" : "is-todo"));
+      li.dataset.check = it.key;
+      var mark = C.el("span", "check-mark");
+      mark.setAttribute("aria-hidden", "true");
+      li.appendChild(mark);
+      var text = C.el("div", "check-text");
+      text.appendChild(C.el("p", "check-title", (it.ok ? "" : "未完成：") + it.title));
+      text.appendChild(C.el("p", "check-detail", it.detail));
+      li.appendChild(text);
+      if (!it.ok && !(it.key === "products" && productsActive === null)) {
+        var go = C.el("button", "secondary small check-go", "去設定");
+        go.type = "button";
+        go.addEventListener("click", function () {
+          selectTab(it.go);
+          var target = document.getElementById("admin-" + it.go);
+          target.scrollIntoView({ block: "start", behavior: "smooth" });
+          if (it.go === "users") searchEl.focus({ preventScroll: true });
+        });
+        li.appendChild(go);
+      }
+      list.appendChild(li);
+    });
+    if (!all) box.appendChild(list);
+    if (all) box.appendChild(C.el("p", "check-detail", "部門主管、核發主管、文管、產品主檔都設定好了。"));
+    if (pending) {
+      box.appendChild(C.el("p", "check-info", "另有 " + pending + " 個帳號未啟用（等待開通或已停用），在下方「帳號與角色」可以查看。"));
+    }
   }
 
   async function load() {
@@ -297,6 +406,7 @@
       users = r[0].data;
       depts = r[1].data;
       renderAll();
+      refreshProductCount();
     } catch (err) {
       show("error", "無法載入：" + errText(err));
     } finally {
@@ -315,11 +425,22 @@
   // ---------- 產品主檔 ----------
   var parsed = null;   // { rows: [...], skipped: [...], encoding }
 
+  // 上線檢查用：只更新產品筆數
+  async function refreshProductCount() {
+    var res = await ctx.client.rpc("product_summary");
+    if (!res.error) {
+      productsActive = Number((res.data || {}).active) || 0;
+      renderCheck();
+    }
+  }
+
   async function loadProductSummary() {
     var box = document.getElementById("product-summary");
     var res = await ctx.client.rpc("product_summary");
     if (res.error) { box.textContent = "無法讀取產品主檔：" + errText(res.error); return; }
     var s = res.data || {};
+    productsActive = Number(s.active) || 0;
+    renderCheck();
     box.textContent = Number(s.total)
       ? "目前共 " + s.total + " 筆產品，啟用中 " + s.active + " 筆；最後更新 " + C.formatTime(s.updated_at) + "。"
       : "目前還沒有產品主檔。上傳 CSV 後，同仁就能在申請表搜尋產品。";

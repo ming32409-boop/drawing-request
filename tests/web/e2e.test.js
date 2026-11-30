@@ -73,6 +73,7 @@ const rpcArgs = {
   deliver_request: `p_request_id => ($1::jsonb->>'p_request_id')::uuid, p_method => $1::jsonb->>'p_method',
     p_method_other => $1::jsonb->>'p_method_other', p_note => $1::jsonb->>'p_note'`,
   dashboard_data: `p_from => ($1::jsonb->>'p_from')::date, p_to => ($1::jsonb->>'p_to')::date`,
+  dashboard_categories: `p_from => ($1::jsonb->>'p_from')::date, p_to => ($1::jsonb->>'p_to')::date`,
   search_requests: `p_q => $1::jsonb->>'p_q', p_status => $1::jsonb->>'p_status',
     p_department_id => ($1::jsonb->>'p_department_id')::smallint, p_limit => ($1::jsonb->>'p_limit')::int,
     p_offset => ($1::jsonb->>'p_offset')::int`,
@@ -699,6 +700,13 @@ async function api(route) {
   const total = (await pool.query(`select count(*)::int n from public.requests where (created_at at time zone 'Asia/Taipei')::date >= date_trunc('month', (now() at time zone 'Asia/Taipei') - interval '11 months')`)).rows[0].n;
   ok(await pg.locator('#tiles .tile .value').first().textContent() === String(total), 'tile total matches DB (' + total + ')');
   ok(await pg.locator('#monthly .col').count() === 12, '12 monthly columns for 近 12 個月');
+  // 各產品分類調閱次數：期間內的逐筆品項對到主檔類別；對不到的另外說明
+  await pg.waitForSelector('#by-category .hbar');
+  const catDb = (await pool.query(`select count(*)::int n from public.request_items ri join public.products p on p.code = ri.code`)).rows[0].n;
+  const catTxt = await pg.textContent('#by-category');
+  ok(catTxt.includes('示範類別') && catTxt.includes(catDb + ' 筆'), 'category panel shows 示範類別 (' + catDb + ' 筆)');
+  ok(await pg.locator('#category-note').isVisible() && (await pg.textContent('#category-note')).includes('不在產品主檔'), 'category panel explains unmatched codes');
+  if (process.env.SHOT_DIR) await pg.locator('.panel[aria-labelledby="t-category"]').screenshot({ path: process.env.SHOT_DIR + '/category.png' });
   // 本月 LINE 用量：正常、超過 80%、用完、讀取失敗
   await pg.waitForSelector('#line-usage:not([hidden]) .usage-num:not(:empty)');
   ok((await pg.textContent('#usage-num')) === '已用 120／200 則（60%）' && !(await pg.getAttribute('#line-usage', 'class')).includes('is-') &&

@@ -10,8 +10,8 @@
   <meta property="og:title" content="管理看板｜圖面資料申請">
   <meta property="og:description" content="申請趨勢、處理速度、外部用途、常用品號、駁回分析。需以 LINE 登入，限核發主管、文管與系統管理員。">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
-  <link rel="stylesheet" href="theme.css?v=22">
-  <link rel="stylesheet" href="dashboard.css?v=22">
+  <link rel="stylesheet" href="theme.css?v=23">
+  <link rel="stylesheet" href="dashboard.css?v=23">
 </head>
 <body>
   <div class="viz-root">
@@ -142,6 +142,13 @@
             <p class="note">一張申請可勾選多種資料別。</p>
             <div id="by-data-type" class="hbars stacked"></div>
           </section>
+
+          <section class="panel span-12" aria-labelledby="t-category">
+            <h2 id="t-category"><span class="idx">08</span>各產品分類調閱次數</h2>
+            <p class="note">每一筆產品依品號對到產品主檔的「類別名稱」；長條是筆數，滑過可看出現在幾張申請。</p>
+            <div id="by-category" class="hbars two-col"></div>
+            <p id="category-note" class="note category-note" hidden></p>
+          </section>
         </div>
       </div>
     </main>
@@ -150,9 +157,9 @@
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="config.js?v=22"></script>
-  <script src="auth.js?v=22"></script>
-  <script src="common.js?v=22"></script>
-  <script src="dashboard.js?v=22"></script>
+  <script src="config.js?v=23"></script>
+  <script src="auth.js?v=23"></script>
+  <script src="common.js?v=23"></script>
+  <script src="dashboard.js?v=23"></script>
 </body>
 </html>

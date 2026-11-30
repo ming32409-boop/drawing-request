@@ -309,6 +309,21 @@ ok(val("select deactivate_missing_products(array['DW-001','DW-002','FA-T1/23-2']
 ok(sp('AB-100') == '-', 'deactivated products disappear from search')
 ok(val(f"select import_products('[{{\"code\":\"AB-100a\",\"name\":\"示範小a零件\"}}]')->>'added'", U['admin']) == '0' and sp('AB-100a') == 'AB-100a', 'reimport reactivates a product')
 
+# 各產品分類調閱次數（012）
+# 舊申請：用原本的「品號/名稱」文字送出，品號大小寫不同也要對到主檔
+val(submit(U['app'], QC).replace("'AB-CD-123456-1/示範固定座'", "'dw-002/舊寫法的槽鋼'"), U['app'])
+def cat(label):
+    return val(f"select coalesce((select (x->>'items')||'/'||(x->>'requests') from jsonb_array_elements(dashboard_categories()->'categories') x where x->>'label' = '{label}'), '-')", U['devmgr'])
+ok(cat('模板零配件') == '1/1', 'categories: item matched by exact code (inactive product still counted)')
+ok(cat('示範類別') == '2/2', 'categories: new item + legacy text matched case-insensitively')
+ok(cat('未分類') == '1/1', 'categories: product without category shown as 未分類')
+ok(int(val("select dashboard_categories()->>'unmatched'", U['devmgr'])) >= 1, 'categories: codes not in product master counted separately')
+ok(val("select (dashboard_categories()->>'total')::int = (dashboard_categories()->>'unmatched')::int + (select coalesce(sum((x->>'items')::int), 0) from jsonb_array_elements(dashboard_categories()->'categories') x)", U['devmgr']) == 't',
+   'categories: total = matched + unmatched')
+ok(val("select dashboard_categories('2000-01-01', '2000-01-31')->>'total'", U['devmgr']) == '0', 'categories: date range filter')
+expect_err("select dashboard_categories()", U['app'], '沒有權限', 'categories: applicant denied')
+expect_err("select dashboard_categories()", None, 'permission denied', 'categories: anon denied', role='anon')
+
 # concurrency of doc numbers
 import concurrent.futures as cf
 with cf.ThreadPoolExecutor(8) as ex:

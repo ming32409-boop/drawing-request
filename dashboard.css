@@ -107,13 +107,13 @@
 /* 平板：圖表兩欄；趨勢圖與品號表跨滿 */
 @media (min-width: 720px) and (max-width: 959px) {
   .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .span-8, .span-7, .bento > .panel:last-child { grid-column: 1 / -1; }
+  .span-8, .span-7, .span-12, .panel[aria-labelledby="t-type"] { grid-column: 1 / -1; }
 }
 @media (min-width: 960px) {
   .bento { grid-template-columns: repeat(12, minmax(0, 1fr)); }
   .panel { padding: 24px 24px 22px; }
   .span-4 { grid-column: span 4; } .span-5 { grid-column: span 5; }
-  .span-7 { grid-column: span 7; } .span-8 { grid-column: span 8; }
+  .span-7 { grid-column: span 7; } .span-8 { grid-column: span 8; } .span-12 { grid-column: 1 / -1; }
 }
 /* 小筆電：處理速度的名稱與表格需要多一點寬度（第一列改 7＋5） */
 @media (min-width: 960px) and (max-width: 1199px) {
@@ -257,3 +257,9 @@ table.data td.part { white-space: nowrap; max-width: 14em; overflow: hidden; tex
 @keyframes ring-spin { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
 @keyframes ring-out { to { opacity: 0; transform: rotate(-90deg) scale(1.3); } }
 .export-btn:disabled { opacity: 1; cursor: progress; }   /* 匯出中不要變淡，才看得到轉圈 */
+
+/* 各產品分類：電腦上兩欄排列 */
+@media (min-width: 960px) {
+  .hbars.two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; row-gap: 2px; grid-auto-flow: row; }
+}
+.category-note { margin: 12px 0 0; }

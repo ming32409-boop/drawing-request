@@ -227,6 +227,35 @@
       }), [0, 3], [null, "part", null, null, "nowrap"]);
   }
 
+  // 各產品分類：最多列 12 類，其餘合併成「其他」；品號對不到主檔的另外說明
+  function renderCategories(c) {
+    var box = document.getElementById("by-category"), note = document.getElementById("category-note");
+    if (!c) {
+      box.replaceChildren(el("p", "empty", "暫時無法取得產品分類統計。若持續出現，請確認已執行 012 的資料庫更新。"));
+      note.hidden = true;
+      return;
+    }
+    var rows = c.categories || [], TOP = 12;
+    if (rows.length > TOP) {
+      var rest = rows.slice(TOP - 1);
+      rows = rows.slice(0, TOP - 1).concat([{
+        label: "其他（" + rest.length + " 類）",
+        items: rest.reduce(function (s, r) { return s + Number(r.items); }, 0),
+        requests: null,
+        tip: rest.map(function (r) { return r.label + " " + r.items + " 筆"; }).join("\n"),
+      }]);
+    }
+    hbars(box, rows.map(function (r) {
+      return {
+        label: r.label, n: Number(r.items), text: r.items + " 筆",
+        tip: r.tip ? r.label + "\n" + r.tip : r.label + "\n" + r.items + " 筆產品・" + r.requests + " 張申請",
+      };
+    }), { empty: Number(c.total) ? "期間內的品號都不在產品主檔。" : "期間內沒有資料。" });
+    var un = Number(c.unmatched) || 0;
+    note.hidden = !un;
+    note.textContent = un ? "另有 " + un + " 筆品號不在產品主檔（手動輸入或主檔還沒有），未列入分類。可到「管理設定 → 產品主檔」更新。" : "";
+  }
+
   function renderSimple(id, rows) {
     hbars(document.getElementById(id), rows.map(function (r) { return { label: r.label, n: r.n, text: r.n + " 件" }; }));
   }
@@ -237,7 +266,9 @@
     fromIn.value = range[0];
     toIn.value = range[1];
     C.hideMessage(msgEl);
-    var res = await client.rpc("dashboard_data", { p_from: range[0] || null, p_to: range[1] || null });
+    var args = { p_from: range[0] || null, p_to: range[1] || null };
+    var both = await Promise.all([client.rpc("dashboard_data", args), client.rpc("dashboard_categories", args)]);
+    var res = both[0];
     if (res.error) { C.showMessage(msgEl, "error", "無法載入看板：" + C.describeError(res.error)); return; }
     var d = res.data;
     document.getElementById("range-text").textContent =
@@ -250,6 +281,7 @@
     renderItems(d);
     renderSimple("by-department", d.by_department);
     renderSimple("by-data-type", d.by_data_type);
+    renderCategories(both[1].error ? null : both[1].data);   // 分類統計失敗不影響其他圖表
   }
 
   // ---------- 本月 LINE 通知用量（由 line-notify 向 LINE 查詢；只有核發主管、文管、管理員看得到） ----------

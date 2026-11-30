@@ -56,9 +56,7 @@ main > section > .card { animation-delay: 0.04s; }
 /* ---------- 登入狀態（歡迎畫面） ---------- */
 .status-card { display: flex; flex-direction: column; gap: 16px; margin-top: 12px; padding: 36px 20px 24px; }
 .welcome { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; margin-bottom: 8px; }
-.welcome-mark { width: 52px; height: 52px; margin-bottom: 14px; color: var(--primary); }
-.welcome-mark .glyph { stroke: var(--on-primary); }
-.welcome-mark .dot { fill: var(--brand); stroke: var(--surface); }
+.welcome-mark { width: 52px; height: 52px; margin-bottom: 14px; border-radius: 13px; box-shadow: 0 2px 6px rgba(20, 44, 88, 0.25); }
 .welcome-title { font-size: var(--fs-title); font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
 .welcome-sub { color: var(--ink-3); font-size: var(--fs-small); }
 .hint { color: var(--warn); background: var(--warn-bg); padding: 12px 14px; border-radius: var(--r-md); font-size: var(--fs-body-md); }

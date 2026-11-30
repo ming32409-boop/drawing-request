@@ -213,20 +213,36 @@ function runAppsScript(token) {
     return f.replace('yyyy', p.year).replace('MM', p.month).replace('dd', p.day).replace('HH', p.hour).replace('mm', p.minute).replace('ss', p.second);
   };
   let result = null;
+  const sheets = [], trashed = [];
+  const mkRange = (sheet, r, c, nr, nc) => {
+    const g = { setValues(v) { sheet.cells.push({ r, c, v }); return g; }, setFontWeight() { return g; }, setBackground() { return g; },
+      setVerticalAlignment() { return g; }, setWrap() { return g; }, createFilter() { sheet.filter = [r, c, nr, nc]; return g; },
+      setNumberFormat(f) { sheet.formats.push({ c, f }); return g; } };
+    return g;
+  };
   const ctx = {
     console: { log() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k === 'BACKUP_TOKEN' ? token : null) }) },
-    UrlFetchApp: { fetch: () => result },
-    DriveApp: { getRootFolder: () => root },
+    UrlFetchApp: { fetch: url => url.includes('/rpc/backup_export') ? result : {
+      getResponseCode: () => 200,
+      getBlob: () => { const b = { data: 'xlsx-of-' + url.split('/d/')[1].split('/')[0], setName(n) { b.name = n; return b; } }; return b; } } },
+    DriveApp: { getRootFolder: () => root, getFileById: id => ({ setTrashed: () => trashed.push(id) }) },
+    SpreadsheetApp: {
+      create: name => { const sh = { name: '', cells: [], formats: [], widths: {}, frozen: 0, filter: null,
+          setName(n) { sh.name = n; }, getRange: (r, c, nr, nc) => mkRange(sh, r, c, nr, nc), setColumnWidth(i, w) { sh.widths[i] = w; }, setFrozenRows(n) { sh.frozen = n; } };
+        const ss = { id: 'sheet' + (sheets.length + 1), name, tz: null, sheet: sh, getId: () => ss.id, setSpreadsheetTimeZone(t) { ss.tz = t; }, getSheets: () => [sh] };
+        sheets.push(ss); return ss; },
+      flush() {},
+    },
     Utilities: { formatDate: fmt, newBlob: (data, type, name) => ({ data, type, name }) },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'owner@example.invalid' }) },
     MailApp: { sendEmail: (to, subject, body) => mails.push({ to, subject, body }) },
-    ScriptApp: {},
+    ScriptApp: { getOAuthToken: () => 'oauth-token' },
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(ROOT + '/backup/google-apps-script.js', 'utf8'), ctx);
   return {
-    mails, drive: { root, find: n => root.folders.find(f => f.name === n) },
+    mails, sheets, trashed, drive: { root, find: n => root.folders.find(f => f.name === n) },
     // UrlFetchApp 是同步的：先用資料庫（anon 身分）算好回應，再執行函式
     async run(fn) {
       let code = 200, text;
@@ -1156,8 +1172,22 @@ function runAppsScript(token) {
   const bkRoot = gas.drive.find('圖面申請備份');
   const bkDay = bkRoot && bkRoot.folders[0];
   const bkFiles = bkDay ? bkDay.files.map(f => f.name).sort().join(',') : '';
-  ok(bkFiles === ['完整備份.json', '申請單.csv', '逐筆品項.csv', '簽核紀錄.csv', '帳號.csv', '部門.csv', '產品主檔.csv', '摘要.txt'].sort().join(','),
-     'backup: Apps Script writes json, 6 CSV and summary (' + bkFiles + ')');
+  const bkDayName = bkDay ? bkDay.name : '';
+  const nReqAll = (await pool.query('select count(*)::int n from public.requests')).rows[0].n;
+  ok(bkFiles === ['申請概況_' + bkDayName + '.xlsx', '完整備份.json', '申請單.csv', '逐筆品項.csv', '簽核紀錄.csv', '帳號.csv', '部門.csv', '產品主檔.csv', '摘要.txt'].sort().join(','),
+     'backup: Apps Script writes 申請概況 xlsx, json, 6 CSV and summary (' + bkFiles + ')');
+  // 申請概況.xlsx：欄位與看板「匯出 Excel」完全相同、新的在前、時間是日期格式；暫時的試算表會刪掉
+  const dashCols = [...fs.readFileSync(ROOT + '/dashboard.js', 'utf8').match(/var EXPORT_COLUMNS = \[([\s\S]*?)\];/)[1].matchAll(/\["\w+", "([^"]+)"\]/g)].map(m => m[1]);
+  const xs = gas.sheets[0];
+  const xHead = xs.sheet.cells.find(c => c.r === 1).v[0];
+  const xRows = xs.sheet.cells.find(c => c.r === 2).v;
+  const newest = (await pool.query(`select doc_no, created_at from public.requests order by created_at desc limit 1`)).rows[0];
+  ok(xHead.join(',') === dashCols.join(',') && dashCols.length === 24, 'backup xlsx: same 24 columns as 看板匯出 Excel');
+  ok(xRows.length === nReqAll && xRows[0][0] === newest.doc_no && Object.prototype.toString.call(xRows[0][1]) === '[object Date]' && xRows[0][1].getTime() === newest.created_at.getTime() && ['是', '否'].includes(xRows[0][7]),
+     'backup xlsx: every request, newest first, real date-times, 是/否');
+  ok(xs.tz === 'Asia/Taipei' && xs.sheet.frozen === 1 && xs.sheet.filter && xs.sheet.formats.some(f => f.c === 2 && f.f === 'yyyy/mm/dd hh:mm') &&
+     gas.trashed.includes(xs.id) && bkDay.files.find(f => f.name.endsWith('.xlsx')).data === 'xlsx-of-' + xs.id,
+     'backup xlsx: Taipei time zone, frozen header, filter, temp sheet removed after export');
   const reqCsv = bkDay.files.find(f => f.name === '申請單.csv').data;
   const nReq = (await pool.query('select count(*)::int n from public.requests')).rows[0].n;
   ok(reqCsv.startsWith('﻿') && reqCsv.split('\r\n')[0].startsWith('\uFEFF單號,申請時間,狀態,申請人,所屬部門') && reqCsv.trim().split('\r\n').length >= nReq + 1,

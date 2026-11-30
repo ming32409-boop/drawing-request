@@ -45,6 +45,7 @@ Supabase secret key、LINE Channel secret、Channel access token **不可以**�
 15. `supabase/015_client_errors.sql`（自動記錄畫面錯誤：`log_client_error`、`admin_client_errors`）
 16. `supabase/016_dcc_away.sql`（文管休假模式：`set_away`；休假中的文管不收待發放通知）
 17. `supabase/017_backup.sql`（自動備份：`create_backup_token`、`backup_status`、`backup_export`）
+18. `supabase/018_backup_export_sheet.sql`（看板匯出與備份共用 `_export_rows`；備份多附申請概況）
 
 ### 資料庫重點
 - 未登入的訪客沒有任何權限。
@@ -168,7 +169,7 @@ where display_name = '你的 LINE 名稱';
 
 ## 自動備份到 Google 雲端硬碟
 - 設定步驟：[文件/自動備份設定.md](文件/自動備份設定.md)；程式：`backup/google-apps-script.js`（Google Apps Script，沒有任何機密）。
-- 每天凌晨 3 點，由設定者的 Google 帳號呼叫 `backup_export`，存成「圖面申請備份／日期」資料夾：完整備份.json（還原用）＋各表 CSV（Excel 查看，含 BOM、公式字元防護）＋摘要。保留 60 天，每月 1 號另保留 24 個月；失敗會寄信給設定者。
+- 每天凌晨 3 點，由設定者的 Google 帳號呼叫 `backup_export`，存成「圖面申請備份／日期」資料夾：申請概況_日期.xlsx（和看板「匯出 Excel」同欄位，先建立暫時的 Google 試算表再轉成 xlsx，轉完刪掉）＋完整備份.json（還原用）＋各表 CSV（Excel 查看，含 BOM、公式字元防護）＋摘要。保留 60 天，每月 1 號另保留 24 個月；失敗會寄信給設定者。
 - 每天的備份呼叫也讓 Supabase 免費方案不會因 7 天沒活動被暫停。
 - 備份碼在「管理設定 → 系統」產生，只顯示一次、資料庫只存雜湊、只能讀取備份；重新產生後舊的立刻失效。每天最多匯出 24 次。「系統」分頁會顯示上次備份時間，超過 2 天會提醒。
 - 離開頁面（切到別的 App、手機鎖定）超過 1 分鐘再回來，會自動重新載入目前分頁與待辦數字；正在填駁回原因或發放方式的卡片不會被清掉。管理看板是 5 分鐘。

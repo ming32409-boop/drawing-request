@@ -403,6 +403,12 @@ ok(val(f"select backup_export('{TOK}') ? 'tables'", None, role='anon') == 't', '
 TOK2 = val("select create_backup_token()", U['admin'])
 expect_err(f"select backup_export('{TOK}')", None, '備份碼錯誤', 'backup: old token stops working after regenerating', role='anon')
 ok(val(f"select backup_export('{TOK2}') ? 'tables'", None, role='anon') == 't', 'backup: new token works')
+# 018：備份附上和看板匯出一樣的申請概況
+ok(val(f"select jsonb_array_length(backup_export('{TOK2}')->'export')", None, role='anon') == val("select count(*) from requests", role=None), 'backup: export sheet has every request')
+ok(val(f"select backup_export('{TOK2}')->'export'->0->>'doc_no'", None, role='anon') == val("select doc_no from requests order by created_at desc limit 1", role=None), 'backup: export sheet newest first')
+ok(val(f"select (select string_agg(k, ',' order by k) from jsonb_object_keys(backup_export('{TOK2}')->'export'->0) k) = (select string_agg(attname, ',' order by attname) from (select unnest(proargnames[3:]) attname from pg_proc where proname = 'export_requests') z)", None, role='anon') == 't', 'backup: export sheet has the same columns as 看板匯出')
+ok(val("select count(*) = (select count(*) from requests) from export_requests()", U['devmgr']) == 't', 'export_requests still works for dashboard roles')
+expect_err("select count(*) from _export_rows()", U['admin'], 'permission denied', 'backup: _export_rows not callable from the web')
 
 # 自動記錄畫面錯誤（015）
 ok(val("select log_client_error('無法連線到伺服器', 'TypeError: Failed to fetch', '27', 'index', '我的申請', 'Mozilla/5.0 (iPhone)')", U['app']) == 't', 'client error: logged by a user')

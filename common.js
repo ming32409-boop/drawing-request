@@ -38,6 +38,21 @@
     todayTaipei: function () {
       return dateFmt.format(new Date());
     },
+    // 沒有產品明細時，用文字說明的需求（卡片摘要用）：材質證明、測試報告
+    textNeeds: function (r) {
+      var list = [];
+      if (r && r.material_note) list.push("材質證明：" + r.material_note);
+      return list.concat(this.testReportNames(r).map(function (n) { return "測試報告：" + n; }));
+    },
+    // 明細裡的「材質證明需求」
+    materialBlock: function (r) {
+      var C = window.Common;
+      if (!r || !r.material_note) return document.createDocumentFragment();
+      var box = C.el("div", "tr-block material-block");
+      box.appendChild(C.el("p", "tr-block-title", "材質證明需求"));
+      box.appendChild(C.el("p", "material-text", r.material_note));
+      return box;
+    },
     // ---------- 測試報告 ----------
     testReportNames: function (r) {
       var list = (r && r.request_test_reports || []).map(function (t) { return (t.source ? t.source + " " : "") + t.name; });
@@ -403,15 +418,15 @@
     itemsSummary: function (r) {
       var rows = typeof r === "object" ? this.itemRows(r) : null;
       if (rows) return rows[0].code + "　" + rows[0].name + (rows.length > 1 ? "（另 " + (rows.length - 1) + " 筆）" : "");
-      var trs = typeof r === "object" ? this.testReportNames(r) : [];
-      if (trs.length) return "測試報告：" + trs[0] + (trs.length > 1 ? "（另 " + (trs.length - 1) + " 份）" : "");
+      var txt = typeof r === "object" ? this.textNeeds(r) : [];
+      if (txt.length) return txt[0] + (txt.length > 1 ? "（另 " + (txt.length - 1) + " 項）" : "");
       var lines = String(typeof r === "object" ? r.items : r || "").split("\n").filter(function (l) { return l.trim(); });
       return (lines[0] || "") + (lines.length > 1 ? "（另 " + (lines.length - 1) + " 筆）" : "");
     },
     // 逐筆品項表：品號、品名／規格、備註；手動輸入的品號加上標示。舊申請顯示原本的文字
     itemTable: function (r) {
       var rows = this.itemRows(r);
-      if (!rows && this.testReportNames(r).length) return document.createDocumentFragment();   // 只申請測試報告：沒有產品明細
+      if (!rows && this.textNeeds(r).length) return document.createDocumentFragment();   // 只有材質證明、測試報告：沒有產品明細
       if (!rows) {
         var pre = document.createElement("pre");
         pre.className = "items-full";

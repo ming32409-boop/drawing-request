@@ -15,7 +15,7 @@
     "stage2_by_profile:profiles!requests_stage2_by_fkey(display_name)",
     "claimed_by", "claimed_at", "claimed_by_profile:profiles!requests_claimed_by_fkey(display_name)",
     "department:departments(name)",
-    "request_items(seq, code, name, note, from_master)", "test_report_other", "request_test_reports(report_id, category, name, source)",
+    "request_items(seq, code, name, note, from_master)", "test_report_other", "material_note", "request_test_reports(report_id, category, name, source)",
   ].join(", ");
 
   function canIssue() {
@@ -130,6 +130,7 @@
     var more = C.el("div", "card-detail");
     more.appendChild(dl);
     more.appendChild(C.itemTable(r));
+    more.appendChild(C.materialBlock(r));
     more.appendChild(C.testReportBlock(r, trPaths));
     box.appendChild(C.detailToggle(more, "issue-detail-" + r.id));
     // 文管：測試報告的檔案位置直接顯示在卡片上（不用展開明細）

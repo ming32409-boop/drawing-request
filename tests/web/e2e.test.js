@@ -54,7 +54,7 @@ async function asUser(uid, sql, params) {
 }
 const REQ_COLS = `r.id, r.doc_no, r.created_at, r.status, r.is_external, r.department_id, r.department_other, r.data_types, r.items,
   r.purpose, r.purpose_other, r.formats, r.format_other, r.need_date, r.external_note, r.stage1_result, r.stage1_reason,
-  r.stage2_result, r.stage2_reason, r.delivery_method, r.delivery_method_other, r.delivery_note, r.delivered_at, r.test_report_other,
+  r.stage2_result, r.stage2_reason, r.delivery_method, r.delivery_method_other, r.delivery_note, r.delivered_at, r.test_report_other, r.material_note,
   (select coalesce(json_agg(json_build_object('report_id', t.report_id, 'category', t.category, 'name', t.name, 'source', t.source)
      order by t.category, t.name), '[]') from public.request_test_reports t where t.request_id = r.id) as request_test_reports`;
 const rpcArgs = {
@@ -69,7 +69,7 @@ const rpcArgs = {
     p_formats => array(select jsonb_array_elements_text($1::jsonb->'p_formats')), p_format_other => $1::jsonb->>'p_format_other',
     p_need_date => ($1::jsonb->>'p_need_date')::date, p_external_note => $1::jsonb->>'p_external_note',
     p_test_reports => (select array_agg(x::smallint) from jsonb_array_elements_text(coalesce($1::jsonb->'p_test_reports', '[]')) x),
-    p_test_report_other => $1::jsonb->>'p_test_report_other'`,
+    p_test_report_other => $1::jsonb->>'p_test_report_other', p_material_note => $1::jsonb->>'p_material_note'`,
   admin_save_test_report: `p_id => ($1::jsonb->>'p_id')::smallint, p_category => $1::jsonb->>'p_category', p_name => $1::jsonb->>'p_name',
     p_source => $1::jsonb->>'p_source', p_path => $1::jsonb->>'p_path', p_active => ($1::jsonb->>'p_active')::boolean`,
   search_products: `p_q => $1::jsonb->>'p_q', p_limit => ($1::jsonb->>'p_limit')::int`,
@@ -441,6 +441,8 @@ function runAppsScript(token) {
   // 成功送出（外部用途）
   await p.selectOption('#department', { label: '品管課' });
   await p.check('input[value="材質證明"]');
+  ok(await p.locator('#material-field').isVisible() && await p.locator('#items-field').isVisible(), 'material: 材質證明 asks for a description; with 圖面 products stay');
+  await p.fill('#material_note', '示範平面調整座材質證明');
   await p.selectOption('#purpose', '提供給客戶');
   ok(await p.locator('#external-note').isVisible(), 'external purpose warning shown');
   ok(await p.textContent('#items-count') === '2／10 筆', 'items count shows 2／10');
@@ -464,7 +466,7 @@ function runAppsScript(token) {
   if (process.env.SHOT_DIR) await p.locator('.form-actions').screenshot({ path: process.env.SHOT_DIR + '/copy-doc.png' });
   if (process.env.SHOT_DIR) await p.locator('.form-actions').screenshot({ path: process.env.SHOT_DIR + '/e-success.png' });
   const row = (await pool.query('select * from public.requests where doc_no = $1', [doc1])).rows[0];
-  ok(row && row.status === '申請主管簽核中' && row.is_external && row.data_types.join() === '圖面,材質證明' && row.applicant_id === U.app && row.need_date.toISOString && row.items.split('\n').length === 2, 'DB row correct');
+  ok(row && row.status === '申請主管簽核中' && row.is_external && row.data_types.join() === '圖面,材質證明' && row.applicant_id === U.app && row.need_date.toISOString && row.items.split('\n').length === 2 && row.material_note === '示範平面調整座材質證明', 'DB row correct');
   const its = (await pool.query('select code, name, note, from_master from public.request_items ri join public.requests r on r.id = ri.request_id where r.doc_no = $1 order by seq', [doc1])).rows;
   ok(its.length === 2 && its[0].code === 'AB-CD-123456-1' && its[0].from_master && its[1].code === 'NEW-0001' && !its[1].from_master && its[1].note === '第一次打樣',
      'items stored one by one with master flag and note');
@@ -888,13 +890,13 @@ function runAppsScript(token) {
   await pg.context().close();
 
   // ===== 第 9 步：管理看板 =====
-  // 歷史資料：近幾個月，含處理時間、外部對象、駁回原因
+  // 歷史資料：近幾個月，含處理時間、外部對象、駁回原因（一定在現在之前：月初時「本月 1 號＋2 天」會跑到未來）
   await pool.query(`
     insert into public.requests (doc_no, created_at, applicant_id, department_id, data_types, items, purpose, formats, external_note,
       status, stage1_result, stage1_by, stage1_at, stage2_result, stage2_by, stage2_at, stage1_reason,
       delivery_method, delivered_by, delivered_at)
     select 'DOC-19990101-' || lpad((900 + g)::text, 3, '0'),
-           date_trunc('month', now()) - (g % 4) * interval '1 month' + interval '2 days',
+           least(date_trunc('month', now()) - (g % 4) * interval '1 month', now() - interval '3 days') + interval '2 days',
            '${U.app}', (select id from public.departments where name = case when g % 3 = 0 then '品管課' else '開發部' end),
            case when g % 2 = 0 then array['圖面'] else array['圖面','材質證明'] end,
            'HP-' || (g % 3) || '/示範零件' || (g % 3) || E'\nHP-9/=SUM(A1)',
@@ -902,12 +904,12 @@ function runAppsScript(token) {
            case when g % 2 = 0 then '示範客戶B' end,
            case when g % 5 = 0 then '已駁回' else '已發放結案' end,
            case when g % 5 = 0 then '已駁回' else '已核准' end, '${U.mgr}',
-           date_trunc('month', now()) - (g % 4) * interval '1 month' + interval '2 days 2 hours',
+           least(date_trunc('month', now()) - (g % 4) * interval '1 month', now() - interval '3 days') + interval '2 days 2 hours',
            case when g % 5 = 0 then '待第一關簽核' else '已核准' end, case when g % 5 = 0 then null else '${ISS}'::uuid end,
-           case when g % 5 = 0 then null else date_trunc('month', now()) - (g % 4) * interval '1 month' + interval '2 days 10 hours' end,
+           case when g % 5 = 0 then null else least(date_trunc('month', now()) - (g % 4) * interval '1 month', now() - interval '3 days') + interval '2 days 10 hours' end,
            case when g % 5 = 0 then '資料不足（測試）' end,
            case when g % 5 = 0 then null else 'Email' end, case when g % 5 = 0 then null else '${DCC}'::uuid end,
-           case when g % 5 = 0 then null else date_trunc('month', now()) - (g % 4) * interval '1 month' + interval '2 days 11 hours' end
+           case when g % 5 = 0 then null else least(date_trunc('month', now()) - (g % 4) * interval '1 month', now() - interval '3 days') + interval '2 days 11 hours' end
     from generate_series(1, 20) g;
     update public.requests set external_note = '=1+1' where doc_no = 'DOC-19990101-902';`);
 
@@ -1204,8 +1206,8 @@ function runAppsScript(token) {
   const xHead = xs.sheet.cells.find(c => c.r === 1).v[0];
   const xRows = xs.sheet.cells.find(c => c.r === 2).v;
   const newest = (await pool.query(`select doc_no, created_at from public.requests order by created_at desc limit 1`)).rows[0];
-  ok(xHead.join(',') === dashCols.join(',') && dashCols.length === 25, 'backup xlsx: same 25 columns as 看板匯出 Excel');
-  ok(xRows.length === nReqAll && xRows[0][0] === newest.doc_no && Object.prototype.toString.call(xRows[0][1]) === '[object Date]' && xRows[0][1].getTime() === newest.created_at.getTime() && ['是', '否'].includes(xRows[0][8]),
+  ok(xHead.join(',') === dashCols.join(',') && dashCols.length === 26, 'backup xlsx: same 26 columns as 看板匯出 Excel');
+  ok(xRows.length === nReqAll && xRows[0][0] === newest.doc_no && Object.prototype.toString.call(xRows[0][1]) === '[object Date]' && xRows[0][1].getTime() === newest.created_at.getTime() && ['是', '否'].includes(xRows[0][9]),
      'backup xlsx: every request, newest first, real date-times, 是/否');
   ok(xs.tz === 'Asia/Taipei' && xs.sheet.frozen === 1 && xs.sheet.filter && xs.sheet.formats.some(f => f.c === 2 && f.f === 'yyyy/mm/dd hh:mm') &&
      gas.trashed.includes(xs.id) && bkDay.files.find(f => f.name.endsWith('.xlsx')).data === 'xlsx-of-' + xs.id,
@@ -1349,6 +1351,7 @@ function runAppsScript(token) {
     await pt.selectOption('#department', { label: '品管課' });
     await pt.check('input[name="data_types"][value="測試報告"]');
     ok(await pt.locator('#test-report-field').isVisible() && await pt.locator('#items-field').isHidden(), 'test report: only 測試報告 shows the list and hides products');
+    ok(await pt.locator('#material-field').isHidden(), 'material: description hidden unless 材質證明 is chosen');
     ok((await pt.locator('#test-report-list .tr-cat').allTextContents()).join(',') === '施工架,支撐架' &&
        (await pt.textContent('#test-report-list')).includes('成功大學'), 'test report: list grouped by 施工架／支撐架 with the lab name');
     await pt.check('input[name="data_types"][value="圖面"]');
@@ -1367,6 +1370,27 @@ function runAppsScript(token) {
     const trReq = (await pool.query(`select r.id, r.doc_no, r.items, (select string_agg(t.category, ',') from public.request_test_reports t where t.request_id = r.id) cats,
       (select count(*)::int from public.request_items i where i.request_id = r.id) n from public.requests r order by r.created_at desc limit 1`)).rows[0];
     ok(trReq.cats === '施工架' && trReq.n === 0 && trReq.items === '測試報告/成功大學 圓盤系統施工架 48.6', 'test report: saved without products (' + trReq.doc_no + ')');
+    // 只申請材質證明：說明需求即可，不用填產品
+    await pt.check('input[name="data_types"][value="材質證明"]');
+    ok(await pt.locator('#material-field').isVisible() && await pt.locator('#items-field').isHidden(), 'material: only 材質證明 hides products and asks for a description');
+    await pt.selectOption('#purpose', '設計參考');
+    await pt.check('input[name="formats"][value="2D PDF"]');
+    await pt.click('#submit-btn');
+    await pt.waitForFunction(() => document.querySelector('.field-error[data-for="material_note"]').textContent.includes('平面調整座'));
+    ok(true, 'material: description required (shows an example)');
+    await pt.fill('#material_note', '平面調整座材質證明');
+    if (process.env.SHOT_DIR) await pt.locator('#material-field').screenshot({ path: process.env.SHOT_DIR + '/material-form.png' });
+    await pt.click('#submit-btn');
+    await pt.waitForSelector('#form-message.success');
+    const mReq = (await pool.query(`select doc_no, items, material_note from public.requests order by created_at desc limit 1`)).rows[0];
+    ok(mReq.material_note === '平面調整座材質證明' && mReq.items === '材質證明/平面調整座材質證明', 'material: saved without products (' + mReq.doc_no + ')');
+    await pt.goto(PAGE + '#mine');
+    const myM = pt.locator('#mine-list .request-item', { hasText: mReq.doc_no });
+    await myM.waitFor();
+    ok((await myM.locator('.item-summary').textContent()).includes('材質證明：平面調整座材質證明'), 'material: card summary shows the description');
+    await myM.locator('.item-head').click();
+    await myM.locator('.material-block').waitFor();
+    ok((await myM.locator('.material-block').textContent()).includes('平面調整座材質證明') && await myM.locator('.items-full').count() === 0, 'material: detail shows 材質證明需求');
     // 我的申請：摘要寫測試報告；明細有報告名稱，但申請人看不到路徑
     await pt.goto(PAGE + '#mine');
     const myTr = pt.locator('#mine-list .request-item', { hasText: trReq.doc_no });

@@ -451,6 +451,24 @@ ok(val("select count(*) from jsonb_array_elements(dashboard_data()->'top_items')
 ok(val("select count(*) from jsonb_array_elements(dashboard_categories()->'categories') x", U['devmgr']) != '' and val("select (dashboard_categories()->>'total')::int >= 0", U['devmgr']) == 't', 'test reports: category stats still work')
 ok(val("select count(*) from export_requests() where test_reports like '%施工架：成功大學 圓盤系統施工架 48.6%'", U['devmgr']) >= '1' and val("select count(*) from export_requests() where test_reports is not null and items = ''", U['devmgr']) >= '1', 'test reports: export has a 測試報告 column and empty 品號 for report-only')
 
+# 材質證明需求（020）
+def mat_submit(types, items, note, reports='null'):
+    return f"select submit_request_items({QC}::smallint, null, array[{types}], '{items}'::jsonb, '設計參考', null, array['2D PDF'], null, null, null, {reports}, null, {note})"
+DM = val(mat_submit("'材質證明'", '[]', "'平面調整座材質證明'"), U['app'])
+ok(DM.startswith('DOC-'), 'material: material-only request needs no products (' + DM + ')')
+ok(val(f"select items || '|' || material_note from requests where doc_no = '{DM}'", U['app']) == '材質證明/平面調整座材質證明|平面調整座材質證明', 'material: description stored and used as item text')
+expect_err(mat_submit("'材質證明'", '[]', 'null'), U['app'], '請說明需要哪一種材質證明', 'material: description required')
+expect_err(mat_submit("'材質證明'", '[]', "'   '"), U['app'], '請說明需要哪一種材質證明', 'material: blank description refused')
+expect_err(mat_submit("'圖面','材質證明'", '[]', "'示範'"), U['app'], '至少填寫 1 筆', 'material: with 圖面, products still required')
+expect_err(mat_submit("'樣品'", '[]', 'null'), U['app'], '至少填寫 1 筆', 'material: 樣品 still requires products')
+expect_err(mat_submit("'圖面'", '[{"code":"M-1","name":"x"}]', "'多寫的說明'"), U['app'], '請勾「材質證明」', 'material: description without 材質證明 type refused')
+DMT = val(mat_submit("'材質證明','測試報告'", '[]', "'可調底座 SS400 材質證明'", f"array[{TR1}]::smallint[]"), U['app'])
+ok(val(f"select replace(items, E'\\n', '|') from requests where doc_no = '{DMT}'", U['app']) == '材質證明/可調底座 SS400 材質證明|測試報告/成功大學 圓盤系統施工架 48.6', 'material: material + test report together without products')
+DMI = val(mat_submit("'圖面','材質證明'", '[{"code":"MI-1","name":"示範"}]', "'示範 A/B 材質'"), U['app'])
+ok(val(f"select items || '|' || material_note from requests where doc_no = '{DMI}'", U['app']) == 'MI-1/示範|示範 A/B 材質', 'material: with products, item text keeps products and note is stored')
+ok(val(f"select material_note from export_requests() where doc_no = '{DM}'", U['devmgr']) == '平面調整座材質證明' and val(f"select coalesce(nullif(items, ''), '-') from export_requests() where doc_no = '{DM}'", U['devmgr']) == '-', 'material: export has 材質證明需求 column, 品號 empty')
+ok(val("select count(*) from jsonb_array_elements(dashboard_data()->'top_items') x where x->>'part' in ('材質證明', '測試報告')", U['devmgr']) == '0', 'material: not counted as a 品號 on the dashboard')
+
 # 自動記錄畫面錯誤（015）
 ok(val("select log_client_error('無法連線到伺服器', 'TypeError: Failed to fetch', '27', 'index', '我的申請', 'Mozilla/5.0 (iPhone)')", U['app']) == 't', 'client error: logged by a user')
 ok(val("select log_client_error('登入失敗：LINE 登入已過期', null, '27', 'index', null, 'x')", None, role='anon') == 't', 'client error: logged before sign-in (anon)')

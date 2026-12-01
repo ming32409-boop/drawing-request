@@ -12,7 +12,7 @@
     "stage1_result", "stage1_reason", "stage2_result", "stage2_reason",
     "delivery_method", "delivery_method_other", "delivery_note", "delivered_at", "claimed_at",
     "claimed_by_profile:profiles!requests_claimed_by_fkey(display_name)",
-    "request_items(seq, code, name, note, from_master)", "test_report_other", "request_test_reports(report_id, category, name, source)",
+    "request_items(seq, code, name, note, from_master)", "test_report_other", "material_note", "request_test_reports(report_id, category, name, source)",
     "department:departments(name)",
   ].join(", ");
 
@@ -152,6 +152,7 @@
     }
     detail.appendChild(dl);
     detail.appendChild(C.itemTable(r));
+    detail.appendChild(C.materialBlock(r));
     detail.appendChild(C.testReportBlock(r));
     var events = C.el("div", "events");
     detail.appendChild(events);

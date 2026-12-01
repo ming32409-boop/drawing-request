@@ -685,3 +685,7 @@ label, legend {
 .trm-form { display: grid; gap: 6px; }
 .trm-label { margin-top: 6px; color: var(--ink-2); font-size: var(--fs-small); font-weight: 600; }
 .trm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+
+/* 材質證明需求 */
+.material-field textarea { min-height: 64px; }
+.material-text { font-size: var(--fs-body-md); line-height: 1.6; white-space: pre-wrap; word-break: break-word; }

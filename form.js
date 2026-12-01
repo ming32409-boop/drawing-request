@@ -7,6 +7,7 @@
   var form, deptSelect, deptOther, purposeSelect, purposeOther, formatOther,
       externalNote, sourceNote, needDate, submitBtn, msg, prefillNote, draftTimer, ctx;
   var trField, trList, trOther, itemsField, pendingTr = null;   // 測試報告
+  var materialField, materialNote;                                // 材質證明需求
   var Items = window.ItemEditor;
 
   // ---------- 草稿與上次的部門：只存在這台手機上，依登入帳號分開 ----------
@@ -17,7 +18,7 @@
     return {
       department: deptSelect.value, department_other: deptOther.value,
       data_types: checked("data_types"), items: Items.getItems(),
-      test_reports: checked("test_reports"), test_report_other: trOther.value,
+      test_reports: checked("test_reports"), test_report_other: trOther.value, material_note: materialNote.value,
       purpose: purposeSelect.value, purpose_other: purposeOther.value,
       formats: checked("formats"), format_other: formatOther.value,
       need_date: needDate.value, external_note: form.elements.external_note.value,
@@ -61,6 +62,7 @@
     setChecks("formats", d.formats);
     setTestReports(d.test_reports || []);
     trOther.value = d.test_report_other || "";
+    materialNote.value = d.material_note || "";
     // 舊版草稿的品號是一整段文字
     Items.setItems(Array.isArray(d.items) ? d.items : Items.fromRequest({ items: d.items || "" }));
     purposeSelect.value = d.purpose || "";
@@ -74,7 +76,7 @@
   // 清空表單（保留上次的部門），並刪掉草稿
   function clearForm() {
     form.reset();
-    ["department", "data_types", "test_reports", "items", "purpose", "formats", "need_date"].forEach(function (k) { setError(k, ""); });
+    ["department", "data_types", "material_note", "test_reports", "items", "purpose", "formats", "need_date"].forEach(function (k) { setError(k, ""); });
     Items.reset();
     prefillNote.hidden = true;
     C.store.remove(draftKey());
@@ -126,7 +128,9 @@
     // 測試報告：勾了才出現；只申請測試報告時不用填產品明細
     var types = checked("data_types");
     trField.hidden = types.indexOf("測試報告") === -1;
-    itemsField.hidden = types.length > 0 && types.every(function (t) { return t === "測試報告"; });
+    materialField.hidden = types.indexOf("材質證明") === -1;
+    // 圖面、樣品要填產品明細；只申請材質證明、測試報告時用文字說明，不用填產品
+    itemsField.hidden = types.length > 0 && !types.some(function (t) { return t === "圖面" || t === "樣品"; });
   }
 
   // 測試報告清單（依分類分組，勾要哪幾份）
@@ -190,6 +194,10 @@
       if (!items.items.length) e.items = "請至少填寫 1 筆產品。";
       else if (items.count) e.items = "產品明細有 " + items.count + " 個地方要修正（見各筆紅字）。";
     }
+    if (!materialField.hidden) {
+      d.p_material_note = materialNote.value.trim() || null;
+      if (!d.p_material_note) e.material_note = "請說明需要哪一種材質證明，例如：平面調整座材質證明。";
+    }
     if (!trField.hidden) {
       d.p_test_reports = checked("test_reports").map(Number);
       d.p_test_report_other = trOther.value.trim() || null;
@@ -201,7 +209,7 @@
     else if (!formatOther.hidden && !d.p_format_other) e.formats = "選「其他」時請說明格式。";
     if (d.p_need_date && d.p_need_date < C.todayTaipei()) e.need_date = "需要日期不能早於今天。";
 
-    ["department", "data_types", "test_reports", "items", "purpose", "formats", "need_date"].forEach(function (k) {
+    ["department", "data_types", "material_note", "test_reports", "items", "purpose", "formats", "need_date"].forEach(function (k) {
       setError(k, e[k]);
     });
     return { data: d, errors: e, firstItem: items.first };
@@ -279,7 +287,7 @@
   // 把一張舊申請的內容帶入表單（複製內容重新申請）。送出後會是一張新的申請。
   function prefill(r) {
     form.reset();
-    ["department", "data_types", "test_reports", "items", "purpose", "formats", "need_date"].forEach(function (k) { setError(k, ""); });
+    ["department", "data_types", "material_note", "test_reports", "items", "purpose", "formats", "need_date"].forEach(function (k) { setError(k, ""); });
     C.hideMessage(msg);
     var deptOk = ctx.departments.some(function (d) { return d.id === r.department_id; });
     deptSelect.value = deptOk ? String(r.department_id) : "";
@@ -289,7 +297,9 @@
     Array.prototype.forEach.call(form.querySelectorAll('input[name="formats"]'), function (i) {
       i.checked = r.formats.indexOf(i.value) !== -1;
     });
-    Items.setItems(Items.fromRequest(r.request_test_reports && r.request_test_reports.length && !(r.request_items || []).length ? { items: "" } : r));
+    var textOnly = !(r.request_items || []).length && ((r.request_test_reports || []).length || r.test_report_other || r.material_note);
+    Items.setItems(Items.fromRequest(textOnly ? { items: "" } : r));
+    materialNote.value = r.material_note || "";
     setTestReports((r.request_test_reports || []).map(function (t) { return t.report_id; }));
     trOther.value = r.test_report_other || "";
     purposeSelect.value = r.purpose || "";
@@ -325,6 +335,8 @@
     trList = document.getElementById("test-report-list");
     trOther = document.getElementById("test_report_other");
     itemsField = document.getElementById("items-field");
+    materialField = document.getElementById("material-field");
+    materialNote = document.getElementById("material_note");
     sourceNote = document.getElementById("source-note");
     needDate = document.getElementById("need_date");
     submitBtn = document.getElementById("submit-btn");

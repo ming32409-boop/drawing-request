@@ -96,7 +96,7 @@ function installDailyTrigger() {
 // 和看板「匯出 Excel」相同的欄位與順序（dashboard.js 的 EXPORT_COLUMNS）
 var EXPORT_COLUMNS = [
   ['doc_no', '單號', 130], ['created_at', '申請時間', 125, 'time'], ['applicant', '申請人', 80], ['department', '部門', 80],
-  ['data_types', '申請資料別', 100], ['items', '品號／零件名稱／規格', 300], ['test_reports', '測試報告', 220], ['purpose', '申請用途', 140], ['is_external', '外部用途', 70, 'yn'],
+  ['data_types', '申請資料別', 100], ['items', '品號／零件名稱／規格', 300], ['test_reports', '測試報告', 220], ['material_note', '材質證明需求', 200], ['purpose', '申請用途', 140], ['is_external', '外部用途', 70, 'yn'],
   ['formats', '需求格式', 110], ['need_date', '需要日期', 90, 'date'], ['external_note', '外發對象／備註', 160], ['status', '狀態', 100],
   ['stage1_result', '第一關', 70], ['stage1_by', '第一關簽核人', 95], ['stage1_at', '第一關時間', 125, 'time'], ['stage1_reason', '第一關駁回原因', 170],
   ['stage2_result', '第二關', 70], ['stage2_by', '第二關簽核人', 95], ['stage2_at', '第二關時間', 125, 'time'], ['stage2_reason', '第二關駁回原因', 170],
@@ -211,6 +211,7 @@ function readableTables(t) {
     ['data_types', '申請資料別', null, function (r) { return list(r.data_types); }],
     ['items', '產品明細'],
     ['id', '產品筆數', [], function (r) { return itemCount[r.id] || ''; }],
+    ['material_note', '材質證明需求'],
     ['test_report_other', '測試報告', ['test_report_other'], function (r) { return (trByReq[r.id] || []).concat(r.test_report_other ? ['其他：' + r.test_report_other] : []).join('、'); }],
     ['purpose', '申請用途', ['purpose', 'purpose_other'], function (r) { return withOther(r.purpose, r.purpose_other); }],
     ['formats', '需求格式', ['formats', 'format_other'], function (r) { return withOther(r.formats, r.format_other); }],

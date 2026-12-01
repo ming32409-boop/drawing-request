@@ -669,10 +669,6 @@ label, legend {
 .tr-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .tr-item-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--fs-body-md); line-height: 1.5; word-break: break-word; }
 .tr-item-cat { padding: 1px 8px; border-radius: 999px; background: var(--primary-soft, var(--surface-3)); color: var(--primary); font-size: var(--fs-label-sm); font-weight: 600; white-space: nowrap; }
-.tr-path { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 8px; margin-top: 8px; }
-.tr-path code { flex: 1; min-width: 0; padding: 6px 8px; border-radius: var(--r-sm); background: var(--surface-2); font-family: var(--mono); font-size: var(--fs-small); color: var(--ink-2); word-break: break-all; }
-.tr-path .copy-btn { margin-left: 0; }
-.tr-quick { margin-top: 12px; }
 
 /* 管理設定：測試報告清單 */
 .trm-list { margin: 4px 0 12px; }
@@ -727,7 +723,6 @@ label, legend {
 .trp-remove { flex: none; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); font-size: 1.2rem; line-height: 1; }
 .trp-remove:hover { background: var(--surface-2); color: var(--danger); }
 @media (pointer: coarse) { .trp-remove { width: 44px; height: 44px; } }
-.tr-file-label { grid-column: 1 / -1; color: var(--ink-2); font-size: var(--fs-small); font-weight: 600; }
 
 /* 管理設定：測試報告匯入 */
 .trm-import { display: grid; gap: 10px; margin: 6px 0 16px; padding: 14px; border: 1px dashed var(--line-strong); border-radius: var(--r-md); }

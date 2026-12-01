@@ -59,8 +59,8 @@
       if (r && r.test_report_other) list.push("其他：" + r.test_report_other);
       return list;
     },
-    // 明細裡的「測試報告」清單；paths（文管、系統管理員才有）＝{ 報告id: 網路磁碟路徑 }，有的話附上路徑與複製鈕
-    testReportBlock: function (r, paths) {
+    // 明細裡的「測試報告」清單（報告名稱與試驗日期）
+    testReportBlock: function (r) {
       var C = window.Common;
       var trs = (r && r.request_test_reports) || [];
       if (!trs.length && !(r && r.test_report_other)) return document.createDocumentFragment();
@@ -74,16 +74,6 @@
         head.appendChild(document.createTextNode((t.source ? t.source + " " : "") + t.name +
           (t.test_date ? "（" + String(t.test_date).slice(0, 10).replace(/-/g, ".") + "）" : "")));
         li.appendChild(head);
-        // 文管：每個檔案（中文、英文、發票章…）的位置與複製鈕；手動建立的報告只有一個資料夾路徑
-        var loc = paths && paths[t.report_id];
-        var files = loc && loc.files && loc.files.length ? loc.files : (loc && loc.path ? [{ label: "資料夾", path: loc.path }] : []);
-        files.forEach(function (f) {
-          var pr = C.el("div", "tr-path");
-          pr.appendChild(C.el("span", "tr-file-label", f.label));
-          pr.appendChild(C.el("code", "", f.path));
-          pr.appendChild(C.copyButton(f.path, "複製路徑"));
-          li.appendChild(pr);
-        });
         ul.appendChild(li);
       });
       if (r.test_report_other) {

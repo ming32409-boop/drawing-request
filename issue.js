@@ -4,7 +4,6 @@
   var C = window.Common;
   var METHODS = ["Email", "雲端連結", "紙本或實體", "其他"];
   var ctx, listEl, msgEl, refreshBtn, countEl;
-  var trPaths = null;   // 測試報告的網路磁碟路徑 { 報告id: 路徑 }（文管才拿得到）
 
   var FIELDS = [
     "id", "doc_no", "created_at", "status", "is_external", "department_id", "department_other",
@@ -131,14 +130,8 @@
     more.appendChild(dl);
     more.appendChild(C.itemTable(r));
     more.appendChild(C.materialBlock(r));
-    more.appendChild(C.testReportBlock(r, trPaths));
+    more.appendChild(C.testReportBlock(r));
     box.appendChild(C.detailToggle(more, "issue-detail-" + r.id));
-    // 文管：測試報告的檔案位置直接顯示在卡片上（不用展開明細）
-    if (trPaths && (r.request_test_reports || []).length) {
-      var quick = C.testReportBlock(r, trPaths);
-      quick.classList.add("tr-quick");
-      box.insertBefore(quick, box.querySelector(".detail-toggle"));
-    }
     box.appendChild(more);
 
     var form = C.el("div", "issue-form");
@@ -227,15 +220,6 @@
     refreshBtn.disabled = true;
     if (!listEl.children.length) C.showMessage(msgEl, "info loading", "載入中…");
     try {
-      if (!trPaths) {
-        var pr = await ctx.client.rpc("test_report_paths");
-        if (!pr.error) {
-          trPaths = {};
-          (pr.data || []).forEach(function (x) {
-            if (x.path || (x.files || []).length) trPaths[x.id] = { path: x.path, files: x.files || [] };
-          });
-        }
-      }
       var res = await ctx.client.from("requests").select(FIELDS)
         .eq("status", "待文管發放")
         .order("created_at", { ascending: true }).limit(100);

@@ -1451,15 +1451,16 @@ function runAppsScript(token) {
        'test report: applicant sees the report and date but not file locations');
     await pt.context().close();
 
-    // 文管：待發放卡片列出每個檔案（中文、中文（發票章）、英文）的完整位置，可以複製
+    // 文管：卡片顯示要哪份報告（名稱與試驗日期），不顯示本機檔案位置
     await pool.query(`update public.requests set status = '待文管發放', stage1_result = '已核准', stage2_result = '已核准', stage1_at = now(), stage2_at = now() where id = $1`, [trReq.id]);
     const pd = await openAs(DCC, PAGE + '?tab=issue');
     const dTr = pd.locator('#issue-list .request-item', { hasText: trReq.doc_no });
-    await dTr.locator('.tr-quick .tr-path').first().waitFor();
-    const labels = await dTr.locator('.tr-quick .tr-file-label').allTextContents();
-    const firstPath = await dTr.locator('.tr-quick .tr-path code').first().textContent();
-    ok(labels.join(',') === '中文,中文（發票章）,英文' && firstPath === BASE + '\\示範施工架48.6\\2025.06.20 48.6圓盤系統施工架(STK500)\\2025.06.20 φ48.6施工架(1.8x1.8m)-中文.pdf' &&
-       await dTr.locator('.tr-quick .copy-btn').count() === 3, 'test report: dcc sees each file with its full path and a copy button');
+    await dTr.waitFor();
+    ok((await dTr.locator('.item-summary').textContent()).includes('φ48.6 圓盤系統施工架 1.8×1.8m（STK500）'), 'test report: dcc card names the report');
+    await dTr.locator('.detail-toggle').click();
+    await dTr.locator('.tr-block').waitFor();
+    ok((await dTr.locator('.tr-block').textContent()).includes('2025.06.20') && !(await dTr.textContent()).includes('C:\\') &&
+       await dTr.locator('.tr-path, .copy-btn').count() === 0, 'test report: dcc sees report and date, no local file locations');
     if (process.env.SHOT_DIR) await dTr.screenshot({ path: process.env.SHOT_DIR + '/test-report-dcc.png' });
     await pool.query(`update public.requests set status = '已撤回' where id = $1`, [trReq.id]);
     await pd.context().close();

@@ -1346,6 +1346,7 @@ function runAppsScript(token) {
   };
   const VIEWS = [
     ['new', RWD, PAGE, '#view-new:not([hidden])'],
+    ['newtext', RWD, PAGE, '#view-new:not([hidden])'],   // 勾了測試報告、材質證明：報告搜尋、篩選、已選清單
     ['mine', U.app, PAGE + '?tab=mine', '#mine-list .request-item'],
     ['review', RWD, PAGE + '?tab=review', '#view-review:not([hidden]) :is(.request-item, .empty-state)'],
     ['issue', RWD, PAGE + '?tab=issue', '#view-issue:not([hidden]) :is(.request-item, .empty-state)'],
@@ -1394,6 +1395,7 @@ function runAppsScript(token) {
     ok(await pt.locator('#test-report-field').isVisible() && await pt.locator('#items-field').isHidden(), 'test report: only 測試報告 shows the search and hides products');
     ok(await pt.locator('#material-field').isHidden(), 'material: description hidden unless 材質證明 is chosen');
     await pt.waitForSelector('.trp-results .trp-result');
+    ok(await pt.locator('.trp-results .trp-result').count() <= 6, 'test report: first results listed without inner scrolling');
     await pt.fill('.trp-q', '施工架 1.8x1.8');
     await pt.waitForFunction(() => document.querySelectorAll('.trp-results .trp-result').length === 2);
     const tags = await pt.locator('.trp-results .trp-tag').allTextContents();
@@ -1462,6 +1464,16 @@ function runAppsScript(token) {
     ok((await dTr.locator('.tr-block').textContent()).includes('2025.06.20') && !(await dTr.textContent()).includes('C:\\') &&
        await dTr.locator('.tr-path, .copy-btn').count() === 0, 'test report: dcc sees report and date, no local file locations');
     if (process.env.SHOT_DIR) await dTr.screenshot({ path: process.env.SHOT_DIR + '/test-report-dcc.png' });
+    // 查詢頁：材質證明、測試報告的單和「我的申請」顯示一致，也搜得到需求文字
+    await pd.goto(PAGE + '?tab=search');
+    await pd.waitForSelector('#search-list .request-item');
+    await pd.fill('#search-q', '平面調整座');
+    await pd.waitForFunction(doc => [...document.querySelectorAll('#search-list .request-item')].some(li => li.dataset.doc === doc), mReq.doc_no);
+    ok((await pd.locator(`#search-list .request-item[data-doc="${mReq.doc_no}"] .item-summary`).textContent()).includes('材質證明：平面調整座材質證明'),
+       'search page: finds the material request by its description and shows it');
+    await pd.fill('#search-q', trReq.doc_no);
+    await pd.waitForFunction(() => document.querySelectorAll('#search-list .request-item').length === 1 && document.querySelector('#search-list .item-summary').textContent.includes('測試報告：'));
+    ok(true, 'search page: test report request shows the report name');
     await pool.query(`update public.requests set status = '已撤回' where id = $1`, [trReq.id]);
     await pd.context().close();
 
@@ -1492,7 +1504,14 @@ function runAppsScript(token) {
       const p = await openAt(uid, url, w, sel);
       if (view === 'mine') { await p.click('#mine-list .item-head'); await p.waitForSelector('#mine-list .timeline'); }
       if (view === 'review' && await p.locator('#review-list .reject').count()) await p.click('#review-list .reject');
-      if (view === 'dash') await p.click('#filters [data-preset="custom"]');   // 顯示「套用」鍵，篩選列最寬的情況
+      if (view === 'dash') await p.click('#filters [data-preset="custom"]');
+      if (view === 'newtext') {
+        await p.check('input[name="data_types"][value="測試報告"]');
+        await p.check('input[name="data_types"][value="材質證明"]');
+        await p.waitForSelector('.trp-results .trp-result');
+        await p.locator('.trp-results .trp-result').first().click();
+        await p.waitForSelector('.trp-chips .trp-chip');
+      }   // 顯示「套用」鍵，篩選列最寬的情況
       const issues = await p.evaluate(layoutIssues);
       ok(!issues.length, `rwd ${w}px ${view}` + (issues.length ? '：' + issues.join('；') : ''));
       if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/rwd-${view}-${w}.png`, fullPage: true });

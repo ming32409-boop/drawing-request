@@ -502,6 +502,16 @@ ok(val(f"select t.test_date::text from request_test_reports t join requests r on
 ok(val(f"select admin_import_test_reports('C:\\示範\\報告', '[{{\"source_key\":\"2025-06-20|施工架|A|1\",\"category\":\"施工架\",\"name\":\"φ48.6 圓盤系統施工架 1.8×1.8m（STK500）\",\"spec_key\":\"施工架|48.6|1.8×1.8|STK500\",\"test_date\":\"2025-06-20\",\"sizes\":[\"1.8×1.8\"],\"dia\":48.6,\"material\":\"STK500\"}}]'::jsonb, true)->>'deactivated'", U['admin']) == '2', 'test library: import can deactivate reports missing from the list')
 ok(trs("p_q => '施工架 1.8x1.8'") == '2025:true', 'test library: deactivated old version no longer listed')
 
+# 023：查詢頁帶出材質證明需求、測試報告；搜得到報告名稱與材質需求
+ok(val(f"select search_requests(p_q => '平面調整座')->'rows'->0->>'material_note'", U['devmgr']) == '平面調整座材質證明', 'search: finds material description and returns it')
+ok(val(f"select count(*) from jsonb_array_elements(search_requests(p_q => '圓盤系統支撐架 48、60.2')->'rows') x where x->>'doc_no' = '{DMX}'", U['devmgr']) == '1', 'search: finds a mixed request by test report name')
+ok(val(f"select x->'request_test_reports'->0->>'category' from jsonb_array_elements(search_requests(p_q => '{DMX}')->'rows') x", U['devmgr']) == '支撐架', 'search: rows include chosen test reports')
+# 023：019 的兩筆整個資料夾的報告，匯入過報告庫後停用
+val("""update public.test_reports set active = false, updated_at = now()
+where source_key is null and test_date is null and active and name in ('圓盤系統施工架 48.6', '圓盤系統支撐架 48、60.2')
+  and exists (select 1 from public.test_reports where source_key is not null)""", role=None)
+ok(val("select string_agg(active::text, ',') from test_reports where name in ('圓盤系統施工架 48.6', '圓盤系統支撐架 48、60.2')", role=None) == 'false,false', '023: placeholder folder reports deactivated after import')
+
 # 022：組合尺寸的報告逐個尺寸判斷新舊
 def latest_of(key):
     return val(f"select l.is_latest from _test_report_latest() l join test_reports t on t.id = l.id where t.source_key = '{key}'", role=None)

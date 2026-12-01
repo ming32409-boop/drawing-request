@@ -46,6 +46,7 @@ Supabase secret key、LINE Channel secret、Channel access token **不可以**�
 16. `supabase/016_dcc_away.sql`（文管休假模式：`set_away`；休假中的文管不收待發放通知）
 17. `supabase/017_backup.sql`（自動備份：`create_backup_token`、`backup_status`、`backup_export`）
 18. `supabase/018_backup_export_sheet.sql`（看板匯出與備份共用 `_export_rows`；備份多附申請概況；LINE 通知帶出需求格式）
+23. `supabase/023_launch_fixes.sql`（查詢頁帶出材質證明需求與測試報告、可用報告名稱與需求文字搜尋；停用 019 的兩筆資料夾型報告）
 22. `supabase/022_test_report_latest.sql`（測試報告「最新」改成逐個尺寸判斷）
 21. `supabase/021_test_report_library.sql`（測試報告資料庫：搜尋 `search_test_reports`、篩選 `test_report_filters`、匯入 `admin_import_test_reports`、檔案位置 `test_report_paths`）
 20. `supabase/020_material_note.sql`（材質證明需求說明 `requests.material_note`；匯出多一欄「材質證明需求」）
@@ -137,6 +138,7 @@ where display_name = '你的 LINE 名稱';
 - **只勾測試報告時不用填產品明細**（產品欄會隱藏）；同時勾了圖面、材質證明或樣品時，產品明細照常必填。
 - 卡片摘要顯示「測試報告：成功大學 圓盤系統施工架 48.6」；明細列出報告。
 - 系統管理員在「管理設定 → 產品主檔 → 測試報告清單」新增、修改、停用報告（分類、報告名稱、試驗單位、路徑）。停用的報告不能再申請，舊申請不受影響。
+- 只申請測試報告、材質證明（沒有產品）的單，LINE 通知寫「申請內容：測試報告：…」，不寫「品號」。
 - 看板匯出與自動備份的申請概況多一欄「測試報告」；只申請測試報告的單「品號」欄是空的，看板的品號與產品分類統計也不會把它算進去。
 
 ## 3D 原始檔提示

@@ -95,7 +95,20 @@
     var rows = res.data || [];
     els.count.textContent = rows.length ? "找到 " + rows.length + " 份" + (rows.length >= 30 ? "（最多顯示 30 份，可再加條件）" : "")
       : "找不到符合的報告，可以換個關鍵字，或寫在下方「其他測試報告」。";
-    rows.forEach(function (r) { els.results.appendChild(resultRow(r)); });
+    // 先列 6 份，其餘按「顯示更多」（不在清單裡再捲動，手機比較好滑）
+    var FIRST = 6;
+    rows.slice(0, FIRST).forEach(function (r) { els.results.appendChild(resultRow(r)); });
+    if (rows.length > FIRST) {
+      var li = el("li", "trp-more-row");
+      var more = el("button", "secondary small trp-more", "顯示其餘 " + (rows.length - FIRST) + " 份");
+      more.type = "button";
+      more.addEventListener("click", function () {
+        li.remove();
+        rows.slice(FIRST).forEach(function (r) { els.results.appendChild(resultRow(r)); });
+      });
+      li.appendChild(more);
+      els.results.appendChild(li);
+    }
   }
 
   function resultRow(r) {

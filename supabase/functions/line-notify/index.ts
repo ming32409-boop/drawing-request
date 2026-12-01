@@ -84,6 +84,15 @@ function itemsSummary(items: string): string {
   return lines.length > 1 ? `${short}（另 ${lines.length - 1} 筆）` : short;
 }
 
+// 品項那一行：一般是「品號：…」；只申請測試報告、材質證明（沒有產品）時是「申請內容：測試報告：…」
+export function itemsLine(items: string): string {
+  const lines = (items ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+  if (lines.length && lines.every((l) => /^(測試報告|材質證明)\//.test(l))) {
+    return `申請內容：${itemsSummary(lines.map((l) => l.replace("/", "：")).join("\n"))}`;
+  }
+  return `品號：${itemsSummary(items ?? "")}`;
+}
+
 // 組成通知文字
 export function buildMessage(n: Notice): string {
   if (n.kind === "新帳號待啟用") {
@@ -98,7 +107,7 @@ export function buildMessage(n: Notice): string {
     `單號：${n.doc_no}`,
     `申請人：${n.applicant}（${n.department}）`,
     `資料別：${n.data_types.join("、")}`,
-    `品號：${itemsSummary(n.items)}`,
+    itemsLine(n.items),
     `用途：${n.purpose}${n.is_external ? "　⚠ 外部用途" : ""}`,
     ...(n.formats && n.formats.length ? [`格式：${n.formats.join("、")}`] : []),
   ];
@@ -115,13 +124,13 @@ export function buildMessage(n: Notice): string {
       return [`【待發放】${tag}有一張圖面資料申請已核准，請備檔發放`, ...warn, ...summary, "", `處理：${link("issue", n.doc_no)}`].join("\n");
     case "已駁回": {
       const reason = n.stage2_reason ?? n.stage1_reason ?? "";
-      return [`【已駁回】圖面資料申請 ${n.doc_no} 已被駁回`, `原因：${reason}`, `品號：${itemsSummary(n.items)}`, "",
+      return [`【已駁回】圖面資料申請 ${n.doc_no} 已被駁回`, `原因：${reason}`, itemsLine(n.items), "",
         `如需調閱請修正後重新申請：${link("mine", n.doc_no)}`].join("\n");
     }
     case "已發放":
       return [`【已發放】圖面資料申請 ${n.doc_no} 已發放，請查收`, `發放方式：${n.delivery_method ?? ""}`,
         ...(n.delivery_note ? [`連結／備註：${n.delivery_note}`] : []),
-        `品號：${itemsSummary(n.items)}`, "", `查看：${link("mine", n.doc_no)}`].join("\n");
+        itemsLine(n.items), "", `查看：${link("mine", n.doc_no)}`].join("\n");
     default:
       return [`圖面資料申請 ${n.doc_no} 有新的進度`, `查看：${LIFF_URL}`].join("\n");
   }

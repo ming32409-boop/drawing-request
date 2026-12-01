@@ -2,7 +2,7 @@
 // 執行：LINE_NOTIFY_TEST=1 deno test --allow-env --allow-net=127.0.0.1 supabase/functions/line-notify/
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { buildMessage, handle, type Deps, type Notice } from "./index.ts";
+import { buildMessage, handle, itemsLine, type Deps, type Notice } from "./index.ts";
 
 const URL_ = "https://example-project.supabase.co";
 const ORIGIN = "https://ming32409-boop.github.io";
@@ -196,4 +196,14 @@ Deno.test("source_format_is_flagged_in_review_messages", () => {
   }
   const old = buildMessage({ ...base, kind: "待第一關簽核" });
   assert(!old.includes("格式："), "older rows without formats still work");
+});
+
+Deno.test("text_only_requests_use_application_content_wording", () => {
+  assertEquals(itemsLine("A-1/示範\nB-2/示範二"), "品號：A-1/示範（另 1 筆）");
+  assertEquals(itemsLine("測試報告/成功大學 φ48.6 圓盤系統施工架 1.8×1.8m（STK500）"), "申請內容：測試報告：成功大學 φ48.6 圓盤系統施工架 1.8×1.8m（STK500）");
+  assertEquals(itemsLine("材質證明/平面調整座材質證明\n測試報告/成功大學 示範"), "申請內容：材質證明：平面調整座材質證明（另 1 筆）");
+  const m = buildMessage({ id: 1, kind: "待第一關簽核", line_user_id: "U" + "1".repeat(32), doc_no: "DOC-20261201-001", applicant: "示範甲",
+    department: "開發部", data_types: ["材質證明"], items: "材質證明/平面調整座材質證明", purpose: "設計參考", is_external: false,
+    stage1_reason: null, stage2_reason: null, delivery_method: null, formats: ["2D PDF"] });
+  assert(m.includes("申請內容：材質證明：平面調整座材質證明") && !m.includes("品號："), "notice wording for material-only request");
 });

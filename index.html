@@ -17,8 +17,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="圖面申請">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="theme.css?v=32">
-  <link rel="stylesheet" href="style.css?v=32">
+  <link rel="stylesheet" href="theme.css?v=36">
+  <link rel="stylesheet" href="style.css?v=36">
 </head>
 <body>
   <header class="app-bar">
@@ -103,7 +103,23 @@
             <p class="field-error" data-for="data_types"></p>
           </fieldset>
 
-          <div class="field items-field" role="group" aria-labelledby="items-label">
+          <div class="field material-field" id="material-field" hidden>
+            <label for="material_note">材質證明需求 <span class="req" aria-hidden="true">*</span></label>
+            <p class="hint-text">請說明需要哪一種材質證明，文管才知道要找哪一份。</p>
+            <textarea id="material_note" name="material_note" rows="2" maxlength="300" placeholder="例如：平面調整座材質證明"></textarea>
+            <p class="field-error" data-for="material_note"></p>
+          </div>
+
+          <fieldset class="field test-report-field" id="test-report-field" hidden>
+            <legend>測試報告 <span class="req" aria-hidden="true">*</span><span class="sub">可複選</span></legend>
+            <p class="hint-text">用關鍵字或下方條件找報告，點一下加入（可選多份）。同規格以最新一份為主，舊版標示年份。找不到的寫在「其他測試報告」。</p>
+            <div id="test-report-list" class="tr-groups"></div>
+            <label for="test_report_other" class="tr-other-label">其他測試報告</label>
+            <input id="test_report_other" name="test_report_other" type="text" maxlength="200" placeholder="清單沒有時說明（例如：委外單位、試驗名稱）">
+            <p class="field-error" data-for="test_reports"></p>
+          </fieldset>
+
+          <div class="field items-field" id="items-field" role="group" aria-labelledby="items-label">
             <div class="items-head">
               <span class="items-label" id="items-label">產品明細 <span class="req" aria-hidden="true">*</span></span>
               <span id="items-count" class="items-count" aria-live="polite"></span>
@@ -321,6 +337,36 @@
           <button type="button" id="product-import" class="primary product-import" disabled>匯入產品主檔</button>
           <div id="product-message" class="message" role="status" aria-live="polite" hidden></div>
         </div>
+        <div class="admin-block" id="trm-block">
+          <h3 class="block-title">測試報告 <span id="trm-n" class="block-n"></span></h3>
+          <p class="hint-text">同仁申請測試報告時，可以用關鍵字、架體、管徑、尺寸、材質搜尋這裡的報告。PDF 留在本機，系統只記錄資料與檔案位置；位置只有文管與系統管理員看得到。</p>
+          <div class="trm-import">
+            <p class="trm-step"><b>1.</b> 在存放報告的電腦打開 PowerShell，貼上這行（把報告資料夾換成實際位置）：</p>
+            <div class="trm-cmd-row"><code id="trm-cmd" class="trm-cmd"></code></div>
+            <p class="trm-step"><b>2.</b> 上傳桌面產生的「測試報告清單.csv」。只收近 10 年的 PDF；檔名有「不提供」「NG」的、材質證明不收；同一天同規格的中文、英文、發票章版合成一份。</p>
+            <label for="trm-file" class="visually-hidden">測試報告清單檔案</label>
+            <input type="file" id="trm-file" accept=".csv,text/csv">
+            <div class="trm-fields" id="trm-fields" hidden>
+              <label for="trm-base" class="trm-label">報告資料夾（自動判斷，可修改）</label>
+              <input type="text" id="trm-base" autocomplete="off" spellcheck="false">
+              <label for="trm-source" class="trm-label">試驗單位</label>
+              <input type="text" id="trm-source" value="成功大學" autocomplete="off">
+            </div>
+            <div id="trm-preview" class="trm-preview" hidden></div>
+            <label class="switch-row compact">
+              <span class="switch-text">
+                <span class="switch-title">停用清單裡沒有的報告</span>
+                <span class="switch-desc">上傳的是完整清單時再開啟（例如刪掉了舊檔）。停用的報告搜尋不到，舊申請不受影響。</span>
+              </span>
+              <input type="checkbox" class="switch" role="switch" id="trm-deactivate">
+            </label>
+            <button type="button" id="trm-import" class="primary" disabled>匯入測試報告</button>
+          </div>
+          <h4 class="trm-list-title">目前的報告</h4>
+          <ul id="trm-list" class="plain-list trm-list"></ul>
+          <button type="button" id="trm-add" class="secondary small">＋ 新增測試報告</button>
+          <div id="trm-message" class="message" role="status" aria-live="polite" hidden></div>
+        </div>
       </div>
     </section>
   </main>
@@ -341,18 +387,20 @@
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
-  <script src="config.js?v=32"></script>
-  <script src="auth.js?v=32"></script>
-  <script src="common.js?v=32"></script>
-  <script src="support.js?v=32"></script>
-  <script src="items.js?v=32"></script>
-  <script src="form.js?v=32"></script>
-  <script src="mine.js?v=32"></script>
-  <script src="review.js?v=32"></script>
-  <script src="issue.js?v=32"></script>
-  <script src="search.js?v=32"></script>
-  <script src="admin.js?v=32"></script>
-  <script src="app.js?v=32"></script>
-  <script src="pwa.js?v=32"></script>
+  <script src="config.js?v=36"></script>
+  <script src="auth.js?v=36"></script>
+  <script src="common.js?v=36"></script>
+  <script src="support.js?v=36"></script>
+  <script src="items.js?v=36"></script>
+  <script src="trpicker.js?v=36"></script>
+  <script src="form.js?v=36"></script>
+  <script src="mine.js?v=36"></script>
+  <script src="review.js?v=36"></script>
+  <script src="issue.js?v=36"></script>
+  <script src="search.js?v=36"></script>
+  <script src="testreport-import.js?v=36"></script>
+  <script src="admin.js?v=36"></script>
+  <script src="app.js?v=36"></script>
+  <script src="pwa.js?v=36"></script>
 </body>
 </html>

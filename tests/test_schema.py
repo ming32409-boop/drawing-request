@@ -391,7 +391,9 @@ ok(val("select count(*) from backup_settings where token_hash = '" + TOK + "'", 
 expect_err("select backup_export('bk_wrong')", None, '備份碼錯誤', 'backup: wrong token refused', role='anon')
 ok(val("select backup_status()->>'last_backup_at' is null", U['admin']) == 't', 'backup: status before first backup')
 got = val(f"select (select string_agg(k || '=' || jsonb_array_length(v), ',' order by k) from jsonb_each(backup_export('{TOK}')->'tables') as t(k, v))", None, role='anon')
-cnt = val("select 'departments=' || (select count(*) from departments) || ',products=' || (select count(*) from products) || ',profiles=' || (select count(*) from profiles) || ',request_events=' || (select count(*) from request_events) || ',request_items=' || (select count(*) from request_items) || ',requests=' || (select count(*) from requests)", role=None)
+cnt = val("select string_agg(t || '=' || n, ',' order by t) from (values ('departments', (select count(*) from departments)), ('products', (select count(*) from products)), ('profiles', (select count(*) from profiles)), ('request_events', (select count(*) from request_events)), ('request_items', (select count(*) from request_items)), ('requests', (select count(*) from requests))) v(t, n)", role=None)
+if val("select to_regclass('public.test_reports') is not null", role=None) == 't':
+    cnt = val("select string_agg(t || '=' || n, ',' order by t) from (values ('departments', (select count(*) from departments)), ('products', (select count(*) from products)), ('profiles', (select count(*) from profiles)), ('request_events', (select count(*) from request_events)), ('request_items', (select count(*) from request_items)), ('request_test_reports', (select count(*) from request_test_reports)), ('requests', (select count(*) from requests)), ('test_reports', (select count(*) from test_reports))) v(t, n)", role=None)
 ok(got == cnt, 'backup: export has every row of every table (' + got + ')')
 ok(val(f"select backup_export('{TOK}')->'tables'->'profiles'->0 ? 'line_user_id'", None, role='anon') == 't', 'backup: profiles include LINE id for restore')
 ok(val("select (backup_status()->>'last_backup_at') is not null", U['admin']) == 't', 'backup: status shows last backup time')
@@ -411,6 +413,94 @@ ok(val(f"select backup_export('{TOK2}')->'export'->0->>'doc_no'", None, role='an
 ok(val(f"select (select string_agg(k, ',' order by k) from jsonb_object_keys(backup_export('{TOK2}')->'export'->0) k) = (select string_agg(attname, ',' order by attname) from (select unnest(proargnames[3:]) attname from pg_proc where proname = 'export_requests') z)", None, role='anon') == 't', 'backup: export sheet has the same columns as 看板匯出')
 ok(val("select count(*) = (select count(*) from requests) from export_requests()", U['devmgr']) == 't', 'export_requests still works for dashboard roles')
 expect_err("select count(*) from _export_rows()", U['admin'], 'permission denied', 'backup: _export_rows not callable from the web')
+
+# 測試報告（019）
+def tr_submit(types, items, reports, other='null'):
+    return f"select submit_request_items({QC}::smallint, null, array[{types}], '{items}'::jsonb, '設計參考', null, array['2D PDF'], null, null, null, {reports}, {other})"
+TR1 = val("select id from test_reports where category = '施工架'", role=None)
+TR2 = val("select id from test_reports where category = '支撐架'", role=None)
+ok(val("select string_agg(category || ':' || name, ',' order by sort_order) from test_reports", U['app']) == '施工架:圓盤系統施工架 48.6,支撐架:圓盤系統支撐架 48、60.2', 'test reports: seeded list visible to users')
+expect_err("select path from test_reports", U['app'], 'permission denied', 'test reports: path column hidden from users')
+expect_err("select * from test_report_paths()", U['app'], '只有文管與系統管理員', 'test reports: applicants cannot see paths')
+ok(val(f"select path from test_report_paths() where id = {TR1}", U['dcc1']).startswith('\\\\Sucoot-rs1619\\管理部-新\\開發部\\'), 'test reports: dcc sees the NAS path')
+expect_err("select count(*) from test_reports", None, 'permission denied', 'test reports: anon denied', role='anon')
+DTR = val(tr_submit("'測試報告'", '[]', f"array[{TR1},{TR2}]::smallint[]"), U['app'])
+ok(DTR.startswith('DOC-'), 'test reports: report-only request needs no products (' + DTR + ')')
+ok(val(f"select items from requests where doc_no = '{DTR}'", U['app']) == '測試報告/成功大學 圓盤系統支撐架 48、60.2' or 
+   val(f"select replace(items, E'\\n', '|') from requests where doc_no = '{DTR}'", U['app']) == '測試報告/成功大學 圓盤系統施工架 48.6|測試報告/成功大學 圓盤系統支撐架 48、60.2', 'test reports: items text names the reports')
+ok(val(f"select string_agg(category, ',' order by category) from request_test_reports t join requests r on r.id = t.request_id where r.doc_no = '{DTR}'", U['app']) == '支撐架,施工架', 'test reports: selections stored and visible to the applicant')
+expect_err(f"select count(*) from request_test_reports t join requests r on r.id = t.request_id where r.doc_no = '{DTR}'", None, 'permission denied', 'test reports: selections hidden from anon', role='anon')
+STR = str(uuid.uuid4())
+val(f"insert into auth.users values ('{STR}'); insert into profiles (id, line_user_id, display_name, active) values ('{STR}', 'U{uuid.uuid4().hex}', '示範旁人', true)", role=None)
+ok(val(f"select count(*) from request_test_reports t join requests r on r.id = t.request_id where r.doc_no = '{DTR}'", STR) == '0', 'test reports: other applicants cannot see selections')
+DTO = val(tr_submit("'測試報告'", '[]', 'null', "'委外 A/B 試驗'"), U['app'])
+ok(val(f"select items || '|' || test_report_other from requests where doc_no = '{DTO}'", U['app']) == '測試報告/委外 A／B 試驗|委外 A/B 試驗', 'test reports: 其他 description accepted')
+expect_err(tr_submit("'測試報告'", '[]', 'null'), U['app'], '請選擇要哪一份測試報告', 'test reports: must choose a report or describe one')
+expect_err(tr_submit("'圖面','測試報告'", '[]', f"array[{TR1}]::smallint[]"), U['app'], '至少填寫 1 筆', 'test reports: with 圖面, products still required')
+DMX = val(tr_submit("'圖面','測試報告'", '[{"code":"MX-1","name":"示範混合"}]', f"array[{TR2}]::smallint[]"), U['app'])
+ok(val(f"select r.items || '|' || (select count(*) from request_test_reports t where t.request_id = r.id) from requests r where doc_no = '{DMX}'", U['app']) == 'MX-1/示範混合|1', 'test reports: mixed request keeps products and report')
+expect_err(tr_submit("'圖面'", '[{"code":"MX-2","name":"x"}]', f"array[{TR1}]::smallint[]"), U['app'], '請勾「測試報告」', 'test reports: report without 測試報告 type refused')
+expect_err(tr_submit("'測試報告'", '[]', "array[999]::smallint[]"), U['app'], '不存在或已停用', 'test reports: unknown report refused')
+expect_err(f"select admin_save_test_report(null, '施工架', 'x', null, null)", U['app'], '只有系統管理員', 'test reports: only admins edit the list')
+NEWTR = val("select admin_save_test_report(null, '施工架', '示範委外報告', '示範實驗室', '\\\\nas\\x', true)", U['admin'])
+ok(val(f"select name || '|' || active from test_reports where id = {NEWTR}", role=None) == '示範委外報告|true', 'test reports: admin adds a report')
+val(f"select admin_save_test_report({NEWTR}::smallint, '施工架', '示範委外報告', '示範實驗室', null, false)", U['admin'])
+expect_err(tr_submit("'測試報告'", '[]', f"array[{NEWTR}]::smallint[]"), U['app'], '不存在或已停用', 'test reports: inactive report cannot be requested')
+expect_err("select admin_save_test_report(null, '', 'x', null, null)", U['admin'], '請填寫分類', 'test reports: category required')
+ok(val("select count(*) from jsonb_array_elements(dashboard_data()->'top_items') x where x->>'part' = '測試報告'", U['devmgr']) == '0', 'test reports: report-only requests not counted as a 品號 on the dashboard')
+ok(val("select count(*) from jsonb_array_elements(dashboard_categories()->'categories') x", U['devmgr']) != '' and val("select (dashboard_categories()->>'total')::int >= 0", U['devmgr']) == 't', 'test reports: category stats still work')
+ok(val("select count(*) from export_requests() where test_reports like '%施工架：成功大學 圓盤系統施工架 48.6%'", U['devmgr']) >= '1' and val("select count(*) from export_requests() where test_reports is not null and items = ''", U['devmgr']) >= '1', 'test reports: export has a 測試報告 column and empty 品號 for report-only')
+
+# 材質證明需求（020）
+def mat_submit(types, items, note, reports='null'):
+    return f"select submit_request_items({QC}::smallint, null, array[{types}], '{items}'::jsonb, '設計參考', null, array['2D PDF'], null, null, null, {reports}, null, {note})"
+DM = val(mat_submit("'材質證明'", '[]', "'平面調整座材質證明'"), U['app'])
+ok(DM.startswith('DOC-'), 'material: material-only request needs no products (' + DM + ')')
+ok(val(f"select items || '|' || material_note from requests where doc_no = '{DM}'", U['app']) == '材質證明/平面調整座材質證明|平面調整座材質證明', 'material: description stored and used as item text')
+expect_err(mat_submit("'材質證明'", '[]', 'null'), U['app'], '請說明需要哪一種材質證明', 'material: description required')
+expect_err(mat_submit("'材質證明'", '[]', "'   '"), U['app'], '請說明需要哪一種材質證明', 'material: blank description refused')
+expect_err(mat_submit("'圖面','材質證明'", '[]', "'示範'"), U['app'], '至少填寫 1 筆', 'material: with 圖面, products still required')
+expect_err(mat_submit("'樣品'", '[]', 'null'), U['app'], '至少填寫 1 筆', 'material: 樣品 still requires products')
+expect_err(mat_submit("'圖面'", '[{"code":"M-1","name":"x"}]', "'多寫的說明'"), U['app'], '請勾「材質證明」', 'material: description without 材質證明 type refused')
+DMT = val(mat_submit("'材質證明','測試報告'", '[]', "'可調底座 SS400 材質證明'", f"array[{TR1}]::smallint[]"), U['app'])
+ok(val(f"select replace(items, E'\\n', '|') from requests where doc_no = '{DMT}'", U['app']) == '材質證明/可調底座 SS400 材質證明|測試報告/成功大學 圓盤系統施工架 48.6', 'material: material + test report together without products')
+DMI = val(mat_submit("'圖面','材質證明'", '[{"code":"MI-1","name":"示範"}]', "'示範 A/B 材質'"), U['app'])
+ok(val(f"select items || '|' || material_note from requests where doc_no = '{DMI}'", U['app']) == 'MI-1/示範|示範 A/B 材質', 'material: with products, item text keeps products and note is stored')
+ok(val(f"select material_note from export_requests() where doc_no = '{DM}'", U['devmgr']) == '平面調整座材質證明' and val(f"select coalesce(nullif(items, ''), '-') from export_requests() where doc_no = '{DM}'", U['devmgr']) == '-', 'material: export has 材質證明需求 column, 品號 empty')
+ok(val("select count(*) from jsonb_array_elements(dashboard_data()->'top_items') x where x->>'part' in ('材質證明', '測試報告')", U['devmgr']) == '0', 'material: not counted as a 品號 on the dashboard')
+
+# 測試報告資料庫（021）：匯入、最新版、搜尋與篩選、檔案位置
+TRROWS = """[
+ {"source_key":"2025-06-20|施工架|A|1","category":"施工架","name":"φ48.6 圓盤系統施工架 1.8×1.8m（STK500）","kind":"架體試驗","dia":48.6,"sizes":["1.8×1.8"],"material":"STK500","variants":[],"test_date":"2025-06-20","spec_key":"施工架|48.6|1.8×1.8|STK500","files":[{"label":"中文","rel_path":"示範施工架\\\\2025.06.20\\\\中文.pdf"},{"label":"英文","rel_path":"示範施工架\\\\2025.06.20\\\\英文.pdf"}]},
+ {"source_key":"2018-05-22|施工架|A|1","category":"施工架","name":"φ48.6 圓盤系統施工架 1.8×1.8m（STK500）","kind":"架體試驗","dia":48.6,"sizes":["1.8×1.8"],"material":"STK500","variants":[],"test_date":"2018-05-22","spec_key":"施工架|48.6|1.8×1.8|STK500","files":[{"label":"中文","rel_path":"示範施工架\\\\2018.05.22\\\\中文.pdf"}]},
+ {"source_key":"2025-09-16|支撐架|B|1","category":"支撐架","name":"φ60.2 圓盤系統支撐架 1.8×1.5m（STK540）","kind":"架體試驗","dia":60.2,"sizes":["1.8×1.5"],"material":"STK540","variants":["力固"],"test_date":"2025-09-16","spec_key":"支撐架|60.2|1.8×1.5|STK540|力固","files":[{"label":"中文","rel_path":"示範支撐架\\\\2025.09.16\\\\中文.pdf"}]},
+ {"source_key":"2019-07-08|施工架|C|1","category":"施工架","name":"φ48.6 圓盤系統施工架 1.829×1.5m（STK500）","kind":"架體試驗","dia":48.6,"sizes":["1.829×1.5"],"material":"STK500","variants":[],"test_date":"2019-07-08","spec_key":"施工架|48.6|1.829×1.5|STK500","restricted":"僅提供給示範客戶","files":[{"label":"報告","rel_path":"示範施工架\\\\2019.07.08\\\\報告.pdf"}]}
+]"""
+expect_err(f"select admin_import_test_reports('C:\\示範\\報告', '{TRROWS}'::jsonb)", U['app'], '只有系統管理員', 'test library: only admins import')
+ok(val(f"select admin_import_test_reports('C:\\示範\\報告', '{TRROWS}'::jsonb)->>'added'", U['admin']) == '4', 'test library: admin imports reports')
+ok(val(f"select admin_import_test_reports('C:\\示範\\報告', '{TRROWS}'::jsonb)::text", U['admin']) == '{"added": 0, "updated": 4, "deactivated": 0}', 'test library: re-import updates by source key')
+ok(val("select active::text || '|' || note from test_reports where source_key = '2019-07-08|施工架|C|1'", role=None) == 'false|僅提供給示範客戶', 'test library: restricted report imported but inactive')
+def trs(args, uid=None):
+    return val(f"select coalesce(string_agg((x->>'year') || ':' || (x->>'is_latest'), ',' order by ord), '-') from jsonb_array_elements(search_test_reports({args})) with ordinality as e(x, ord) where x->>'category' <> '施工架' or x->>'name' like '%1.8×1.8m%'", uid or U['app'])
+ok(trs("p_q => '施工架 1.8x1.8'") == '2025:true,2018:false', 'test library: same spec newest first, older still found with year')
+ok(trs("p_q => '1.8×1.8 2018'") == '2018:false', 'test library: search by year finds the older version')
+ok(val("select jsonb_array_length(search_test_reports(p_q => '1.5x1.8'))", U['app']) == '1', 'test library: size typed either way round (1.5x1.8 = 1.8×1.5)')
+ok(val("select search_test_reports(p_category => '支撐架', p_material => 'STK540')->0->>'name'", U['app']) == 'φ60.2 圓盤系統支撐架 1.8×1.5m（STK540）', 'test library: filter by 架體 and 材質')
+ok(val("select jsonb_array_length(search_test_reports(p_dia => 60.2, p_size => '1.8×1.8'))", U['app']) == '0', 'test library: filters combine')
+ok(val("select jsonb_array_length(search_test_reports(p_q => '示範客戶'))", U['app']) == '0', 'test library: inactive (restricted) reports not searchable')
+ok(val("select (test_report_filters()->'sizes')::text", U['app']).startswith('["1.8×1.8", "1.8×1.5"') and val("select (test_report_filters()->'materials') ? 'STK540'", U['app']) == 't', 'test library: filter options from active reports')
+INACT = str(uuid.uuid4())
+val(f"insert into auth.users values ('{INACT}'); insert into profiles (id, line_user_id, display_name, active) values ('{INACT}', 'U{uuid.uuid4().hex}', '示範未開通', false)", role=None)
+expect_err("select search_test_reports('x')", INACT, '請先登入並開通', 'test library: inactive users cannot search')
+expect_err("select files from test_reports", U['app'], 'permission denied', 'test library: file list hidden from users')
+TRID = val("select id from test_reports where source_key = '2025-06-20|施工架|A|1'", role=None)
+GOT = val(f"select files->1->>'path' from test_report_paths() where id = {TRID}", U['dcc1'])
+ok(GOT == 'C:\\示範\\報告\\示範施工架\\2025.06.20\\英文.pdf', 'test library: dcc sees full file paths (folder + relative path): ' + GOT)
+expect_err("select test_report_base()", U['app'], '只有文管與系統管理員', 'test library: folder hidden from applicants')
+DLIB = val(tr_submit("'測試報告'", '[]', f"array[{TRID}]::smallint[]"), U['app'])
+ok(val(f"select t.test_date::text from request_test_reports t join requests r on r.id = t.request_id where r.doc_no = '{DLIB}'", U['app']) == '2025-06-20', 'test library: request keeps the report test date')
+ok(val(f"select admin_import_test_reports('C:\\示範\\報告', '[{{\"source_key\":\"2025-06-20|施工架|A|1\",\"category\":\"施工架\",\"name\":\"φ48.6 圓盤系統施工架 1.8×1.8m（STK500）\",\"spec_key\":\"施工架|48.6|1.8×1.8|STK500\",\"test_date\":\"2025-06-20\",\"sizes\":[\"1.8×1.8\"],\"dia\":48.6,\"material\":\"STK500\"}}]'::jsonb, true)->>'deactivated'", U['admin']) == '2', 'test library: import can deactivate reports missing from the list')
+ok(trs("p_q => '施工架 1.8x1.8'") == '2025:true', 'test library: deactivated old version no longer listed')
 
 # 自動記錄畫面錯誤（015）
 ok(val("select log_client_error('無法連線到伺服器', 'TypeError: Failed to fetch', '27', 'index', '我的申請', 'Mozilla/5.0 (iPhone)')", U['app']) == 't', 'client error: logged by a user')

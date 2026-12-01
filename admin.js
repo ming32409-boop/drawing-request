@@ -430,8 +430,223 @@
       document.getElementById("admin-tab-" + k).setAttribute("aria-selected", String(which === k));
       document.getElementById("admin-" + k).hidden = which !== k;
     });
-    if (which === "products") loadProductSummary();
+    if (which === "products") { loadProductSummary(); loadTestReportsAdmin(); showTrCommand(); }
     if (which === "errors") { loadBackup(); loadErrors(); }
+  }
+
+  // ---------- 測試報告清單 ----------
+  var trmRows = [];
+  async function loadTestReportsAdmin() {
+    var r = await Promise.all([
+      ctx.client.from("test_reports").select("id, category, name, source, active, sort_order, test_date, note").order("test_date", { ascending: false, nullsFirst: true }).order("sort_order").order("id"),
+      ctx.client.rpc("test_report_paths"),
+    ]);
+    var list = document.getElementById("trm-list");
+    if (r[0].error || r[1].error) {
+      list.replaceChildren(C.el("li", "empty", "無法讀取測試報告清單：" + errText(r[0].error || r[1].error)));
+      return;
+    }
+    var paths = {};
+    (r[1].data || []).forEach(function (x) { paths[x.id] = x.path; });
+    var files = {};
+    (r[1].data || []).forEach(function (x) { files[x.id] = x.files || []; });
+    trmRows = r[0].data.map(function (t) { return Object.assign({}, t, { path: paths[t.id] || "", files: files[t.id] || [] }); });
+    renderTestReportsAdmin();
+  }
+  function renderTestReportsAdmin(editId) {
+    var list = document.getElementById("trm-list");
+    list.replaceChildren();
+    document.getElementById("trm-n").textContent = trmRows.length ? String(trmRows.length) : "";
+    if (!trmRows.length && editId !== "new") list.appendChild(C.el("li", "empty", "清單是空的。"));
+    trmRows.forEach(function (t) { list.appendChild(editId === t.id ? trmEditor(t) : trmView(t)); });
+    if (editId === "new") list.appendChild(trmEditor({ id: null, category: "", name: "", source: "", path: "", active: true }));
+  }
+  function trmView(t) {
+    var li = C.el("li", "trm-row" + (t.active ? "" : " is-off"));
+    var main = C.el("div", "trm-main");
+    var name = C.el("p", "tr-item-name");
+    name.appendChild(C.el("span", "tr-item-cat", t.category));
+    name.appendChild(document.createTextNode((t.source ? t.source + " " : "") + t.name));
+    if (!t.active) name.appendChild(C.el("span", "badge", "已停用" + (t.note ? "：" + t.note : "")));
+    main.appendChild(name);
+    var info = [];
+    if (t.test_date) info.push("試驗 " + String(t.test_date).replace(/-/g, "."));
+    if (t.files && t.files.length) info.push(t.files.length + " 個檔案（" + t.files.map(function (f) { return f.label; }).join("、") + "）");
+    else info.push(t.path || "（沒有填路徑）");
+    main.appendChild(C.el("p", "trm-path", info.join("・")));
+    li.appendChild(main);
+    var edit = C.el("button", "secondary small trm-edit", "編輯");
+    edit.type = "button";
+    edit.addEventListener("click", function () { renderTestReportsAdmin(t.id); });
+    li.appendChild(edit);
+    return li;
+  }
+  function trmEditor(t) {
+    var li = C.el("li", "trm-row trm-editing");
+    var form = C.el("div", "trm-form");
+    function field(label, key, ph, list) {
+      var id = "trm-" + key + "-" + (t.id || "new");
+      var lab = C.el("label", "trm-label", label);
+      lab.setAttribute("for", id);
+      var input = C.el("input", "trm-" + key);
+      input.type = "text"; input.id = id; input.value = t[key] || ""; input.placeholder = ph || "";
+      if (list) input.setAttribute("list", "trm-cats");
+      form.appendChild(lab);
+      form.appendChild(input);
+      return input;
+    }
+    var cats = C.el("datalist");
+    cats.id = "trm-cats";
+    trmRows.map(function (x) { return x.category; }).concat(["施工架", "支撐架"]).filter(function (v, i, a) { return a.indexOf(v) === i; })
+      .forEach(function (c) { var o = C.el("option"); o.value = c; cats.appendChild(o); });
+    form.appendChild(cats);
+    var cat = field("分類", "category", "例如：施工架、支撐架", true);
+    var name = field("報告名稱", "name", "例如：圓盤系統施工架 48.6");
+    var src = field("試驗單位", "source", "例如：成功大學");
+    var path = field("網路磁碟路徑", "path", "\\\\伺服器\\資料夾\\…");
+    var act = C.el("label", "switch-row compact trm-active");
+    var at = C.el("span", "switch-text");
+    at.appendChild(C.el("span", "switch-title", "啟用"));
+    at.appendChild(C.el("span", "switch-desc", "停用後同仁不能再選，舊申請不受影響。"));
+    act.appendChild(at);
+    var sw = C.el("input", "switch");
+    sw.type = "checkbox"; sw.setAttribute("role", "switch"); sw.checked = t.active !== false;
+    act.appendChild(sw);
+    form.appendChild(act);
+    var err = C.el("p", "field-error");
+    form.appendChild(err);
+    var actions = C.el("div", "trm-actions");
+    var cancel = C.el("button", "secondary small", "取消");
+    cancel.type = "button";
+    cancel.addEventListener("click", function () { renderTestReportsAdmin(); });
+    var save = C.el("button", "primary small trm-save", "儲存");
+    save.type = "button";
+    save.addEventListener("click", async function () {
+      if (!cat.value.trim() || !name.value.trim()) { err.textContent = "請填寫分類與報告名稱。"; return; }
+      save.disabled = true;
+      var res = await ctx.client.rpc("admin_save_test_report", {
+        p_id: t.id, p_category: cat.value.trim(), p_name: name.value.trim(),
+        p_source: src.value.trim() || null, p_path: path.value.trim() || null, p_active: sw.checked,
+      });
+      save.disabled = false;
+      if (res.error) { err.textContent = errText(res.error); return; }
+      C.showMessage(document.getElementById("trm-message"), "success", "已儲存「" + name.value.trim() + "」。");
+      loadTestReportsAdmin();
+    });
+    actions.appendChild(cancel);
+    actions.appendChild(save);
+    form.appendChild(actions);
+    li.appendChild(form);
+    setTimeout(function () { cat.focus(); }, 0);
+    return li;
+  }
+
+  // ---------- 測試報告：上傳 PowerShell 清單匯入 ----------
+  var trParsed = null;
+  function trCommand(base) {
+    return 'Get-ChildItem "' + (base || "報告資料夾的完整路徑") + '" -Recurse -Filter *.pdf | Select-Object FullName, Name, LastWriteTime, Length | ' +
+      'Export-Csv "$env:USERPROFILE\\Desktop\\測試報告清單.csv" -NoTypeInformation -Encoding UTF8';
+  }
+  async function showTrCommand() {
+    var res = await ctx.client.rpc("test_report_base");
+    var cmd = trCommand(res.error ? null : res.data);
+    var row = document.getElementById("trm-cmd").parentNode;
+    document.getElementById("trm-cmd").textContent = cmd;
+    var old = row.querySelector(".copy-btn");
+    if (old) old.remove();
+    row.appendChild(C.copyButton(cmd, "複製"));
+  }
+  // 所有路徑共同的資料夾（例如 C:\…\架子測試報告）
+  function commonFolder(paths) {
+    if (!paths.length) return "";
+    var parts = paths[0].split("\\").slice(0, -1);
+    paths.forEach(function (p) {
+      var q = p.split("\\");
+      var i = 0;
+      while (i < parts.length && i < q.length - 1 && parts[i].toLowerCase() === q[i].toLowerCase()) i++;
+      parts = parts.slice(0, i);
+    });
+    return parts.join("\\");
+  }
+  function trRows(text) {
+    var rows = parseCsv(text);
+    var head = (rows.shift() || []).map(function (h) { return String(h).replace(/^\uFEFF/, "").trim(); });
+    var col = head.indexOf("FullName");
+    if (col === -1) return { error: "找不到「FullName」欄位。請用上面的 PowerShell 指令產生清單。" };
+    return { rows: rows.filter(function (r) { return r[col]; }).map(function (r) { return { FullName: String(r[col]).trim() }; }) };
+  }
+  function trPreview() {
+    var box = document.getElementById("trm-preview");
+    var btn = document.getElementById("trm-import");
+    var base = document.getElementById("trm-base").value.trim();
+    var out = window.TestReportImport.build(trParsed.rows, base, 10, C.todayTaipei());
+    trParsed.result = out;
+    box.replaceChildren();
+    box.hidden = false;
+    var latest = {};
+    out.reports.forEach(function (r) { if (!latest[r.spec_key] || latest[r.spec_key] < r.test_date) latest[r.spec_key] = r.test_date; });
+    var nLatest = out.reports.filter(function (r) { return latest[r.spec_key] === r.test_date; }).length;
+    var sk = out.skipped;
+    box.appendChild(C.el("p", "preview-count", "共 " + trParsed.rows.length + " 個檔案，整理出 " + out.reports.length + " 份報告（最新 " + nLatest +
+      " 份、舊版 " + (out.reports.length - nLatest) + " 份）。"));
+    var why = [];
+    if (sk.old) why.push(out.cutoff.replace(/-/g, ".") + " 以前 " + sk.old + " 個");
+    if (sk.excluded) why.push("不提供／材質證明 " + sk.excluded + " 個");
+    if (sk.nodate) why.push("找不到日期 " + sk.nodate + " 個");
+    if (sk.outside) why.push("不在報告資料夾裡 " + sk.outside + " 個");
+    if (why.length) box.appendChild(C.el("p", "hint-text", "略過：" + why.join("、") + "。"));
+    var ol = C.el("ol", "item-table preview-table");
+    out.reports.slice(0, 8).forEach(function (r, k) {
+      var li = C.el("li");
+      li.appendChild(C.el("span", "it-seq", String(k + 1)));
+      li.appendChild(C.el("span", "it-code", r.test_date.replace(/-/g, ".")));
+      li.appendChild(C.el("span", "it-name", r.name + "（" + r.files.map(function (f) { return f.label; }).join("、") + "）" +
+        (latest[r.spec_key] === r.test_date ? "" : "　舊版") + (r.restricted ? "　" + r.restricted + "，先停用" : "")));
+      ol.appendChild(li);
+    });
+    box.appendChild(ol);
+    if (out.reports.length > 8) box.appendChild(C.el("p", "hint-text", "…另外 " + (out.reports.length - 8) + " 份。"));
+    btn.disabled = !out.reports.length;
+  }
+  async function onTrFile(e) {
+    var file = e.target.files && e.target.files[0];
+    var box = document.getElementById("trm-preview");
+    trParsed = null;
+    document.getElementById("trm-import").disabled = true;
+    C.hideMessage(document.getElementById("trm-message"));
+    box.hidden = true;
+    if (!file) return;
+    var d = decode(await file.arrayBuffer());
+    var r = trRows(d.text);
+    if (r.error) { box.hidden = false; box.replaceChildren(C.el("p", "field-error", r.error)); return; }
+    trParsed = r;
+    document.getElementById("trm-fields").hidden = false;
+    document.getElementById("trm-base").value = commonFolder(r.rows.map(function (x) { return x.FullName; }));
+    trPreview();
+  }
+  async function importTr() {
+    if (!trParsed || !trParsed.result) return;
+    var btn = document.getElementById("trm-import");
+    var msg = document.getElementById("trm-message");
+    var source = document.getElementById("trm-source").value.trim();
+    var rows = trParsed.result.reports.map(function (r) {
+      return { source_key: r.source_key, category: r.category, kind: r.kind, name: r.name, source: source || null, dia: r.dia,
+        sizes: r.sizes, height: r.height, material: r.material, variants: r.variants, part: r.part, test_date: r.test_date,
+        files: r.files, spec_key: r.spec_key, restricted: r.restricted };
+    });
+    btn.disabled = true;
+    C.showMessage(msg, "info loading", "匯入中…");
+    var res = await ctx.client.rpc("admin_import_test_reports", {
+      p_base: document.getElementById("trm-base").value.trim(), p_rows: rows,
+      p_deactivate_missing: document.getElementById("trm-deactivate").checked,
+    });
+    btn.disabled = false;
+    if (res.error) { C.showMessage(msg, "error", "匯入失敗：" + errText(res.error)); return; }
+    var d = res.data || {};
+    C.showMessage(msg, "success", "已匯入：新增 " + (d.added || 0) + " 份、更新 " + (d.updated || 0) + " 份" +
+      (d.deactivated ? "、停用 " + d.deactivated + " 份" : "") + "。同仁現在可以在申請表搜尋。");
+    showTrCommand();
+    loadTestReportsAdmin();
   }
 
   // ---------- 自動備份 ----------
@@ -670,6 +885,10 @@
     document.getElementById("admin-tab-products").addEventListener("click", function () { selectTab("products"); });
     document.getElementById("admin-tab-errors").addEventListener("click", function () { selectTab("errors"); });
     document.getElementById("backup-token-btn").addEventListener("click", newBackupToken);
+    document.getElementById("trm-add").addEventListener("click", function () { renderTestReportsAdmin("new"); });
+    document.getElementById("trm-file").addEventListener("change", onTrFile);
+    document.getElementById("trm-base").addEventListener("change", function () { if (trParsed) trPreview(); });
+    document.getElementById("trm-import").addEventListener("click", importTr);
     document.getElementById("product-file").addEventListener("change", onFile);
     document.getElementById("product-import").addEventListener("click", importProducts);
     document.getElementById("admin-dept-add").addEventListener("submit", addDept);

@@ -13,7 +13,7 @@
     "applicant:profiles!requests_applicant_id_fkey(display_name)",
     "stage1_by_profile:profiles!requests_stage1_by_fkey(display_name)",
     "department:departments(name)",
-    "request_items(seq, code, name, note, from_master)",
+    "request_items(seq, code, name, note, from_master)", "test_report_other", "material_note", "request_test_reports(report_id, category, name, source, test_date)",
   ].join(", ");
 
   function canReview() {
@@ -87,6 +87,8 @@
     var more = C.el("div", "card-detail");
     more.appendChild(dl);
     more.appendChild(C.itemTable(r));
+    more.appendChild(C.materialBlock(r));
+    more.appendChild(C.testReportBlock(r));
     box.appendChild(C.detailToggle(more, "review-detail-" + r.id));
     box.appendChild(more);
 

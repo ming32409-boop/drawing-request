@@ -502,6 +502,21 @@ ok(val(f"select t.test_date::text from request_test_reports t join requests r on
 ok(val(f"select admin_import_test_reports('C:\\示範\\報告', '[{{\"source_key\":\"2025-06-20|施工架|A|1\",\"category\":\"施工架\",\"name\":\"φ48.6 圓盤系統施工架 1.8×1.8m（STK500）\",\"spec_key\":\"施工架|48.6|1.8×1.8|STK500\",\"test_date\":\"2025-06-20\",\"sizes\":[\"1.8×1.8\"],\"dia\":48.6,\"material\":\"STK500\"}}]'::jsonb, true)->>'deactivated'", U['admin']) == '2', 'test library: import can deactivate reports missing from the list')
 ok(trs("p_q => '施工架 1.8x1.8'") == '2025:true', 'test library: deactivated old version no longer listed')
 
+# 022：組合尺寸的報告逐個尺寸判斷新舊
+def latest_of(key):
+    return val(f"select l.is_latest from _test_report_latest() l join test_reports t on t.id = l.id where t.source_key = '{key}'", role=None)
+val("""insert into test_reports (category, name, kind, dia, sizes, material, variants, test_date, spec_key, source_key, active) values
+  ('施工架', '示範組合 1.8×1.8＋1.8×1.5', '架體試驗', 48.6, array['1.8×1.8','1.8×1.5'], 'STK500', '{}', '2020-03-19', 'combo', 'combo-2020', true),
+  ('施工架', '示範組合 力固', '架體試驗', 48.6, array['1.8×1.8'], 'STK500', array['力固'], '2019-01-01', 'combo-lg', 'combo-lg-2019', true)""", role=None)
+ok(latest_of('combo-2020') == 't', 'latest: combo stays latest while one of its sizes has no newer report')
+val("""insert into test_reports (category, name, kind, dia, sizes, material, variants, test_date, spec_key, source_key, active) values
+  ('施工架', '示範 1.8×1.5', '架體試驗', 48.6, array['1.8×1.5'], 'STK500', '{}', '2025-03-11', 'single-15', 'single-15-2025', true)""", role=None)
+ok(latest_of('combo-2020') == 'f', 'latest: combo becomes old once every size has a newer report')
+ok(latest_of('combo-lg-2019') == 't', 'latest: different 樣式 (力固) compared separately')
+val("update test_reports set active = false where source_key = 'single-15-2025'", role=None)
+ok(latest_of('combo-2020') == 't', 'latest: deactivated newer report does not count')
+val("delete from test_reports where source_key in ('combo-2020', 'combo-lg-2019', 'single-15-2025')", role=None)
+
 # 自動記錄畫面錯誤（015）
 ok(val("select log_client_error('無法連線到伺服器', 'TypeError: Failed to fetch', '27', 'index', '我的申請', 'Mozilla/5.0 (iPhone)')", U['app']) == 't', 'client error: logged by a user')
 ok(val("select log_client_error('登入失敗：LINE 登入已過期', null, '27', 'index', null, 'x')", None, role='anon') == 't', 'client error: logged before sign-in (anon)')

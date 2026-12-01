@@ -46,6 +46,7 @@ Supabase secret key、LINE Channel secret、Channel access token **不可以**�
 16. `supabase/016_dcc_away.sql`（文管休假模式：`set_away`；休假中的文管不收待發放通知）
 17. `supabase/017_backup.sql`（自動備份：`create_backup_token`、`backup_status`、`backup_export`）
 18. `supabase/018_backup_export_sheet.sql`（看板匯出與備份共用 `_export_rows`；備份多附申請概況；LINE 通知帶出需求格式）
+22. `supabase/022_test_report_latest.sql`（測試報告「最新」改成逐個尺寸判斷）
 21. `supabase/021_test_report_library.sql`（測試報告資料庫：搜尋 `search_test_reports`、篩選 `test_report_filters`、匯入 `admin_import_test_reports`、檔案位置 `test_report_paths`）
 20. `supabase/020_material_note.sql`（材質證明需求說明 `requests.material_note`；匯出多一欄「材質證明需求」）
 19. `supabase/019_test_reports.sql`（測試報告清單 `test_reports`、每張申請選的報告 `request_test_reports`；`submit_request_items` 加測試報告參數；匯出多一欄「測試報告」）
@@ -130,7 +131,7 @@ where display_name = '你的 LINE 名稱';
 
 ## 測試報告
 - 申請資料別勾「測試報告」時，申請表出現**測試報告搜尋**：和「搜尋產品」一樣打關鍵字（架體、管徑、尺寸、材質、年份，例如「支撐架 60.2 1.8x1.5」；尺寸 1.5x1.8 和 1.8×1.5 視為相同），也可以用**架體、管徑、尺寸（長×寬）、材質**下拉篩選；點一下加入，可選多份（最多 10 份）。清單沒有的寫在「其他測試報告」。
-- **同規格以最新一份為主**（標「最新」，排在前面）；舊的一樣搜得到、選得到，標「2019 年版」。
+- **同規格以最新一份為主**（標「最新」，排在前面）；舊的一樣搜得到、選得到，標「2019 年版」。新舊**逐個尺寸判斷**（`022`）：同架體、管徑、材質、樣式之下，報告裡的每個尺寸都有更新的報告測過才算舊版；例如 2021 年「1.8×1.5＋1.8×1.2」在 2025 年兩個尺寸都有新報告後就標「2021 年版」。
 - **報告資料庫怎麼建立**（PDF 留在本機，不上傳）：系統管理員在存放報告的電腦用 PowerShell 匯出 PDF 清單（指令在「管理設定 → 產品主檔 → 測試報告」，可一鍵複製），上傳「測試報告清單.csv」→ 網頁（`testreport-import.js`）從資料夾與檔名整理出試驗日期、架體、管徑、尺寸、高度、材質、樣式（力固、交叉扶手、標準架…），並把同一天同規格的中文、英文、發票章版合成一份 → 預覽 → 匯入。只收近 10 年；檔名有「不提供」「NG」的、Material Certificate（材質證明）不收；資料夾寫「僅提供給某某」的匯入但先停用。重新上傳會更新既有報告，可選「停用清單裡沒有的報告」。
 - 卡片（含文管發放）只顯示報告名稱與試驗日期，不顯示本機檔案位置；文管依報告名稱與日期到報告資料夾取檔。系統仍記錄各檔案的相對路徑（管理設定與備份看得到，方便核對）。
 - **只勾測試報告時不用填產品明細**（產品欄會隱藏）；同時勾了圖面、材質證明或樣品時，產品明細照常必填。

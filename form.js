@@ -6,7 +6,7 @@
 
   var form, deptSelect, deptOther, purposeSelect, purposeOther, formatOther,
       externalNote, sourceNote, needDate, submitBtn, msg, prefillNote, draftTimer, ctx;
-  var trField, trList, trOther, itemsField, pendingTr = null;   // 測試報告
+  var trField, trList, trOther, itemsField;   // 測試報告（選擇器在 trpicker.js）
   var materialField, materialNote;                                // 材質證明需求
   var Items = window.ItemEditor;
 
@@ -18,7 +18,7 @@
     return {
       department: deptSelect.value, department_other: deptOther.value,
       data_types: checked("data_types"), items: Items.getItems(),
-      test_reports: checked("test_reports"), test_report_other: trOther.value, material_note: materialNote.value,
+      test_reports: window.TestReportPicker.getIds(), test_report_other: trOther.value, material_note: materialNote.value,
       purpose: purposeSelect.value, purpose_other: purposeOther.value,
       formats: checked("formats"), format_other: formatOther.value,
       need_date: needDate.value, external_note: form.elements.external_note.value,
@@ -60,7 +60,7 @@
     deptSelect.value = hasDept(d.department) ? String(d.department) : "";
     setChecks("data_types", d.data_types);
     setChecks("formats", d.formats);
-    setTestReports(d.test_reports || []);
+    window.TestReportPicker.setIds(d.test_reports || []);
     trOther.value = d.test_report_other || "";
     materialNote.value = d.material_note || "";
     // 舊版草稿的品號是一整段文字
@@ -78,6 +78,7 @@
     form.reset();
     ["department", "data_types", "material_note", "test_reports", "items", "purpose", "formats", "need_date"].forEach(function (k) { setError(k, ""); });
     Items.reset();
+    window.TestReportPicker.reset();
     prefillNote.hidden = true;
     C.store.remove(draftKey());
     setDefaults();
@@ -133,43 +134,7 @@
     itemsField.hidden = types.length > 0 && !types.some(function (t) { return t === "圖面" || t === "樣品"; });
   }
 
-  // 測試報告清單（依分類分組，勾要哪幾份）
-  async function loadTestReports() {
-    var res = await ctx.client.from("test_reports").select("id, category, name, source, sort_order")
-      .eq("active", true).order("sort_order").order("id");
-    trList.replaceChildren();
-    if (res.error) { trList.appendChild(C.el("p", "field-error", "無法載入測試報告清單：" + C.describeError(res.error))); return; }
-    var groups = {};
-    var order = [];
-    res.data.forEach(function (t) {
-      if (!groups[t.category]) { groups[t.category] = []; order.push(t.category); }
-      groups[t.category].push(t);
-    });
-    if (!order.length) trList.appendChild(C.el("p", "hint-text", "目前清單是空的，請寫在「其他」。"));
-    order.forEach(function (cat) {
-      var g = C.el("div", "tr-group");
-      g.appendChild(C.el("p", "tr-cat", cat));
-      var box = C.el("div", "choices tr-choices");
-      groups[cat].forEach(function (t) {
-        var lab = C.el("label", "chip tr-chip");
-        var cb = C.el("input");
-        cb.type = "checkbox"; cb.name = "test_reports"; cb.value = String(t.id);
-        lab.appendChild(cb);
-        var sp = C.el("span", "", t.name);
-        if (t.source) sp.appendChild(C.el("small", "tr-source", t.source));
-        lab.appendChild(sp);
-        box.appendChild(lab);
-      });
-      g.appendChild(box);
-      trList.appendChild(g);
-    });
-    if (pendingTr) { setChecks("test_reports", pendingTr); pendingTr = null; }
-  }
-  function setTestReports(ids) {
-    var list = (ids || []).map(String);
-    if (!trList.querySelector('input[name="test_reports"]')) { pendingTr = list; return; }
-    setChecks("test_reports", list);
-  }
+
 
   function readAndValidate() {
     var d = {
@@ -199,7 +164,7 @@
       if (!d.p_material_note) e.material_note = "請說明需要哪一種材質證明，例如：平面調整座材質證明。";
     }
     if (!trField.hidden) {
-      d.p_test_reports = checked("test_reports").map(Number);
+      d.p_test_reports = window.TestReportPicker.getIds().map(Number);
       d.p_test_report_other = trOther.value.trim() || null;
       if (!d.p_test_reports.length && !d.p_test_report_other) e.test_reports = "請選擇要哪一份測試報告，清單沒有的請寫在「其他」。";
     }
@@ -245,6 +210,7 @@
       updateOthers();
       applyLastDept();
       Items.reset();
+      window.TestReportPicker.reset();
       prefillNote.hidden = true;
       C.showMessage(msg, "success", "");
       var text = document.createElement("span");
@@ -300,7 +266,7 @@
     var textOnly = !(r.request_items || []).length && ((r.request_test_reports || []).length || r.test_report_other || r.material_note);
     Items.setItems(Items.fromRequest(textOnly ? { items: "" } : r));
     materialNote.value = r.material_note || "";
-    setTestReports((r.request_test_reports || []).map(function (t) { return t.report_id; }));
+    window.TestReportPicker.setIds((r.request_test_reports || []).map(function (t) { return t.report_id; }));
     trOther.value = r.test_report_other || "";
     purposeSelect.value = r.purpose || "";
     updateOthers();
@@ -373,9 +339,9 @@
     // 每次修改都自動暫存草稿（停手 0.4 秒後存）
     form.addEventListener("input", scheduleSave);
     form.addEventListener("change", scheduleSave);
+    window.TestReportPicker.init(trList, ctx.client, function () { setError("test_reports", ""); scheduleSave(); });   // 先建好選擇器，草稿才能帶回已選的報告
     updateOthers();
     restoreDraft();
-    loadTestReports();
   }
 
   window.RequestForm = { init: init, prefill: prefill };

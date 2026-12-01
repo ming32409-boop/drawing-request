@@ -12,7 +12,7 @@
     "stage1_result", "stage1_reason", "stage2_result", "stage2_reason",
     "delivery_method", "delivery_method_other", "delivery_note", "delivered_at", "claimed_at",
     "claimed_by_profile:profiles!requests_claimed_by_fkey(display_name)",
-    "request_items(seq, code, name, note, from_master)", "test_report_other", "material_note", "request_test_reports(report_id, category, name, source)",
+    "request_items(seq, code, name, note, from_master)", "test_report_other", "material_note", "request_test_reports(report_id, category, name, source, test_date)",
     "department:departments(name)",
   ].join(", ");
 

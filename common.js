@@ -71,15 +71,19 @@
         var li = C.el("li", "tr-item");
         var head = C.el("p", "tr-item-name");
         head.appendChild(C.el("span", "tr-item-cat", t.category));
-        head.appendChild(document.createTextNode((t.source ? t.source + " " : "") + t.name));
+        head.appendChild(document.createTextNode((t.source ? t.source + " " : "") + t.name +
+          (t.test_date ? "（" + String(t.test_date).slice(0, 10).replace(/-/g, ".") + "）" : "")));
         li.appendChild(head);
-        var path = paths && paths[t.report_id];
-        if (path) {
-          var pr = C.el("p", "tr-path");
-          pr.appendChild(C.el("code", "", path));
-          pr.appendChild(C.copyButton(path, "複製路徑"));
+        // 文管：每個檔案（中文、英文、發票章…）的位置與複製鈕；手動建立的報告只有一個資料夾路徑
+        var loc = paths && paths[t.report_id];
+        var files = loc && loc.files && loc.files.length ? loc.files : (loc && loc.path ? [{ label: "資料夾", path: loc.path }] : []);
+        files.forEach(function (f) {
+          var pr = C.el("div", "tr-path");
+          pr.appendChild(C.el("span", "tr-file-label", f.label));
+          pr.appendChild(C.el("code", "", f.path));
+          pr.appendChild(C.copyButton(f.path, "複製路徑"));
           li.appendChild(pr);
-        }
+        });
         ul.appendChild(li);
       });
       if (r.test_report_other) {

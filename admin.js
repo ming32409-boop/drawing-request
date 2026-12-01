@@ -430,7 +430,7 @@
       document.getElementById("admin-tab-" + k).setAttribute("aria-selected", String(which === k));
       document.getElementById("admin-" + k).hidden = which !== k;
     });
-    if (which === "products") { loadProductSummary(); loadTestReportsAdmin(); }
+    if (which === "products") { loadProductSummary(); loadTestReportsAdmin(); showTrCommand(); }
     if (which === "errors") { loadBackup(); loadErrors(); }
   }
 
@@ -438,7 +438,7 @@
   var trmRows = [];
   async function loadTestReportsAdmin() {
     var r = await Promise.all([
-      ctx.client.from("test_reports").select("id, category, name, source, active, sort_order").order("sort_order").order("id"),
+      ctx.client.from("test_reports").select("id, category, name, source, active, sort_order, test_date, note").order("test_date", { ascending: false, nullsFirst: true }).order("sort_order").order("id"),
       ctx.client.rpc("test_report_paths"),
     ]);
     var list = document.getElementById("trm-list");
@@ -448,7 +448,9 @@
     }
     var paths = {};
     (r[1].data || []).forEach(function (x) { paths[x.id] = x.path; });
-    trmRows = r[0].data.map(function (t) { return Object.assign({}, t, { path: paths[t.id] || "" }); });
+    var files = {};
+    (r[1].data || []).forEach(function (x) { files[x.id] = x.files || []; });
+    trmRows = r[0].data.map(function (t) { return Object.assign({}, t, { path: paths[t.id] || "", files: files[t.id] || [] }); });
     renderTestReportsAdmin();
   }
   function renderTestReportsAdmin(editId) {
@@ -465,9 +467,13 @@
     var name = C.el("p", "tr-item-name");
     name.appendChild(C.el("span", "tr-item-cat", t.category));
     name.appendChild(document.createTextNode((t.source ? t.source + " " : "") + t.name));
-    if (!t.active) name.appendChild(C.el("span", "badge", "已停用"));
+    if (!t.active) name.appendChild(C.el("span", "badge", "已停用" + (t.note ? "：" + t.note : "")));
     main.appendChild(name);
-    main.appendChild(C.el("p", "trm-path", t.path || "（沒有填路徑）"));
+    var info = [];
+    if (t.test_date) info.push("試驗 " + String(t.test_date).replace(/-/g, "."));
+    if (t.files && t.files.length) info.push(t.files.length + " 個檔案（" + t.files.map(function (f) { return f.label; }).join("、") + "）");
+    else info.push(t.path || "（沒有填路徑）");
+    main.appendChild(C.el("p", "trm-path", info.join("・")));
     li.appendChild(main);
     var edit = C.el("button", "secondary small trm-edit", "編輯");
     edit.type = "button";
@@ -533,6 +539,114 @@
     li.appendChild(form);
     setTimeout(function () { cat.focus(); }, 0);
     return li;
+  }
+
+  // ---------- 測試報告：上傳 PowerShell 清單匯入 ----------
+  var trParsed = null;
+  function trCommand(base) {
+    return 'Get-ChildItem "' + (base || "報告資料夾的完整路徑") + '" -Recurse -Filter *.pdf | Select-Object FullName, Name, LastWriteTime, Length | ' +
+      'Export-Csv "$env:USERPROFILE\\Desktop\\測試報告清單.csv" -NoTypeInformation -Encoding UTF8';
+  }
+  async function showTrCommand() {
+    var res = await ctx.client.rpc("test_report_base");
+    var cmd = trCommand(res.error ? null : res.data);
+    var row = document.getElementById("trm-cmd").parentNode;
+    document.getElementById("trm-cmd").textContent = cmd;
+    var old = row.querySelector(".copy-btn");
+    if (old) old.remove();
+    row.appendChild(C.copyButton(cmd, "複製"));
+  }
+  // 所有路徑共同的資料夾（例如 C:\…\架子測試報告）
+  function commonFolder(paths) {
+    if (!paths.length) return "";
+    var parts = paths[0].split("\\").slice(0, -1);
+    paths.forEach(function (p) {
+      var q = p.split("\\");
+      var i = 0;
+      while (i < parts.length && i < q.length - 1 && parts[i].toLowerCase() === q[i].toLowerCase()) i++;
+      parts = parts.slice(0, i);
+    });
+    return parts.join("\\");
+  }
+  function trRows(text) {
+    var rows = parseCsv(text);
+    var head = (rows.shift() || []).map(function (h) { return String(h).replace(/^\uFEFF/, "").trim(); });
+    var col = head.indexOf("FullName");
+    if (col === -1) return { error: "找不到「FullName」欄位。請用上面的 PowerShell 指令產生清單。" };
+    return { rows: rows.filter(function (r) { return r[col]; }).map(function (r) { return { FullName: String(r[col]).trim() }; }) };
+  }
+  function trPreview() {
+    var box = document.getElementById("trm-preview");
+    var btn = document.getElementById("trm-import");
+    var base = document.getElementById("trm-base").value.trim();
+    var out = window.TestReportImport.build(trParsed.rows, base, 10, C.todayTaipei());
+    trParsed.result = out;
+    box.replaceChildren();
+    box.hidden = false;
+    var latest = {};
+    out.reports.forEach(function (r) { if (!latest[r.spec_key] || latest[r.spec_key] < r.test_date) latest[r.spec_key] = r.test_date; });
+    var nLatest = out.reports.filter(function (r) { return latest[r.spec_key] === r.test_date; }).length;
+    var sk = out.skipped;
+    box.appendChild(C.el("p", "preview-count", "共 " + trParsed.rows.length + " 個檔案，整理出 " + out.reports.length + " 份報告（最新 " + nLatest +
+      " 份、舊版 " + (out.reports.length - nLatest) + " 份）。"));
+    var why = [];
+    if (sk.old) why.push(out.cutoff.replace(/-/g, ".") + " 以前 " + sk.old + " 個");
+    if (sk.excluded) why.push("不提供／材質證明 " + sk.excluded + " 個");
+    if (sk.nodate) why.push("找不到日期 " + sk.nodate + " 個");
+    if (sk.outside) why.push("不在報告資料夾裡 " + sk.outside + " 個");
+    if (why.length) box.appendChild(C.el("p", "hint-text", "略過：" + why.join("、") + "。"));
+    var ol = C.el("ol", "item-table preview-table");
+    out.reports.slice(0, 8).forEach(function (r, k) {
+      var li = C.el("li");
+      li.appendChild(C.el("span", "it-seq", String(k + 1)));
+      li.appendChild(C.el("span", "it-code", r.test_date.replace(/-/g, ".")));
+      li.appendChild(C.el("span", "it-name", r.name + "（" + r.files.map(function (f) { return f.label; }).join("、") + "）" +
+        (latest[r.spec_key] === r.test_date ? "" : "　舊版") + (r.restricted ? "　" + r.restricted + "，先停用" : "")));
+      ol.appendChild(li);
+    });
+    box.appendChild(ol);
+    if (out.reports.length > 8) box.appendChild(C.el("p", "hint-text", "…另外 " + (out.reports.length - 8) + " 份。"));
+    btn.disabled = !out.reports.length;
+  }
+  async function onTrFile(e) {
+    var file = e.target.files && e.target.files[0];
+    var box = document.getElementById("trm-preview");
+    trParsed = null;
+    document.getElementById("trm-import").disabled = true;
+    C.hideMessage(document.getElementById("trm-message"));
+    box.hidden = true;
+    if (!file) return;
+    var d = decode(await file.arrayBuffer());
+    var r = trRows(d.text);
+    if (r.error) { box.hidden = false; box.replaceChildren(C.el("p", "field-error", r.error)); return; }
+    trParsed = r;
+    document.getElementById("trm-fields").hidden = false;
+    document.getElementById("trm-base").value = commonFolder(r.rows.map(function (x) { return x.FullName; }));
+    trPreview();
+  }
+  async function importTr() {
+    if (!trParsed || !trParsed.result) return;
+    var btn = document.getElementById("trm-import");
+    var msg = document.getElementById("trm-message");
+    var source = document.getElementById("trm-source").value.trim();
+    var rows = trParsed.result.reports.map(function (r) {
+      return { source_key: r.source_key, category: r.category, kind: r.kind, name: r.name, source: source || null, dia: r.dia,
+        sizes: r.sizes, height: r.height, material: r.material, variants: r.variants, part: r.part, test_date: r.test_date,
+        files: r.files, spec_key: r.spec_key, restricted: r.restricted };
+    });
+    btn.disabled = true;
+    C.showMessage(msg, "info loading", "匯入中…");
+    var res = await ctx.client.rpc("admin_import_test_reports", {
+      p_base: document.getElementById("trm-base").value.trim(), p_rows: rows,
+      p_deactivate_missing: document.getElementById("trm-deactivate").checked,
+    });
+    btn.disabled = false;
+    if (res.error) { C.showMessage(msg, "error", "匯入失敗：" + errText(res.error)); return; }
+    var d = res.data || {};
+    C.showMessage(msg, "success", "已匯入：新增 " + (d.added || 0) + " 份、更新 " + (d.updated || 0) + " 份" +
+      (d.deactivated ? "、停用 " + d.deactivated + " 份" : "") + "。同仁現在可以在申請表搜尋。");
+    showTrCommand();
+    loadTestReportsAdmin();
   }
 
   // ---------- 自動備份 ----------
@@ -772,6 +886,9 @@
     document.getElementById("admin-tab-errors").addEventListener("click", function () { selectTab("errors"); });
     document.getElementById("backup-token-btn").addEventListener("click", newBackupToken);
     document.getElementById("trm-add").addEventListener("click", function () { renderTestReportsAdmin("new"); });
+    document.getElementById("trm-file").addEventListener("change", onTrFile);
+    document.getElementById("trm-base").addEventListener("change", function () { if (trParsed) trPreview(); });
+    document.getElementById("trm-import").addEventListener("click", importTr);
     document.getElementById("product-file").addEventListener("change", onFile);
     document.getElementById("product-import").addEventListener("click", importProducts);
     document.getElementById("admin-dept-add").addEventListener("submit", addDept);

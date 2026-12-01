@@ -279,7 +279,11 @@ function readableTables(t) {
     ['updated_at', '最後更新', null, function (r) { return taipeiTime(r.updated_at); }],
   ]);
   var reportList = table(t.test_reports || [], [
-    ['category', '分類'], ['name', '報告名稱'], ['source', '試驗單位'], ['path', '網路磁碟路徑'],
+    ['category', '架體'], ['name', '報告名稱'], ['test_date', '試驗日期'], ['source', '試驗單位'],
+    ['dia', '管徑'], ['sizes', '尺寸（長×寬 m）', null, function (r) { return list(r.sizes); }], ['height', '高度 m'],
+    ['material', '材質'], ['variants', '樣式', null, function (r) { return list(r.variants); }],
+    ['files', '檔案（相對於報告資料夾）', null, function (r) { return (r.files || []).map(function (f) { return f.label + '：' + f.rel_path; }).join('\n'); }],
+    ['path', '資料夾路徑（手動建立）'], ['note', '備註'],
     ['active', '啟用', null, function (r) { return yn(r.active); }], ['sort_order', '排序'],
     ['updated_at', '最後更新', null, function (r) { return taipeiTime(r.updated_at); }], ['id', '報告編號'],
   ]);

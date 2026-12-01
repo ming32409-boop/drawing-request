@@ -15,7 +15,7 @@
     "stage2_by_profile:profiles!requests_stage2_by_fkey(display_name)",
     "claimed_by", "claimed_at", "claimed_by_profile:profiles!requests_claimed_by_fkey(display_name)",
     "department:departments(name)",
-    "request_items(seq, code, name, note, from_master)", "test_report_other", "material_note", "request_test_reports(report_id, category, name, source)",
+    "request_items(seq, code, name, note, from_master)", "test_report_other", "material_note", "request_test_reports(report_id, category, name, source, test_date)",
   ].join(", ");
 
   function canIssue() {
@@ -231,7 +231,9 @@
         var pr = await ctx.client.rpc("test_report_paths");
         if (!pr.error) {
           trPaths = {};
-          (pr.data || []).forEach(function (x) { if (x.path) trPaths[x.id] = x.path; });
+          (pr.data || []).forEach(function (x) {
+            if (x.path || (x.files || []).length) trPaths[x.id] = { path: x.path, files: x.files || [] };
+          });
         }
       }
       var res = await ctx.client.from("requests").select(FIELDS)

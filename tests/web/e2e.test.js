@@ -55,7 +55,7 @@ async function asUser(uid, sql, params) {
 const REQ_COLS = `r.id, r.doc_no, r.created_at, r.status, r.is_external, r.department_id, r.department_other, r.data_types, r.items,
   r.purpose, r.purpose_other, r.formats, r.format_other, r.need_date, r.external_note, r.stage1_result, r.stage1_reason,
   r.stage2_result, r.stage2_reason, r.delivery_method, r.delivery_method_other, r.delivery_note, r.delivered_at, r.test_report_other, r.material_note,
-  (select coalesce(json_agg(json_build_object('report_id', t.report_id, 'category', t.category, 'name', t.name, 'source', t.source)
+  (select coalesce(json_agg(json_build_object('report_id', t.report_id, 'category', t.category, 'name', t.name, 'source', t.source, 'test_date', t.test_date)
      order by t.category, t.name), '[]') from public.request_test_reports t where t.request_id = r.id) as request_test_reports`;
 const rpcArgs = {
   submit_request: `p_department_id => ($1::jsonb->>'p_department_id')::smallint, p_department_other => $1::jsonb->>'p_department_other',
@@ -70,6 +70,10 @@ const rpcArgs = {
     p_need_date => ($1::jsonb->>'p_need_date')::date, p_external_note => $1::jsonb->>'p_external_note',
     p_test_reports => (select array_agg(x::smallint) from jsonb_array_elements_text(coalesce($1::jsonb->'p_test_reports', '[]')) x),
     p_test_report_other => $1::jsonb->>'p_test_report_other', p_material_note => $1::jsonb->>'p_material_note'`,
+  search_test_reports: `p_q => $1::jsonb->>'p_q', p_category => $1::jsonb->>'p_category', p_dia => ($1::jsonb->>'p_dia')::numeric,
+    p_size => $1::jsonb->>'p_size', p_material => $1::jsonb->>'p_material', p_limit => ($1::jsonb->>'p_limit')::int`,
+  admin_import_test_reports: `p_base => $1::jsonb->>'p_base', p_rows => $1::jsonb->'p_rows',
+    p_deactivate_missing => coalesce(($1::jsonb->>'p_deactivate_missing')::boolean, false)`,
   admin_save_test_report: `p_id => ($1::jsonb->>'p_id')::smallint, p_category => $1::jsonb->>'p_category', p_name => $1::jsonb->>'p_name',
     p_source => $1::jsonb->>'p_source', p_path => $1::jsonb->>'p_path', p_active => ($1::jsonb->>'p_active')::boolean`,
   search_products: `p_q => $1::jsonb->>'p_q', p_limit => ($1::jsonb->>'p_limit')::int`,
@@ -155,8 +159,14 @@ async function api(route) {
       const rows = await asUser(uid, 'select id, display_name, is_admin, is_issuer, is_dcc, active, away_until from public.profiles where id = $1', [p.get('id').slice(3)]);
       return q.headers()['accept'].includes('object') ? (rows.length ? reply(rows[0]) : reply({ code: 'PGRST116', message: 'no rows' }, 406)) : reply(rows);
     }
-    if (u.pathname === '/rest/v1/test_reports') return reply(await asUser(uid, 'select id, category, name, source, active, sort_order from public.test_reports' +
-      (p.get('active') === 'eq.true' ? ' where active' : '') + ' order by sort_order, id'));
+    if (u.pathname === '/rest/v1/test_reports') {
+      const conds = [];
+      if (p.get('active') === 'eq.true') conds.push('active');
+      const ids = (p.get('id') || '').match(/^in\.\(([\d,]+)\)$/);
+      if (ids) conds.push('id in (' + ids[1] + ')');
+      return reply(await asUser(uid, 'select id, category, name, source, active, sort_order, test_date, note from public.test_reports' +
+        (conds.length ? ' where ' + conds.join(' and ') : '') + ' order by test_date desc nulls first, sort_order, id'));
+    }
     if (u.pathname === '/rest/v1/departments') return reply(await asUser(uid, 'select id, name, manager_id from public.departments where active order by sort_order, id'));
     if (u.pathname === '/rest/v1/requests' && p.get('status')) {
       // 待我簽核：status=eq.X，可能有 department_id=in.(1,2)
@@ -191,7 +201,7 @@ async function api(route) {
     const m = u.pathname.match(/^\/rest\/v1\/rpc\/(\w+)$/);
     if (m && m[1] === 'product_summary') return reply((await asUser(uid, 'select public.product_summary() as v'))[0].v);
     if (m && m[1] === 'test_report_paths') return reply(await asUser(uid, 'select * from public.test_report_paths()'));
-    if (m && ['create_login_code', 'create_backup_token', 'backup_status'].includes(m[1])) return reply((await asUser(uid, `select public.${m[1]}() as v`))[0].v);
+    if (m && ['create_login_code', 'create_backup_token', 'backup_status', 'test_report_filters', 'test_report_base'].includes(m[1])) return reply((await asUser(uid, `select public.${m[1]}() as v`))[0].v);
     if (m && m[1] === 'export_requests') {
       return reply(await asUser(uid, `select * from public.export_requests(p_from => ($1::jsonb->>'p_from')::date, p_to => ($1::jsonb->>'p_to')::date)`, [q.postData()]));
     }
@@ -1345,31 +1355,72 @@ function runAppsScript(token) {
   ];
   // ===== 測試報告 =====
   {
-    // 申請人：只勾測試報告 → 出現清單、隱藏產品明細；沒選報告不能送出；選了就送出
+    // 系統管理員：上傳 PowerShell 匯出的清單（虛構的路徑與檔名）→ 預覽 → 匯入
+    const BASE = 'C:\\示範\\架子測試報告';
+    const files = [
+      '示範施工架48.6\\2025.06.20 48.6圓盤系統施工架(STK500)\\2025.06.20 φ48.6施工架(1.8x1.8m)-中文.pdf',
+      '示範施工架48.6\\2025.06.20 48.6圓盤系統施工架(STK500)\\2025.06.20 φ48.6施工架(1.8x1.8m)-英文.pdf',
+      '示範施工架48.6\\2025.06.20 48.6圓盤系統施工架(STK500)\\發票章2025.06.20 φ48.6施工架(1.8x1.8m)-中文.pdf',
+      '示範施工架48.6\\2018.05.22 48.6圓盤系統施工架(STK500)\\2018.05.22 48.6圓盤系統施工架1.8x1.8m(中文版).pdf',
+      '示範施工架48.6\\2025.02.25 48.6圓盤系統施工架(STK500)\\NG 不提供2025.02.25 φ48.6施工架(1.8x1.5m)-中文.pdf',
+      '示範施工架48.6\\2010.01.05 48.6圓盤系統施工架\\2010.01.05 很舊的報告.pdf',
+      '示範支撐架48 60.2\\2025.09.16 60圓盤系統支撐架(STK540)\\2025.09.16 φ60.2支撐架(1.5x1.8m 主架STK540)-中文.pdf',
+    ];
+    const csv = '\uFEFF"FullName","Name","LastWriteTime","Length"\r\n' +
+      files.map(f => `"${BASE}\\${f}","${f.split('\\').pop()}","2025/6/25 上午 10:00:00","1000"`).join('\r\n') + '\r\n';
+    const pm = await openAs(ADM, PAGE + '?tab=admin');
+    await pm.click('#admin-tab-products');
+    await pm.waitForSelector('#trm-cmd:not(:empty)');
+    ok((await pm.textContent('#trm-cmd')).startsWith('Get-ChildItem "') && (await pm.textContent('#trm-cmd')).includes('測試報告清單.csv'), 'test library: admin sees the PowerShell command');
+    await pm.setInputFiles('#trm-file', { name: '測試報告清單.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+    await pm.waitForSelector('#trm-preview .preview-count');
+    ok(await pm.inputValue('#trm-base') === BASE, 'test library: report folder detected from the list');
+    const pv = await pm.textContent('#trm-preview');
+    ok(pv.includes('共 7 個檔案，整理出 3 份報告（最新 2 份、舊版 1 份）') && pv.includes('不提供／材質證明 1 個') && pv.includes('以前 1 個'),
+       'test library: preview groups files, marks older version, skips NG and >10 years');
+    if (process.env.SHOT_DIR) await pm.locator('#trm-block').screenshot({ path: process.env.SHOT_DIR + '/test-report-import.png' });
+    await pm.click('#trm-import');
+    await pm.waitForSelector('#trm-message.success');
+    ok((await pm.textContent('#trm-message')).includes('新增 3 份'), 'test library: import adds 3 reports');
+    const lib = (await pool.query(`select name, test_date::text d, jsonb_array_length(files) n, source from public.test_reports where source_key is not null order by test_date desc, name`)).rows;
+    ok(lib.length === 3 && lib[0].name === 'φ60.2 圓盤系統支撐架 1.8×1.5m（STK540）' && lib[1].n === 3 && lib[1].source === '成功大學',
+       'test library: names, files (中文、英文、發票章) and lab saved');
+    await pm.context().close();
+
+    // 申請人：只勾測試報告 → 搜尋、篩選、選最新版；產品明細隱藏
     const pt = await openAs(U.app, PAGE + '#new');
-    await pt.waitForSelector('#test-report-list .tr-chip', { state: 'attached' });
     await pt.selectOption('#department', { label: '品管課' });
     await pt.check('input[name="data_types"][value="測試報告"]');
-    ok(await pt.locator('#test-report-field').isVisible() && await pt.locator('#items-field').isHidden(), 'test report: only 測試報告 shows the list and hides products');
+    ok(await pt.locator('#test-report-field').isVisible() && await pt.locator('#items-field').isHidden(), 'test report: only 測試報告 shows the search and hides products');
     ok(await pt.locator('#material-field').isHidden(), 'material: description hidden unless 材質證明 is chosen');
-    ok((await pt.locator('#test-report-list .tr-cat').allTextContents()).join(',') === '施工架,支撐架' &&
-       (await pt.textContent('#test-report-list')).includes('成功大學'), 'test report: list grouped by 施工架／支撐架 with the lab name');
-    await pt.check('input[name="data_types"][value="圖面"]');
-    ok(await pt.locator('#items-field').isVisible(), 'test report: with 圖面 too, products are required again');
-    await pt.uncheck('input[name="data_types"][value="圖面"]');
+    await pt.waitForSelector('.trp-results .trp-result');
+    await pt.fill('.trp-q', '施工架 1.8x1.8');
+    await pt.waitForFunction(() => document.querySelectorAll('.trp-results .trp-result').length === 2);
+    const tags = await pt.locator('.trp-results .trp-tag').allTextContents();
+    ok(tags.join(',') === '最新,2018 年版', 'test report: same spec shows newest first, older with year (' + tags.join(',') + ')');
+    await pt.fill('.trp-q', '');
+    await pt.selectOption('.trp-material', 'STK540');
+    await pt.waitForFunction(() => document.querySelectorAll('.trp-results .trp-result').length === 1);
+    ok((await pt.textContent('.trp-results')).includes('φ60.2 圓盤系統支撐架'), 'test report: filter by 材質');
+    await pt.selectOption('.trp-material', '');
+    await pt.selectOption('.trp-size', '1.8×1.8');
+    await pt.waitForFunction(() => document.querySelectorAll('.trp-results .trp-result').length === 2);
     await pt.selectOption('#purpose', '設計參考');
     await pt.check('input[name="formats"][value="2D PDF"]');
     await pt.click('#submit-btn');
     await pt.waitForFunction(() => document.querySelector('.field-error[data-for="test_reports"]').textContent.includes('請選擇'));
     ok(true, 'test report: must choose a report');
-    const scaffold = pt.locator('#test-report-list .tr-group', { hasText: '施工架' }).locator('input[name="test_reports"]').first();
-    await scaffold.check();
+    await pt.locator('.trp-results .trp-result').first().click();
+    await pt.waitForSelector('.trp-chips .trp-chip');
+    ok((await pt.textContent('.trp-chips')).includes('2025.06.20') && await pt.locator('.trp-results .trp-result[aria-pressed="true"]').count() === 1, 'test report: chosen report listed with its date');
     if (process.env.SHOT_DIR) await pt.locator('#test-report-field').screenshot({ path: process.env.SHOT_DIR + '/test-report-form.png' });
     await pt.click('#submit-btn');
     await pt.waitForSelector('#form-message.success');
-    const trReq = (await pool.query(`select r.id, r.doc_no, r.items, (select string_agg(t.category, ',') from public.request_test_reports t where t.request_id = r.id) cats,
+    const trReq = (await pool.query(`select r.id, r.doc_no, r.items, (select string_agg(t.name || '@' || t.test_date, ',') from public.request_test_reports t where t.request_id = r.id) rep,
       (select count(*)::int from public.request_items i where i.request_id = r.id) n from public.requests r order by r.created_at desc limit 1`)).rows[0];
-    ok(trReq.cats === '施工架' && trReq.n === 0 && trReq.items === '測試報告/成功大學 圓盤系統施工架 48.6', 'test report: saved without products (' + trReq.doc_no + ')');
+    ok(trReq.rep === 'φ48.6 圓盤系統施工架 1.8×1.8m（STK500）@2025-06-20' && trReq.n === 0, 'test report: saved without products (' + trReq.doc_no + ')');
+    ok(await pt.locator('.trp-chips .trp-chip').count() === 0, 'test report: selection cleared after submit');
+
     // 只申請材質證明：說明需求即可，不用填產品
     await pt.check('input[name="data_types"][value="材質證明"]');
     ok(await pt.locator('#material-field').isVisible() && await pt.locator('#items-field').isHidden(), 'material: only 材質證明 hides products and asks for a description');
@@ -1391,49 +1442,48 @@ function runAppsScript(token) {
     await myM.locator('.item-head').click();
     await myM.locator('.material-block').waitFor();
     ok((await myM.locator('.material-block').textContent()).includes('平面調整座材質證明') && await myM.locator('.items-full').count() === 0, 'material: detail shows 材質證明需求');
-    // 我的申請：摘要寫測試報告；明細有報告名稱，但申請人看不到路徑
-    await pt.goto(PAGE + '#mine');
+    // 我的申請：測試報告的摘要與明細；申請人看不到檔案位置
     const myTr = pt.locator('#mine-list .request-item', { hasText: trReq.doc_no });
-    await myTr.waitFor();
-    ok((await myTr.locator('.item-summary').textContent()).includes('測試報告：成功大學 圓盤系統施工架 48.6'), 'test report: card summary names the report');
+    ok((await myTr.locator('.item-summary').textContent()).includes('測試報告：成功大學 φ48.6 圓盤系統施工架 1.8×1.8m（STK500）'), 'test report: card summary names the report');
     await myTr.locator('.item-head').click();
     await myTr.locator('.tr-block').waitFor();
-    ok((await myTr.locator('.tr-block').textContent()).includes('施工架') && await myTr.locator('.tr-path').count() === 0 && await myTr.locator('.items-full').count() === 0,
-       'test report: applicant sees the report but not the NAS path');
+    ok((await myTr.locator('.tr-block').textContent()).includes('2025.06.20') && await myTr.locator('.tr-path').count() === 0,
+       'test report: applicant sees the report and date but not file locations');
     await pt.context().close();
 
-    // 文管：待發放卡片直接顯示網路磁碟路徑，可以複製
+    // 文管：待發放卡片列出每個檔案（中文、中文（發票章）、英文）的完整位置，可以複製
     await pool.query(`update public.requests set status = '待文管發放', stage1_result = '已核准', stage2_result = '已核准', stage1_at = now(), stage2_at = now() where id = $1`, [trReq.id]);
     const pd = await openAs(DCC, PAGE + '?tab=issue');
     const dTr = pd.locator('#issue-list .request-item', { hasText: trReq.doc_no });
-    await dTr.locator('.tr-quick .tr-path').waitFor();
-    ok((await dTr.locator('.tr-quick .tr-path code').textContent()).startsWith('\\\\Sucoot-rs1619\\管理部-新\\開發部\\材質及測試資料\\') &&
-       await dTr.locator('.tr-quick .copy-btn').isVisible(), 'test report: dcc sees the NAS path with a copy button');
+    await dTr.locator('.tr-quick .tr-path').first().waitFor();
+    const labels = await dTr.locator('.tr-quick .tr-file-label').allTextContents();
+    const firstPath = await dTr.locator('.tr-quick .tr-path code').first().textContent();
+    ok(labels.join(',') === '中文,中文（發票章）,英文' && firstPath === BASE + '\\示範施工架48.6\\2025.06.20 48.6圓盤系統施工架(STK500)\\2025.06.20 φ48.6施工架(1.8x1.8m)-中文.pdf' &&
+       await dTr.locator('.tr-quick .copy-btn').count() === 3, 'test report: dcc sees each file with its full path and a copy button');
     if (process.env.SHOT_DIR) await dTr.screenshot({ path: process.env.SHOT_DIR + '/test-report-dcc.png' });
     await pool.query(`update public.requests set status = '已撤回' where id = $1`, [trReq.id]);
     await pd.context().close();
 
-    // 系統管理員：測試報告清單（含路徑）可以新增、停用
-    const pm = await openAs(ADM, PAGE + '?tab=admin');
-    await pm.click('#admin-tab-products');
-    await pm.waitForSelector('#trm-list .trm-row');
-    ok(await pm.locator('#trm-list .trm-row').count() === 2 && (await pm.textContent('#trm-list')).includes('\\\\Sucoot-rs1619'), 'test report: admin sees the list with paths');
-    await pm.click('#trm-add');
-    await pm.fill('.trm-editing .trm-category', '支撐架');
-    await pm.fill('.trm-editing .trm-name', '示範委外支撐架');
-    await pm.fill('.trm-editing .trm-source', '示範實驗室');
-    await pm.fill('.trm-editing .trm-path', '\\\\nas\\示範');
-    await pm.click('.trm-editing .trm-save');
-    await pm.waitForFunction(() => document.querySelectorAll('#trm-list .trm-row').length === 3);
-    ok((await pool.query(`select count(*)::int n from public.test_reports where name = '示範委外支撐架' and active`)).rows[0].n === 1, 'test report: admin adds a report');
-    if (process.env.SHOT_DIR) await pm.locator('#trm-block').screenshot({ path: process.env.SHOT_DIR + '/test-report-admin.png' });
-    const newRow = pm.locator('#trm-list .trm-row', { hasText: '示範委外支撐架' });
+    // 系統管理員：清單裡也能手動新增、停用
+    const pm2 = await openAs(ADM, PAGE + '?tab=admin');
+    await pm2.click('#admin-tab-products');
+    await pm2.waitForSelector('#trm-list .trm-row');
+    ok(await pm2.locator('#trm-list .trm-row').count() === 5 && (await pm2.textContent('#trm-list')).includes('3 個檔案'), 'test report: admin list shows imported and manual reports');
+    await pm2.click('#trm-add');
+    await pm2.fill('.trm-editing .trm-category', '支撐架');
+    await pm2.fill('.trm-editing .trm-name', '示範委外支撐架');
+    await pm2.fill('.trm-editing .trm-source', '示範實驗室');
+    await pm2.fill('.trm-editing .trm-path', '\\\\nas\\示範');
+    await pm2.click('.trm-editing .trm-save');
+    await pm2.waitForFunction(() => !document.querySelector('#trm-list .trm-editing') && document.querySelectorAll('#trm-list .trm-row').length === 6);
+    ok((await pool.query(`select count(*)::int n from public.test_reports where name = '示範委外支撐架' and active`)).rows[0].n === 1, 'test report: admin adds a report by hand');
+    const newRow = pm2.locator('#trm-list .trm-row', { hasText: '示範委外支撐架' });
     await newRow.locator('.trm-edit').click();
-    await pm.locator('.trm-editing .trm-active .switch').uncheck();
-    await pm.click('.trm-editing .trm-save');
-    await pm.waitForSelector('#trm-list .trm-row.is-off');
+    await pm2.locator('.trm-editing .trm-active .switch').uncheck();
+    await pm2.click('.trm-editing .trm-save');
+    await pm2.waitForSelector('#trm-list .trm-row.is-off');
     ok((await pool.query(`select active from public.test_reports where name = '示範委外支撐架'`)).rows[0].active === false, 'test report: admin deactivates a report');
-    await pm.context().close();
+    await pm2.context().close();
   }
 
   for (const w of [320, 375, 414, 768, 1024, 1280, 1440]) {

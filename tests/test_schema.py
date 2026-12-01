@@ -469,6 +469,39 @@ ok(val(f"select items || '|' || material_note from requests where doc_no = '{DMI
 ok(val(f"select material_note from export_requests() where doc_no = '{DM}'", U['devmgr']) == '平面調整座材質證明' and val(f"select coalesce(nullif(items, ''), '-') from export_requests() where doc_no = '{DM}'", U['devmgr']) == '-', 'material: export has 材質證明需求 column, 品號 empty')
 ok(val("select count(*) from jsonb_array_elements(dashboard_data()->'top_items') x where x->>'part' in ('材質證明', '測試報告')", U['devmgr']) == '0', 'material: not counted as a 品號 on the dashboard')
 
+# 測試報告資料庫（021）：匯入、最新版、搜尋與篩選、檔案位置
+TRROWS = """[
+ {"source_key":"2025-06-20|施工架|A|1","category":"施工架","name":"φ48.6 圓盤系統施工架 1.8×1.8m（STK500）","kind":"架體試驗","dia":48.6,"sizes":["1.8×1.8"],"material":"STK500","variants":[],"test_date":"2025-06-20","spec_key":"施工架|48.6|1.8×1.8|STK500","files":[{"label":"中文","rel_path":"示範施工架\\\\2025.06.20\\\\中文.pdf"},{"label":"英文","rel_path":"示範施工架\\\\2025.06.20\\\\英文.pdf"}]},
+ {"source_key":"2018-05-22|施工架|A|1","category":"施工架","name":"φ48.6 圓盤系統施工架 1.8×1.8m（STK500）","kind":"架體試驗","dia":48.6,"sizes":["1.8×1.8"],"material":"STK500","variants":[],"test_date":"2018-05-22","spec_key":"施工架|48.6|1.8×1.8|STK500","files":[{"label":"中文","rel_path":"示範施工架\\\\2018.05.22\\\\中文.pdf"}]},
+ {"source_key":"2025-09-16|支撐架|B|1","category":"支撐架","name":"φ60.2 圓盤系統支撐架 1.8×1.5m（STK540）","kind":"架體試驗","dia":60.2,"sizes":["1.8×1.5"],"material":"STK540","variants":["力固"],"test_date":"2025-09-16","spec_key":"支撐架|60.2|1.8×1.5|STK540|力固","files":[{"label":"中文","rel_path":"示範支撐架\\\\2025.09.16\\\\中文.pdf"}]},
+ {"source_key":"2019-07-08|施工架|C|1","category":"施工架","name":"φ48.6 圓盤系統施工架 1.829×1.5m（STK500）","kind":"架體試驗","dia":48.6,"sizes":["1.829×1.5"],"material":"STK500","variants":[],"test_date":"2019-07-08","spec_key":"施工架|48.6|1.829×1.5|STK500","restricted":"僅提供給示範客戶","files":[{"label":"報告","rel_path":"示範施工架\\\\2019.07.08\\\\報告.pdf"}]}
+]"""
+expect_err(f"select admin_import_test_reports('C:\\示範\\報告', '{TRROWS}'::jsonb)", U['app'], '只有系統管理員', 'test library: only admins import')
+ok(val(f"select admin_import_test_reports('C:\\示範\\報告', '{TRROWS}'::jsonb)->>'added'", U['admin']) == '4', 'test library: admin imports reports')
+ok(val(f"select admin_import_test_reports('C:\\示範\\報告', '{TRROWS}'::jsonb)::text", U['admin']) == '{"added": 0, "updated": 4, "deactivated": 0}', 'test library: re-import updates by source key')
+ok(val("select active::text || '|' || note from test_reports where source_key = '2019-07-08|施工架|C|1'", role=None) == 'false|僅提供給示範客戶', 'test library: restricted report imported but inactive')
+def trs(args, uid=None):
+    return val(f"select coalesce(string_agg((x->>'year') || ':' || (x->>'is_latest'), ',' order by ord), '-') from jsonb_array_elements(search_test_reports({args})) with ordinality as e(x, ord) where x->>'category' <> '施工架' or x->>'name' like '%1.8×1.8m%'", uid or U['app'])
+ok(trs("p_q => '施工架 1.8x1.8'") == '2025:true,2018:false', 'test library: same spec newest first, older still found with year')
+ok(trs("p_q => '1.8×1.8 2018'") == '2018:false', 'test library: search by year finds the older version')
+ok(val("select jsonb_array_length(search_test_reports(p_q => '1.5x1.8'))", U['app']) == '1', 'test library: size typed either way round (1.5x1.8 = 1.8×1.5)')
+ok(val("select search_test_reports(p_category => '支撐架', p_material => 'STK540')->0->>'name'", U['app']) == 'φ60.2 圓盤系統支撐架 1.8×1.5m（STK540）', 'test library: filter by 架體 and 材質')
+ok(val("select jsonb_array_length(search_test_reports(p_dia => 60.2, p_size => '1.8×1.8'))", U['app']) == '0', 'test library: filters combine')
+ok(val("select jsonb_array_length(search_test_reports(p_q => '示範客戶'))", U['app']) == '0', 'test library: inactive (restricted) reports not searchable')
+ok(val("select (test_report_filters()->'sizes')::text", U['app']).startswith('["1.8×1.8", "1.8×1.5"') and val("select (test_report_filters()->'materials') ? 'STK540'", U['app']) == 't', 'test library: filter options from active reports')
+INACT = str(uuid.uuid4())
+val(f"insert into auth.users values ('{INACT}'); insert into profiles (id, line_user_id, display_name, active) values ('{INACT}', 'U{uuid.uuid4().hex}', '示範未開通', false)", role=None)
+expect_err("select search_test_reports('x')", INACT, '請先登入並開通', 'test library: inactive users cannot search')
+expect_err("select files from test_reports", U['app'], 'permission denied', 'test library: file list hidden from users')
+TRID = val("select id from test_reports where source_key = '2025-06-20|施工架|A|1'", role=None)
+GOT = val(f"select files->1->>'path' from test_report_paths() where id = {TRID}", U['dcc1'])
+ok(GOT == 'C:\\示範\\報告\\示範施工架\\2025.06.20\\英文.pdf', 'test library: dcc sees full file paths (folder + relative path): ' + GOT)
+expect_err("select test_report_base()", U['app'], '只有文管與系統管理員', 'test library: folder hidden from applicants')
+DLIB = val(tr_submit("'測試報告'", '[]', f"array[{TRID}]::smallint[]"), U['app'])
+ok(val(f"select t.test_date::text from request_test_reports t join requests r on r.id = t.request_id where r.doc_no = '{DLIB}'", U['app']) == '2025-06-20', 'test library: request keeps the report test date')
+ok(val(f"select admin_import_test_reports('C:\\示範\\報告', '[{{\"source_key\":\"2025-06-20|施工架|A|1\",\"category\":\"施工架\",\"name\":\"φ48.6 圓盤系統施工架 1.8×1.8m（STK500）\",\"spec_key\":\"施工架|48.6|1.8×1.8|STK500\",\"test_date\":\"2025-06-20\",\"sizes\":[\"1.8×1.8\"],\"dia\":48.6,\"material\":\"STK500\"}}]'::jsonb, true)->>'deactivated'", U['admin']) == '2', 'test library: import can deactivate reports missing from the list')
+ok(trs("p_q => '施工架 1.8x1.8'") == '2025:true', 'test library: deactivated old version no longer listed')
+
 # 自動記錄畫面錯誤（015）
 ok(val("select log_client_error('無法連線到伺服器', 'TypeError: Failed to fetch', '27', 'index', '我的申請', 'Mozilla/5.0 (iPhone)')", U['app']) == 't', 'client error: logged by a user')
 ok(val("select log_client_error('登入失敗：LINE 登入已過期', null, '27', 'index', null, 'x')", None, role='anon') == 't', 'client error: logged before sign-in (anon)')

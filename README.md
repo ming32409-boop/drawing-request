@@ -47,11 +47,12 @@ Supabase secret key、LINE Channel secret、Channel access token **不可以**�
 16. `supabase/016_dcc_away.sql`（文管休假模式：`set_away`；休假中的文管不收待發放通知）
 17. `supabase/017_backup.sql`（自動備份：`create_backup_token`、`backup_status`、`backup_export`）
 18. `supabase/018_backup_export_sheet.sql`（看板匯出與備份共用 `_export_rows`；備份多附申請概況；LINE 通知帶出需求格式）
-23. `supabase/023_launch_fixes.sql`（查詢頁帶出材質證明需求與測試報告、可用報告名稱與需求文字搜尋；停用 019 的兩筆資料夾型報告）
-22. `supabase/022_test_report_latest.sql`（測試報告「最新」改成逐個尺寸判斷）
-21. `supabase/021_test_report_library.sql`（測試報告資料庫：搜尋 `search_test_reports`、篩選 `test_report_filters`、匯入 `admin_import_test_reports`、檔案位置 `test_report_paths`）
-20. `supabase/020_material_note.sql`（材質證明需求說明 `requests.material_note`；匯出多一欄「材質證明需求」）
 19. `supabase/019_test_reports.sql`（測試報告清單 `test_reports`、每張申請選的報告 `request_test_reports`；`submit_request_items` 加測試報告參數；匯出多一欄「測試報告」）
+20. `supabase/020_material_note.sql`（材質證明需求說明 `requests.material_note`；匯出多一欄「材質證明需求」）
+21. `supabase/021_test_report_library.sql`（測試報告資料庫：搜尋 `search_test_reports`、篩選 `test_report_filters`、匯入 `admin_import_test_reports`、檔案位置 `test_report_paths`）
+22. `supabase/022_test_report_latest.sql`（測試報告「最新」改成逐個尺寸判斷）
+23. `supabase/023_launch_fixes.sql`（查詢頁帶出材質證明需求與測試報告、可用報告名稱與需求文字搜尋；停用 019 的兩筆資料夾型報告）
+24. `supabase/024_product_fuzzy_search.sql`（搜尋產品改模糊搜尋：忽略大小寫、全形半形、空白與符號；完全找不到時列出只差一個字的「相近」產品）
 
 ### 資料庫重點
 - 未登入的訪客沒有任何權限。

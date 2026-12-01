@@ -437,6 +437,32 @@ function runAppsScript(token) {
   await card0.locator('.item-search').press('Enter');
   ok(await card0.locator('.item-code').inputValue() === 'AB-CD-123456-1' && await card0.locator('.item-name').inputValue() === '示範固定座 φ20x40mm' &&
      (await card0.locator('.item-src').textContent()) === '產品主檔', 'picking a product fills code and name');
+  // 模糊搜尋＋手機：少打符號也找得到；打錯一個字標「相近」；收起鍵盤列表還在；點外面關閉；
+  // 搜尋框在畫面底部時列表會捲到看得到的地方；中文 1 個字就能搜；點一下選取
+  const s0 = card0.locator('.item-search'), lb0 = card0.locator('.combo-list');
+  const codes0 = async () => (await card0.locator('.combo-option .opt-code').allTextContents()).join();
+  await s0.fill('dw002');
+  await p.waitForFunction(() => document.querySelector('#item-list .item-card .combo-option .opt-code')?.textContent === 'DW-002');
+  ok(await codes0() === 'DW-002' && await card0.locator('.opt-fuzzy').count() === 0, 'fuzzy search: dw002 (no dash) finds DW-002');
+  await s0.fill('示範固訂座');
+  await card0.locator('.opt-fuzzy').first().waitFor();
+  ok(await codes0() === 'AB-CD-123456-1' && (await card0.locator('.combo-note').textContent()).includes('相近'), 'fuzzy search: a typo shows 相近 results');
+  if (process.env.SHOT_DIR) await card0.screenshot({ path: process.env.SHOT_DIR + '/d-items-fuzzy.png' });
+  await s0.evaluate(e => e.blur());
+  await p.waitForTimeout(200);
+  ok(await lb0.isVisible() && (await s0.getAttribute('aria-expanded')) === 'true', 'mobile: closing the keyboard keeps the list open');
+  await p.locator('.items-hint').tap();
+  ok(await lb0.isHidden(), 'mobile: tapping outside closes the list');
+  await s0.evaluate(e => window.scrollBy(0, e.getBoundingClientRect().bottom - window.innerHeight + 4));
+  await s0.fill('座');
+  await card0.locator('.combo-option').first().waitFor();
+  ok(await lb0.evaluate(e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight + 1 && r.height >= 60; }),
+     'mobile: list near the bottom of the screen is scrolled into view');
+  ok(await codes0() === 'AB-CD-123456-1', 'search: one Chinese character is enough');
+  await card0.locator('.combo-option').first().tap();
+  ok(await card0.locator('.item-code').inputValue() === 'AB-CD-123456-1' && await lb0.isHidden() &&
+     await card0.locator('.item-note').evaluate(e => e === document.activeElement), 'mobile: tapping a result picks it');
+
   await p.click('#item-add');
   const card1 = p.locator('#item-list .item-card').nth(1);
   await card1.locator('.item-search').fill('ZZ-不存在');

@@ -18,10 +18,10 @@
   var ROLE_NAME = { dev: "開發", sales: "業務", sup: "主管", chair: "董事長" };
 
   var S_SALES = "待業務確認", S_SUP = "待主管簽核", S_CHAIR = "待董事長批示",
-      S_DONE = "已簽認", S_RETURN = "退回修改", S_VETO = "主管否決";
+      S_DONE = "已簽認", S_RETURN = "退回修改", S_VETO = "主管否決", S_CANCEL = "業務取消";
   var BADGE = {};
   BADGE[S_SALES] = "s-review"; BADGE[S_SUP] = "s-review"; BADGE[S_CHAIR] = "s-review";
-  BADGE[S_RETURN] = "s-issue"; BADGE[S_DONE] = "s-done"; BADGE[S_VETO] = "s-rejected";
+  BADGE[S_RETURN] = "s-issue"; BADGE[S_DONE] = "s-done"; BADGE[S_VETO] = "s-rejected"; BADGE[S_CANCEL] = "s-withdrawn";
 
   var ACK_TITLE = "機密圖面管制通知";
   var ACK_BODY = "本圖面屬本公司機密管制文件，僅供內部開發確認及簽核使用，未經授權，嚴禁擅自複製、轉傳或對外揭露。";
@@ -268,6 +268,23 @@
     var w = im.width * s, h = im.height * s;
     x.drawImage(im, bx + (bw - w) / 2, by + (bh - h) / 2, w, h);
   }
+  function closedStamp(c) {
+    if (c.status === S_CANCEL) return { title: "業務取消此開發", at: c.sign.cancel.at };
+    if (c.status === S_VETO) return { title: "主管否決", at: c.sign.sup.at };
+    return null;
+  }
+  function drawStamp(x, st, cx, cy, size) {
+    if (!st) return;
+    x.save(); x.translate(cx, cy); x.rotate(-0.12);
+    x.font = "700 " + size + "px " + SANS;
+    var w = x.measureText(st.title).width + size * 1.2, h = size * 2.3;
+    x.strokeStyle = "rgba(190, 30, 30, 0.85)"; x.fillStyle = "rgba(190, 30, 30, 0.85)"; x.lineWidth = Math.max(3, size / 9);
+    x.strokeRect(-w / 2, -h / 2, w, h);
+    x.textAlign = "center"; x.textBaseline = "middle";
+    x.fillText(st.title, 0, -size * 0.25);
+    x.font = Math.round(size * 0.45) + "px " + SANS; x.fillText(fmtDay(st.at), 0, size * 0.72);
+    x.restore();
+  }
   function drawingCanvas(c) {
     var ps = [loadImg(c.drawing.dataUrl)].concat(CELLS.map(function (k) { return loadImg(c.sign[k] && c.sign[k].img); }));
     return Promise.all(ps).then(function (r) {
@@ -290,6 +307,7 @@
         x.fillStyle = INK; x.font = Math.max(10, Math.round(ch * 0.13)) + "px " + SANS; x.textAlign = "center"; x.textBaseline = "alphabetic";
         var d = new Date(s.at); x.fillText(d.getFullYear() + "/" + pad(d.getMonth() + 1) + "/" + pad(d.getDate()), cx + cw / 2, cy + ch * 0.95);
       });
+      drawStamp(x, closedStamp(c), cv.width / 2, cv.height * 0.12, Math.round(cv.width / 26));
       return cv;
     });
   }
@@ -345,7 +363,7 @@
       text(x, "產品修改、樣品開發紀錄表", W / 2, 84, { size: 34, align: "center" });
       text(x, "申請人:", L, 142, { size: 24 }); hline(x, L + 90, L + 330, 158, 1.2);
       val(x, (person(c.salesId) || {}).name || "", L + 100, 142, { size: 23 });
-      text(x, d.getFullYear() + "　年　" + pad(d.getMonth() + 1) + "　月　" + pad(d.getDate()) + "　日", 640, 142, { size: 22 });
+      text(x, d.getFullYear() + "  年  " + pad(d.getMonth() + 1) + "  月  " + pad(d.getDate()) + "  日", 610, 142, { size: 22 });
       text(x, "NO", 900, 142, { size: 22 }); hline(x, 940, R, 158, 1.2); val(x, c.no, 948, 142, { size: 20 });
 
       var T0 = 172;
@@ -437,12 +455,14 @@
       else text(x, "　　年　　月　　日", 170, cy, { size: 21 });
       text(x, "開發課:", 560, cy, { size: 22 }); drawFit(x, im[2], 640, cy - 36, 200, 70);
       text(x, "業務確認:", 880, cy, { size: 22 }); drawFit(x, im[3], 985, cy - 36, 195, 70);
+      drawStamp(x, closedStamp(c), 236, 72, 30);
+      if (c.status === S_CANCEL) val(x, "取消原因：" + c.sign.cancel.reason, L, 1738, { size: 18, max: 1100 });
       return cv;
     });
   }
 
   function auditCanvas(c) {
-    var keys = ["design", "sales", "sup", "chair"].filter(function (k) { return c.sign[k]; });
+    var keys = ["design", "sales", "sup", "chair", "cancel"].filter(function (k) { return c.sign[k]; });
     return Promise.all(keys.map(function (k) { return loadImg(c.sign[k].img); })).then(function (ims) {
       var W = 1240, H = 1754, cv = mkCanvas(W, H), x = cv.getContext("2d");
       x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); x.strokeStyle = "#999";
@@ -458,7 +478,7 @@
         text(x, r.fileName + "　" + r.hash, L + 20, y, { size: 15, font: "ui-monospace,Menlo,monospace", color: "#444", max: 1080 }); y += 36;
       });
       y += 12; text(x, "簽名（版次 " + c.rev + "）", L, y, { size: 24, weight: 700, font: SANS }); y += 30;
-      var labels = { design: "設計／開發課", sales: "業務", sup: "業務主管", chair: "董事長" };
+      var labels = { design: "設計／開發課", sales: "業務", sup: "業務主管", chair: "董事長", cancel: "業務（取消此開發）" };
       keys.forEach(function (k, i) {
         var s = c.sign[k];
         x.strokeRect(L, y, 1100, 118);
@@ -468,6 +488,7 @@
         var extra = s.statement || "";
         if (k === "sup") extra = (s.decision || "") + (s.needChair ? "・需董事長批示" : "") + "　" + extra;
         if (k === "chair") extra = "批示：" + (s.note || "（無）");
+        if (k === "cancel") extra = "取消原因：" + s.reason;
         text(x, extra, L + 260, y + 90, { size: 17, font: SANS, color: "#444", max: 820 });
         y += 132;
       });
@@ -767,7 +788,7 @@
     fillWho();
     var u = me(), html = "";
     var all = state.cases.slice().sort(byNew);
-    var open = function (c) { return c.status !== S_DONE && c.status !== S_VETO; };
+    var open = function (c) { return c.status !== S_DONE && c.status !== S_VETO && c.status !== S_CANCEL; };
     if (u.role === "dev") {
       var f = ui.filter;
       var list = all.filter(function (c) { return f === "all" ? true : f === "open" ? open(c) : !open(c); });
@@ -960,12 +981,13 @@
     return '<ol class="p-steps">' + steps.map(function (s) {
       var sg = c.sign[s.k], cls = sg ? "done" : s.k === curKey ? "now" : "";
       if (s.k === "sup" && c.status === S_VETO) cls = "veto";
+      if (s.k === "sales" && c.status === S_CANCEL) { cls = "veto"; sg = c.sign.cancel; }
       var whoName = s.k === "sup" ? (c.supId ? person(c.supId).name : "業務找主管") : (person(s.who) || {}).name;
       return '<li class="' + cls + '"><span class="p-dot"></span><span class="p-step-label">' + s.label + '</span>' +
         '<span class="p-step-who">' + esc(whoName) + '</span>' +
         '<span class="p-step-time">' + (sg ? esc(fmt(sg.at)) : s.k === curKey ? "等待中" : "") + '</span></li>';
     }).join("") + '<li class="' + (c.status === S_DONE ? "done" : "") + '"><span class="p-dot"></span><span class="p-step-label">完成</span>' +
-      '<span class="p-step-who">' + (c.status === S_DONE ? "可交工固" : "") + '</span><span class="p-step-time">' + (c.closedAt && c.status === S_DONE ? esc(fmt(c.closedAt)) : "") + '</span></li></ol>';
+      '<span class="p-step-who">' + (c.status === S_DONE ? "可交工固" : c.status === S_CANCEL ? "已取消" : c.status === S_VETO ? "不開發" : "") + '</span><span class="p-step-time">' + (c.closedAt && c.status === S_DONE ? esc(fmt(c.closedAt)) : "") + '</span></li></ol>';
   }
 
   function renderDetail(c) {
@@ -1027,15 +1049,24 @@
       '<div class="ack-icon">' + SHIELD + '</div>' +
       '<h3 class="ack-title" id="ack-title">' + esc(ACK_TITLE) + '</h3>' +
       '<p class="ack-body">' + esc(ACK_BODY) + '</p>' +
-      '<label class="ack-check"><input type="checkbox" id="ack-ok"><span>' + esc(ACK_CHECK) + '</span></label>' +
+      '<div class="ack-choices" role="radiogroup" aria-label="請選擇">' +
+      '<label class="ack-check"><input type="radio" name="ack-choice" value="agree" id="ack-ok"><span>' + esc(ACK_CHECK) + '</span></label>' +
+      '<label class="ack-check ack-cancel"><input type="radio" name="ack-choice" value="cancel" id="ack-cancel"><span>取消此開發<small>客戶不需要了，不用看圖，直接取消（要寫原因並簽名）</small></span></label>' +
+      '</div>' +
       '<button type="button" class="primary ack-go" id="ack-go" disabled>確認並繼續</button>' +
       '<a class="ack-back" href="#">返回清單</a></div>';
     document.body.appendChild(bd); document.documentElement.classList.add("sheet-open");
-    var cb = $("#ack-ok", bd), btn = $("#ack-go", bd);
+    var cb = $("#ack-ok", bd), cc = $("#ack-cancel", bd), btn = $("#ack-go", bd);
     function close() { document.documentElement.classList.remove("sheet-open"); bd.remove(); }
-    cb.onchange = function () { btn.disabled = !cb.checked; };
+    function sync() {
+      btn.disabled = !cb.checked && !cc.checked;
+      btn.textContent = cc.checked ? "取消此開發" : "確認並繼續";
+      btn.className = (cc.checked ? "danger-solid" : "primary") + " ack-go";
+    }
+    cb.onchange = sync; cc.onchange = sync;
     $(".ack-back", bd).onclick = close;
     btn.onclick = function () {
+      if (cc.checked) { close(); askCancel(c); return; }
       if (!cb.checked) return;
       c.acks = (c.acks || []).concat({ by: state.me, at: Date.now(), rev: c.rev, text: ACK_CHECK });
       addEvent(c, "同意機密聲明", ACK_CHECK);
@@ -1103,7 +1134,8 @@
       inp("s-quote", "預計報價時間", f.quoteDate, "date") +
       '<label class="p-check p-statement"><input type="checkbox" id="s-ok"> 我已確認本圖面（版次 ' + c.rev + '）的尺寸與規格，同意依此圖製作。</label>' +
       '<div class="p-actions"><button type="button" class="secondary" id="s-return">需要修改</button>' +
-      '<button type="button" class="primary" id="s-sign">簽名確認</button></div></section>';
+      '<button type="button" class="primary" id="s-sign">簽名確認</button></div>' +
+      '<button type="button" class="p-link p-cancel-dev" id="s-cancel">取消此開發</button></section>';
   }
 
   function supPanel(c, sup, face) {
@@ -1136,16 +1168,23 @@
 
   function statusPanel(c) {
     var u = me(), body = "";
-    if (c.status === S_DONE || c.status === S_VETO) {
+    if (c.status === S_CANCEL) {
+      body = '<h3 class="p-h">業務取消此開發</h3>' +
+        '<div class="p-callout warn"><b>' + esc(pName(c.sign.cancel.by)) + '：</b>' + esc(c.sign.cancel.reason) + '</div>' +
+        '<p class="p-help">' + esc(fmtFull(c.sign.cancel.at)) + ' 手寫簽名取消。PDF 會蓋「業務取消此開發」章，留存備查。</p>' +
+        '<div class="p-actions"><button type="button" class="secondary" id="d-share">分享</button>' +
+        '<button type="button" class="primary" id="d-pdf">下載 PDF</button></div>';
+    } else if (c.status === S_DONE || c.status === S_VETO) {
       body = '<h3 class="p-h">' + (c.status === S_DONE ? "已簽認，可交工固製作" : "主管否決，本案不開發") + '</h3>' +
         (c.status === S_VETO ? '<p class="p-help">否決原因：' + esc(c.sign.sup.reason) + '</p>' : '<p class="p-help">已簽認 PDF 共 3 頁：紀錄表、圖面（含簽名）、簽核紀錄。</p>') +
-        '<div class="p-actions"><button type="button" class="secondary" id="d-share">分享（傳給工固）</button>' +
+        '<div class="p-actions"><button type="button" class="secondary" id="d-share">' + (c.status === S_DONE ? "分享（傳給工固）" : "分享") + '</button>' +
         '<button type="button" class="primary" id="d-pdf">下載 PDF</button></div>';
     } else if (c.status === S_RETURN) {
       var r = c.events.filter(function (e) { return e.action === "退回修改"; }).pop();
       body = '<h3 class="p-h">退回修改</h3><div class="p-callout warn"><b>' + esc(pName(r.by)) + '：</b>' + esc(r.note) + '</div>' +
         (u.role === "dev" ? '<div class="p-actions p-actions-1"><button type="button" class="primary" id="d-rev">上傳修改後的圖面</button></div>'
-          : '<p class="p-help">等開發改圖後會再通知你。</p>');
+          : '<p class="p-help">等開發改圖後會再通知你。</p>') +
+        (u.role === "sales" && c.salesId === u.id ? '<button type="button" class="p-link p-cancel-dev" id="s-cancel">取消此開發</button>' : "");
     } else {
       var waitWho = c.status === S_SALES ? pName(c.salesId) : c.status === S_SUP ? pName(c.supId) : "董事長";
       body = '<h3 class="p-h">等 ' + esc(waitWho) + (c.status === S_SALES ? " 確認" : c.status === S_SUP ? " 簽核" : " 批示") + '</h3>' +
@@ -1157,6 +1196,7 @@
   }
 
   function bindPanels(c, face) {
+    var sc = $("#s-cancel"); if (sc) sc.onclick = function () { askCancel(c); };
     // 業務
     var sSign = $("#s-sign");
     if (sSign) {
@@ -1276,6 +1316,33 @@
       var who = c.status === S_SALES ? person(c.salesId).name : c.status === S_SUP ? person(c.supId).name : "董事長";
       toast("已用 LINE 再提醒 " + who + " 一次（示範）");
     };
+  }
+
+  function askCancel(c) {
+    var quick = ["客戶不需要了", "客戶改用現有產品", "價格不符", "交期來不及"];
+    var bd = sheet("取消此開發？",
+      '<p class="sheet-body">取消後本案結案，不會再送主管，開發也會收到通知。請寫原因，下一步要手寫簽名。</p>' +
+      '<div class="p-chips p-chips-sheet">' + quick.map(function (q) { return '<button type="button" class="p-chip" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join("") + '</div>' +
+      '<textarea id="x-note" rows="3" placeholder="取消原因（必填）"></textarea>',
+      [{ label: "返回" }, {
+        label: "下一步：簽名", cls: "danger-solid", onClick: function (root) {
+          var t = $("#x-note", root), note = t.value.trim();
+          if (!note) { t.classList.add("invalid"); t.focus(); return false; }
+          setTimeout(function () {
+            signPad("取消此開發：" + me().name, "簽名確認取消 " + c.no + "（" + c.form.sampleName + "）").then(function (sig) {
+              if (!sig) return;
+              var now = Date.now();
+              c.sign.cancel = { img: sig, by: state.me, at: now, reason: note, method: "本人手機", statement: "本人確認取消此開發。" };
+              c.status = S_CANCEL; c.closedAt = now; ui.face = null;
+              addEvent(c, "業務取消", note);
+              save().then(function () { toast("已取消此開發，已用 LINE 通知開發 王小明（示範）"); ui.tab = "log"; renderDetail(c); });
+            });
+          }, 0);
+        }
+      }]);
+    $$("[data-q]", bd).forEach(function (b) {
+      b.onclick = function () { var t = $("#x-note", bd); t.value = (t.value ? t.value + "；" : "") + b.getAttribute("data-q"); t.classList.remove("invalid"); t.focus(); };
+    });
   }
 
   function askReturn(c, roleLabel, by) {

@@ -6,7 +6,7 @@
   var C = window.Common;
   var ctx, users = [], depts = [], openId = null;
   var productsActive = null;   // 產品主檔啟用中的筆數（null = 還沒讀到）
-  var msgEl, countEl, refreshBtn, searchEl;
+  var msgEl, refreshBtn, searchEl;
 
   var ROLES = [
     ["active", "啟用帳號", "停用後不能使用系統；過去的申請與簽核紀錄會保留。"],
@@ -36,8 +36,7 @@
     var pending = users.filter(function (u) { return !u.active; })
       .sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; });
     list.replaceChildren();
-    countEl.textContent = pending.length ? String(pending.length) : "";
-    countEl.hidden = !pending.length;
+    C.setTabCount("admin", pending.length);
     document.getElementById("admin-pending-n").textContent = pending.length ? String(pending.length) : "";
     box.hidden = !pending.length;
     pending.forEach(function (u) {
@@ -873,7 +872,6 @@
   function init(context) {
     ctx = context;
     msgEl = document.getElementById("admin-message");
-    countEl = document.getElementById("admin-count");
     refreshBtn = document.getElementById("admin-refresh");
     searchEl = document.getElementById("admin-search");
     document.querySelector('#tabs a[data-tab="admin"]').hidden = !canAdmin();

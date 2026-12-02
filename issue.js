@@ -3,7 +3,7 @@
   "use strict";
   var C = window.Common;
   var METHODS = ["Email", "雲端連結", "紙本或實體", "其他"];
-  var ctx, listEl, msgEl, refreshBtn, countEl;
+  var ctx, listEl, msgEl, refreshBtn;
 
   var FIELDS = [
     "id", "doc_no", "created_at", "status", "is_external", "department_id", "department_other",
@@ -210,10 +210,7 @@
     return li;
   }
 
-  function setCount(n) {
-    countEl.textContent = n > 0 ? String(n) : "";
-    countEl.hidden = n === 0;
-  }
+  function setCount(n) { C.setTabCount("issue", n); }
 
   async function load() {
     if (!canIssue()) return;
@@ -253,7 +250,6 @@
     listEl = document.getElementById("issue-list");
     msgEl = document.getElementById("issue-message");
     refreshBtn = document.getElementById("issue-refresh");
-    countEl = document.getElementById("issue-count");
     document.querySelector('#tabs a[data-tab="issue"]').hidden = !canIssue();
     refreshBtn.addEventListener("click", function () { C.hideMessage(msgEl); load(); });
     if (canIssue()) load();

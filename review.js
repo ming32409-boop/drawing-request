@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var C = window.Common;
-  var ctx, listEl, msgEl, refreshBtn, countEl;
+  var ctx, listEl, msgEl, refreshBtn;
   // 常用的駁回原因：點一下帶入，可以再補充。用字統一，看板的「常見駁回原因」也比較準
   var REASONS = ["用途說明不足，請補充", "品號或規格有誤，請確認", "需求格式不適當，請調整", "請先與部門主管確認需求"];
 
@@ -160,10 +160,7 @@
     return li;
   }
 
-  function setCount(n) {
-    countEl.textContent = n > 0 ? String(n) : "";
-    countEl.hidden = n === 0;
-  }
+  function setCount(n) { C.setTabCount("review", n); }
 
   async function load() {
     if (!canReview()) return;
@@ -212,7 +209,6 @@
     listEl = document.getElementById("review-list");
     msgEl = document.getElementById("review-message");
     refreshBtn = document.getElementById("review-refresh");
-    countEl = document.getElementById("review-count");
     document.querySelector('#tabs a[data-tab="review"]').hidden = !canReview();
     refreshBtn.addEventListener("click", function () { C.hideMessage(msgEl); load(); });
     if (canReview()) load();

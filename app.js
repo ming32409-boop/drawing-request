@@ -117,6 +117,7 @@
       document.getElementById("tabs").hidden = false;
       ready = true;
       route();
+      offerBadge();
     } catch (err) {
       console.error(err);
       var why = C.describeError(err);
@@ -124,6 +125,39 @@
       C.showMessage(statusEl, "error", "登入失敗：" + why);
       retryBtn.hidden = false;
     }
+  }
+
+  // iPhone 主畫面 App：要先允許通知，App 圖示才會顯示待辦數字。只問一次，可以選「不用了」。
+  // 通知照舊用 LINE 傳，這裡只是讓圖示能顯示數字。
+  function offerBadge() {
+    var nav = window.navigator, ua = nav.userAgent;
+    var ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && nav.maxTouchPoints > 1);
+    if (!ios || !nav.setAppBadge || !("Notification" in window) || window.Notification.permission !== "default") return;
+    if (!window.DrawingAuth.isStandalone() || C.store.get("badge-offer-done")) return;
+    var box = C.el("div", "badge-offer");
+    box.setAttribute("role", "region");
+    box.setAttribute("aria-label", "App 圖示數字");
+    var text = C.el("div", "badge-offer-text");
+    text.appendChild(C.el("p", "badge-offer-title", "讓 App 圖示顯示待辦數字？"));
+    text.appendChild(C.el("p", "badge-offer-sub", "iPhone 會先詢問是否允許通知，請按「允許」。通知一樣用 LINE 傳送，不會多收訊息。"));
+    box.appendChild(text);
+    var actions = C.el("div", "badge-offer-actions");
+    var yes = C.el("button", "primary small", "開啟");
+    var no = C.el("button", "secondary small", "不用了");
+    yes.type = no.type = "button";
+    actions.appendChild(yes);
+    actions.appendChild(no);
+    box.appendChild(actions);
+    function done() { C.store.set("badge-offer-done", true); box.remove(); }
+    yes.addEventListener("click", async function () {
+      yes.disabled = no.disabled = true;
+      try { await window.Notification.requestPermission(); } catch (e) { /* 使用者關掉視窗 */ }
+      done();
+      C.refreshBadge();
+    });
+    no.addEventListener("click", done);
+    var main = document.querySelector("main");
+    main.insertBefore(box, main.firstChild);
   }
 
   // 切到別的 App 超過 1 分鐘再回來：重新載入目前分頁與待辦數字（主畫面 App 不會自己重新整理）。
@@ -140,6 +174,7 @@
     if (window.IssueQueue.canIssue() && !busy("view-issue")) window.IssueQueue.load();
     if (window.AdminPanel.canAdmin()) window.AdminPanel.load();
     if (current === "mine") window.MyRequests.load();
+    else window.MyRequests.checkUpdates();
     if (current === "search") window.SearchPanel.load();
   }
   C.onReturn(refreshOnReturn, 60 * 1000);

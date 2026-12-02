@@ -99,7 +99,7 @@ function ok(cond, msg) {
   await page.locator(".p-sec").first().locator(".p-card").first().click();
   await page.waitForSelector(".ack-backdrop");
   ok(true, "按返回清單後再打開，仍要先同意");
-  await page.click(".ack-check");
+  await page.click(".ack-check:not(.ack-cancel)");
   await page.click("#ack-go");
   await page.waitForSelector("#s-sign");
   ok(await page.locator(".p-preview, .p-loading").count() === 1, "同意後顯示圖面與資料欄");
@@ -173,7 +173,7 @@ function ok(cond, msg) {
   await page.click("#f-go"); await sign();
   await as("s2");
   await page.locator(".p-sec").first().locator(".p-card").first().click();
-  await page.click(".ack-check");
+  await page.click(".ack-check:not(.ack-cancel)");
   await page.click("#ack-go");
   await page.click("#s-return");
   await page.click('.sheet .primary');
@@ -197,6 +197,45 @@ function ok(cond, msg) {
   await page.click('[data-tab="log"]');
   ok(await page.locator(".p-void").count() === 1, "舊版的設計簽名列為作廢（業務是退回、沒有簽）");
   await shot("rev2-log");
+
+  // 取消此開發（從機密聲明直接取消）
+  await as("s2");
+  await page.locator(".p-sec").first().locator(".p-card").first().click();
+  await page.waitForSelector("#s-sign");
+  ok(await page.locator("#s-cancel").count() === 1, "業務填表畫面有「取消此開發」");
+  await as("dev1");
+  await page.click("#btn-new");
+  await page.click("#f-sample");
+  await page.waitForSelector("#f-place:not([hidden])");
+  await page.selectOption("#f-sales", "s3");
+  await page.fill("#f-name", "取消測試");
+  await page.click("#f-go"); await sign();
+  await as("s3");
+  await page.locator(".p-sec").first().locator(".p-card").first().click();
+  await page.waitForSelector(".ack-backdrop");
+  ok(await page.locator("#ack-cancel").count() === 1, "機密聲明多一個「取消此開發」選項");
+  await page.click(".ack-cancel");
+  ok(await page.locator("#ack-go").innerText() === "取消此開發" && !(await page.locator("#ack-go").isDisabled()), "勾取消後按鈕變成「取消此開發」");
+  await shot("ack-cancel");
+  await page.click("#ack-go");
+  await page.waitForSelector(".sheet #x-note");
+  await page.click(".sheet .danger-solid");
+  ok(await page.locator("#x-note.invalid").count() === 1, "取消一定要寫原因");
+  await page.click('.sheet [data-q="客戶不需要了"]');
+  await page.click(".sheet .danger-solid");
+  await page.waitForSelector(".sig-ov");
+  ok(true, "取消要手寫簽名");
+  await sign();
+  ok(await isStatus("業務取消"), "取消後狀態是「業務取消」");
+  ok(await page.locator(".p-log").first().innerText().then((t) => t.includes("業務取消") && t.includes("客戶不需要了")), "取消原因寫進簽核紀錄");
+  const [dl2] = await Promise.all([page.waitForEvent("download"), page.click("#d-pdf")]);
+  const p2 = path.join(path.dirname(pdfPath), "cancel.pdf"); await dl2.saveAs(p2);
+  ok((fs.readFileSync(p2).toString("latin1").match(/\/Type \/Page /g) || []).length === 3, "取消的案子也能下載 3 頁 PDF 留存");
+  await as("dev1");
+  await page.click('[data-f="open"]');
+  ok(await page.locator(".p-card").filter({ hasText: "取消測試" }).count() === 0, "開發的「進行中」不再列出已取消的案子");
+  await page.click('[data-f="closed"]');
+  ok(await page.locator(".p-card").filter({ hasText: "取消測試" }).count() === 1, "「已結案」列出已取消的案子");
 
   ok(errors.length === 0, "頁面沒有 JavaScript 錯誤" + (errors.length ? "：" + errors.join("; ") : ""));
   await browser.close();

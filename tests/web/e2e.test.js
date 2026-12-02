@@ -472,6 +472,12 @@ function runAppsScript(token) {
   ok(await card0.locator('.item-code').inputValue() === 'AB-CD-123456-1' && await lb0.isHidden() &&
      await card0.locator('.item-note').evaluate(e => e === document.activeElement), 'mobile: tapping a result picks it');
 
+  // 日期欄：iPhone Safari 的原生外觀會撐出卡片 → 改一般外觀，寬度不超過卡片
+  ok(await p.locator('#need_date').evaluate(e => {
+    const r = e.getBoundingClientRect(), c = e.parentElement.getBoundingClientRect();
+    return getComputedStyle(e).appearance === 'none' && r.right <= c.right + 0.5 && r.left >= c.left - 0.5;
+  }), 'need date: plain appearance, stays inside the card');
+
   await p.click('#item-add');
   const card1 = p.locator('#item-list .item-card').nth(1);
   await card1.locator('.item-search').fill('ZZ-不存在');

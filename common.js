@@ -511,6 +511,32 @@
       });
       return frag;
     },
+    // 分頁上的待辦數字（待我簽核、文管發放、管理設定、我的申請的新進度），
+    // 加總後顯示在 App 圖示角標與視窗標題，例如「(3) 圖面資料申請」
+    setTabCount: function (key, n) {
+      var C = window.Common;
+      n = Math.max(0, Number(n) || 0);
+      C._tabCounts[key] = n;
+      var el = document.getElementById(key + "-count");
+      if (el) { el.textContent = n ? String(n) : ""; el.hidden = !n; }
+      C.refreshBadge();
+    },
+    _tabCounts: {},
+    badgeTotal: function () {
+      var t = window.Common._tabCounts;
+      return Object.keys(t).reduce(function (s, k) { return s + t[k]; }, 0);
+    },
+    refreshBadge: function () {
+      var total = window.Common.badgeTotal();
+      var base = document.title.replace(/^\(\d+\) /, "");
+      document.title = total ? "(" + total + ") " + base : base;
+      // App 圖示角標：iPhone（加入主畫面、允許通知後）與電腦版 Chrome／Edge 支援；不支援就略過
+      var nav = window.navigator;
+      try {
+        var p = total ? (nav.setAppBadge && nav.setAppBadge(total)) : (nav.clearAppBadge && nav.clearAppBadge());
+        if (p && p.catch) p.catch(function () { /* 不支援或沒有權限 */ });
+      } catch (e) { /* 不支援就算了 */ }
+    },
     // 只存在這台手機上的小資料（草稿、上次選的部門）；瀏覽器不允許時就當作沒有
     store: {
       get: function (key) {

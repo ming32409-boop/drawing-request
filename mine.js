@@ -16,6 +16,36 @@
     "department:departments(name)",
   ].join(", ");
 
+  // ---------- 新進度（這台手機上記住每張單上次看到的狀態） ----------
+  // 狀態和上次看到的不同（主管核准、駁回、已發放…；自己撤回不算）就是「有新進度」，
+  // 分頁與 App 圖示角標顯示件數；打開「我的申請」看過就清掉。
+  // 第一次使用時，現有的單都當作看過；之後新送出的單，以「申請主管簽核中」為起點。
+  var FIRST_STATUS = "申請主管簽核中";
+  function seenKey() { return "mine-seen:" + ctx.profile.id; }
+  function updatedDocs(rows) {
+    var seen = C.store.get(seenKey());
+    if (!seen) { markSeen(rows); return {}; }
+    var out = {};
+    rows.forEach(function (r) {
+      if (r.status !== "已撤回" && r.status !== (seen[r.doc_no] || FIRST_STATUS)) out[r.doc_no] = true;
+    });
+    return out;
+  }
+  function markSeen(rows) {
+    var map = {};
+    rows.forEach(function (r) { map[r.doc_no] = r.status; });
+    C.store.set(seenKey(), map);
+  }
+  // 不在「我的申請」分頁時：只查單號與狀態，算出有幾張有新進度
+  async function checkUpdates() {
+    if (!ctx || !ctx.profile.active) return;
+    var res = await ctx.client.from("requests").select("doc_no, status")
+      .eq("applicant_id", ctx.profile.id)
+      .order("created_at", { ascending: false }).limit(LIMIT);
+    if (res.error) return;
+    C.setTabCount("mine", Object.keys(updatedDocs(res.data)).length);
+  }
+
   function row(dl, label, value) {
     if (value === null || value === undefined || value === "") return;
     dl.appendChild(C.el("dt", null, label));
@@ -98,6 +128,11 @@
     var top = C.el("div", "item-top");
     top.appendChild(C.el("span", "doc-no", r.doc_no));
     var flags = C.flags(r);
+    if (opts.updated) {
+      flags = flags || C.el("span", "item-flags");
+      flags.insertBefore(C.el("span", "badge new-badge", "有新進度"), flags.firstChild);
+      li.classList.add("is-updated");
+    }
     if (flags) top.appendChild(flags);
     top.appendChild(C.el("span", "badge status " + (C.STATUS_CLASS[r.status] || ""), r.status));
     head.appendChild(top);
@@ -189,9 +224,12 @@
         .order("created_at", { ascending: false }).limit(LIMIT);
       if (res.error) { C.showMessage(msgEl, "error", "無法載入：" + C.describeError(res.error)); return; }
       listEl.replaceChildren();
+      var updated = updatedDocs(res.data);
+      markSeen(res.data);
+      C.setTabCount("mine", 0);
       if (!res.data.length) { C.showEmpty(msgEl, "還沒有申請紀錄", "到「新增申請」填寫第一張，進度會顯示在這裡。"); return; }
       if (msgEl.classList.contains("info") || msgEl.classList.contains("empty-state")) C.hideMessage(msgEl);
-      res.data.forEach(function (r) { listEl.appendChild(renderItem(r)); });
+      res.data.forEach(function (r) { listEl.appendChild(renderItem(r, { updated: updated[r.doc_no] })); });
       C.revealDoc("mine", listEl, msgEl);
     } catch (err) {
       C.showMessage(msgEl, "error", "無法載入：" + C.describeError(err));
@@ -206,7 +244,8 @@
     msgEl = document.getElementById("mine-message");
     refreshBtn = document.getElementById("mine-refresh");
     refreshBtn.addEventListener("click", function () { C.hideMessage(msgEl); load(); });
+    if (location.hash !== "#mine") checkUpdates();
   }
 
-  window.MyRequests = { init: init, load: load, renderCard: renderItem };
+  window.MyRequests = { init: init, load: load, checkUpdates: checkUpdates, renderCard: renderItem };
 })();

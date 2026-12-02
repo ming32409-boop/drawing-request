@@ -738,3 +738,19 @@ label, legend {
 .trm-fields { display: grid; gap: 6px; }
 .trm-preview { padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); }
 .trm-list-title { margin: 4px 0 2px; font-size: var(--fs-body-md); font-weight: 600; }
+
+/* ---------- 我的申請：有新進度 ---------- */
+.badge.new-badge { background: var(--primary-soft); color: var(--primary); }
+.badge.new-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.request-item.is-updated { border-color: var(--primary); }
+
+/* ---------- iPhone：開啟 App 圖示數字 ---------- */
+.badge-offer {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+  margin: 0 0 18px; padding: 14px 16px; border-radius: var(--r-lg);
+  background: var(--surface); border: 1px solid var(--line); animation: rise 0.3s var(--ease) both;
+}
+.badge-offer-text { flex: 1 1 14em; min-width: 0; }
+.badge-offer-title { font-weight: 600; color: var(--ink); }
+.badge-offer-sub { margin-top: 2px; font-size: var(--fs-small); color: var(--ink-3); }
+.badge-offer-actions { display: flex; gap: 8px; margin-left: auto; }

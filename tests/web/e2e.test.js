@@ -326,6 +326,14 @@ function runAppsScript(token) {
       await card.locator('.item-note').fill(items[k][2] || '');
     }
   }
+  // App 圖示角標：記下最後設定的數字；iPhone 通知權限可以模擬
+  const BADGE = `window.__badge = null; window.__permAsked = 0;
+    navigator.setAppBadge = n => { window.__badge = n; return Promise.resolve(); };
+    navigator.clearAppBadge = () => { window.__badge = 0; return Promise.resolve(); };
+    if (window.Notification) {
+      Object.defineProperty(Notification, 'permission', { configurable: true, get: () => localStorage.getItem('__perm') || 'default' });
+      Notification.requestPermission = async () => { window.__permAsked++; localStorage.setItem('__perm', 'granted'); return 'granted'; };
+    }`;
   const b = await chromium.launch();
   const ctx = await b.newContext({ ...devices['iPhone 13'], ...RM });
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: PAGE.replace(/\/$/, '') });
@@ -334,6 +342,7 @@ function runAppsScript(token) {
   await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
   await ctx.route(SB + '/**', api);
   await ctx.addInitScript(AUTO_SHEET);
+  await ctx.addInitScript(BADGE);
   const p = await ctx.newPage();
   p.on('pageerror', e => ok(false, 'page error ' + e));
   const dialogs = [];
@@ -587,6 +596,22 @@ function runAppsScript(token) {
   await p.waitForFunction(d => [...document.querySelectorAll('.request-item')].some(li => li.textContent.includes(d) && li.textContent.includes('核發主管簽核中')), doc2);
   const it2 = p.locator('.request-item', { hasText: doc2 });
   ok((await it2.locator('.progress li').evaluateAll(l => l.map(x => x.className).join(','))) === 'done,done,current,todo', 'progress stepper: waiting for issuer');
+  ok(await it2.locator('.new-badge').textContent() === '有新進度' && await it2.evaluate(e => e.classList.contains('is-updated')) &&
+     await p.locator('#mine-list .new-badge').count() === 1, 'mine: a status change is marked 有新進度 (withdrawn ones are not)');
+  ok(await p.locator('#mine-count').isHidden() && await p.evaluate(() => window.__badge) === 0 && !(await p.title()).startsWith('('),
+     'mine: viewing the list clears the count and the app badge');
+  // 不在「我的申請」時：有新進度 → 分頁數字、視窗標題、App 圖示角標
+  await p.evaluate(d => { const k = Object.keys(localStorage).find(x => x.startsWith('mine-seen:')); const m = JSON.parse(localStorage.getItem(k)); m[d] = '申請主管簽核中'; localStorage.setItem(k, JSON.stringify(m)); }, doc2);
+  await p.click('#tabs a[data-tab="new"]');
+  await p.evaluate(() => window.MyRequests.checkUpdates());
+  await p.waitForSelector('#mine-count:not([hidden])');
+  ok(await p.textContent('#mine-count') === '1' && await p.evaluate(() => window.__badge) === 1 && (await p.title()).startsWith('(1) '),
+     'mine: unseen progress shows on the tab, title and app badge');
+  if (process.env.SHOT_DIR) await p.locator('#tabs').screenshot({ path: process.env.SHOT_DIR + '/tabs-count.png' });
+  await p.click('#tabs a[data-tab="mine"]');
+  await p.waitForSelector('#mine-list .new-badge');
+  if (process.env.SHOT_DIR) await it2.screenshot({ path: process.env.SHOT_DIR + '/mine-updated.png' });
+  ok(await p.locator('#mine-count').isHidden() && await p.evaluate(() => window.__badge) === 0, 'mine: opening 我的申請 marks it seen');
   await it2.locator('.item-head').click();
   await it2.locator('.timeline li').nth(1).waitFor();
   ok((await it2.locator('.timeline').textContent()).includes('第一關 核准｜示範主管'), 'timeline shows stage1 approval with name');
@@ -670,6 +695,7 @@ function runAppsScript(token) {
   ok(await pg.locator('#view-review').isVisible(), 'manager: ?tab=review opens review tab');
   ok(await pg.textContent('#review-count') === '2' && await pg.locator('.review-item').count() === 2, 'manager sees 2 pending with count badge');
   ok(!(await pg.locator('#view-review').textContent()).includes('RV-OTHER'), 'only own department requests');
+  ok((await pg.title()).startsWith('(2) '), 'manager: pending count shows in the title (and app badge)');
   // LINE 通知的連結帶單號：直接捲到那一張並標示；網址裡的參數會清掉
   const docRV2 = (await pool.query(`select doc_no from public.requests where items like 'RV-0002%'`)).rows[0].doc_no;
   const pgL = await openAs(U.mgr, PAGE + '?tab=review&doc=' + docRV2);
@@ -1656,6 +1682,7 @@ function runAppsScript(token) {
   {
     const c = await pwaContext({}, LIFF_OUT);
     await c.addInitScript(STANDALONE);
+    await c.addInitScript(BADGE);
     global.CURRENT = U.mgr;   // 若誤走 LINE 登入，會登入成別人
     const before = global.LINE_LOGINS || 0;
     const pg = await c.newPage();
@@ -1678,11 +1705,18 @@ function runAppsScript(token) {
     await pg.click('.app-login-submit');
     await pg.waitForSelector('#tabs:not([hidden])');
     ok(await pg.textContent('#who') === '示範申請人' && await pg.locator('.app-login').count() === 0, 'pwa app: login code signs in as the code owner');
+    // iPhone 主畫面 App：詢問是否讓圖示顯示待辦數字（只問一次）
+    await pg.waitForSelector('.badge-offer');
+    if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/badge-offer.png' });
+    await pg.click('.badge-offer button.primary');
+    await pg.waitForSelector('.badge-offer', { state: 'detached' });
+    ok(await pg.evaluate(() => window.__permAsked) === 1, 'pwa app (iPhone): 開啟 asks for notification permission for the badge');
     ok((global.LINE_LOGINS || 0) === before, 'pwa app: LINE token exchange not used');
     const n = global.CODE_LOGINS;
     await pg.reload();
     await pg.waitForSelector('#tabs:not([hidden])');
     ok(await pg.textContent('#who') === '示範申請人' && global.CODE_LOGINS === n && await pg.locator('.app-login').count() === 0, 'pwa app: reopening stays signed in');
+    ok(await pg.locator('.badge-offer').count() === 0, 'pwa app (iPhone): the badge question is not asked again');
     // 同一個碼不能再用
     const c2 = await pwaContext({}, LIFF_OUT);
     await c2.addInitScript(STANDALONE);

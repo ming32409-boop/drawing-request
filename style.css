@@ -505,9 +505,13 @@ label, legend {
 }
 .combo-option:hover, .combo-option[aria-selected="true"] { background: var(--primary-soft); }
 .opt-code { grid-area: code; font-family: var(--mono); font-size: var(--fs-label); font-weight: 600; color: var(--ink); word-break: break-all; }
-.opt-cat { grid-area: cat; font-size: var(--fs-label-sm); color: var(--ink-3); white-space: nowrap; }
+.opt-cat { grid-area: cat; display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-label-sm); color: var(--ink-3); white-space: nowrap; }
+.opt-fuzzy { padding: 0 6px; border-radius: var(--r-sm); background: var(--warn-bg); color: var(--warn); font-weight: 600; }
 .opt-name { grid-area: name; font-size: var(--fs-small); color: var(--ink-2); }
 .combo-empty { padding: 10px; color: var(--ink-3); font-size: var(--fs-small); }
+.combo-note { padding: 6px 10px 4px; color: var(--ink-3); font-size: var(--fs-label-sm); }
+.combo-list.combo-up { top: auto; margin: 0; }   /* 下方被鍵盤擋住時往上開（bottom 由 items.js 算） */
+.combo-list { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 
 /* 逐筆品項的顯示（我的申請、待我簽核、文管發放、查詢） */
 .item-table { list-style: none; margin: 12px 0 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); overflow: hidden; }

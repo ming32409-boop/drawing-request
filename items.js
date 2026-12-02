@@ -112,13 +112,44 @@
   }
 
   // ---------- 搜尋下拉 ----------
+  // 手機注意：鍵盤會蓋住輸入框下方，所以列表打開時把搜尋框捲到畫面上方、限制列表高度；
+  // 收起鍵盤（輸入框失去焦點但沒有跳到別的欄位）時列表保留，點列表外面或改填別的欄位才關。
+  var coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+  function minLen(q) { return /[^\x00-\x7f]/.test(q) ? 1 : 2; }   // 中文 1 個字就搜，英數 2 個字
+
   function wireSearch(li, search, lb, code, name, note) {
-    var timer = null, seq = 0, results = [], active = -1;
+    var timer = null, seq = 0, results = [], active = -1, composing = false;
+    var combo = search.parentNode;
+    search.setAttribute("enterkeyhint", "search");
     function close() {
       lb.hidden = true;
       search.setAttribute("aria-expanded", "false");
       search.removeAttribute("aria-activedescendant");
       active = -1;
+    }
+    function open() {
+      lb.hidden = false;
+      search.setAttribute("aria-expanded", "true");
+      fit();
+    }
+    // 讓列表在看得到的範圍（扣掉鍵盤與上方分頁列）：不夠高就把搜尋框捲到上方，再不夠就往上開
+    function fit() {
+      if (lb.hidden) return;
+      var vv = window.visualViewport;
+      var vTop = vv ? vv.offsetTop : 0, vBottom = vTop + (vv ? vv.height : window.innerHeight);
+      var tabs = document.querySelector(".tabs");
+      var headBottom = tabs ? Math.max(vTop, tabs.getBoundingClientRect().bottom) : vTop;
+      var want = Math.min(lb.scrollHeight + 2, 300);
+      var r = search.getBoundingClientRect();
+      if (vBottom - r.bottom - 8 < want) {
+        var delta = r.top - headBottom - 8;
+        if (delta > 4) { window.scrollBy(0, delta); r = search.getBoundingClientRect(); }
+      }
+      var below = vBottom - r.bottom - 8, above = r.top - headBottom - 8;
+      var up = below < Math.min(want, 160) && above > below;
+      lb.classList.toggle("combo-up", up);
+      lb.style.bottom = up ? (combo.getBoundingClientRect().bottom - r.top + 4) + "px" : "";
+      lb.style.maxHeight = Math.max(120, Math.min(300, up ? above : below)) + "px";
     }
     function highlight(i) {
       var opts = lb.querySelectorAll('[role="option"]');
@@ -140,11 +171,17 @@
       note.focus();
       changed();
     }
+    function message(text) {
+      results = [];
+      lb.replaceChildren(el("li", "combo-empty", text));
+      open();
+    }
     function render(q) {
       lb.replaceChildren();
       if (!results.length) {
-        var none = el("li", "combo-empty", "找不到「" + q + "」，可以直接在下方手動輸入產品編碼與品名。");
-        lb.appendChild(none);
+        lb.appendChild(el("li", "combo-empty", "找不到「" + q + "」，可以換個關鍵字，或直接在下方手動輸入產品編碼與品名。"));
+      } else if (results[0].fuzzy) {
+        lb.appendChild(el("li", "combo-note", "沒有完全符合的，以下是相近的產品："));
       }
       results.forEach(function (p, k) {
         var o = el("li", "combo-option");
@@ -153,39 +190,84 @@
         o.setAttribute("aria-selected", "false");
         o.appendChild(el("span", "opt-code", p.code));
         o.appendChild(el("span", "opt-name", p.name + (p.spec ? " " + p.spec : "")));
-        if (p.category) o.appendChild(el("span", "opt-cat", p.category));
-        // mousedown：在輸入框失去焦點之前就選好
-        o.addEventListener("mousedown", function (e) { e.preventDefault(); pick(p); });
+        var cat = el("span", "opt-cat");
+        if (p.fuzzy) cat.appendChild(el("span", "opt-fuzzy", "相近"));
+        if (p.category) cat.appendChild(document.createTextNode(p.category));
+        if (cat.childNodes.length) o.appendChild(cat);
+        // mousedown 擋掉預設：電腦上點選時輸入框不會先失去焦點；選取在 click（手機點一下也一樣）
+        o.addEventListener("mousedown", function (e) { e.preventDefault(); });
+        o.addEventListener("click", function () { pick(p); });
         lb.appendChild(o);
       });
-      lb.hidden = false;
-      search.setAttribute("aria-expanded", "true");
       active = -1;
+      open();
     }
     async function run() {
+      clearTimeout(timer);
       var q = search.value.trim();
-      if (q.length < 2) { close(); return; }
+      if (q.length < minLen(q)) { seq++; close(); return; }
       var my = ++seq;
+      if (lb.hidden) message("搜尋中…");
       var res = await opts.client.rpc("search_products", { p_q: q, p_limit: 8 });
-      if (my !== seq || document.activeElement !== search) return;
-      if (res.error) { results = []; lb.replaceChildren(el("li", "combo-empty", "搜尋失敗：" + C.describeError(res.error))); lb.hidden = false; return; }
+      if (my !== seq || search.value.trim() !== q || !search.isConnected) return;
+      // 結果回來時已經在填別的欄位：不要再跳出來
+      var ae = document.activeElement;
+      if (ae && ae !== search && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+      if (res.error) { message("搜尋失敗：" + C.describeError(res.error)); return; }
       results = res.data || [];
       render(q);
     }
-    search.addEventListener("input", function () {
+    search.addEventListener("compositionstart", function () { composing = true; });
+    search.addEventListener("compositionend", function () {
+      composing = false;
+      clearTimeout(timer);
+      timer = setTimeout(run, 250);
+    });
+    search.addEventListener("input", function (e) {
+      if (composing || e.isComposing) return;   // 注音、拼音選字中：等選完字再搜
       clearTimeout(timer);
       timer = setTimeout(run, 250);
     });
     search.addEventListener("keydown", function (e) {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "ArrowDown") { e.preventDefault(); if (lb.hidden) run(); else highlight(active + 1); }
       else if (e.key === "ArrowUp") { e.preventDefault(); highlight(active - 1); }
       else if (e.key === "Enter") {
         e.preventDefault();   // 不要送出整張表單
         if (!lb.hidden && active >= 0 && results[active]) pick(results[active]);
         else if (!lb.hidden && results.length === 1) pick(results[0]);
+        else {
+          run();
+          if (coarse) search.blur();   // 手機按「搜尋」：收起鍵盤，列表就不會被蓋住
+        }
       } else if (e.key === "Escape") { if (!lb.hidden) { e.preventDefault(); close(); } }
     });
-    search.addEventListener("blur", function () { setTimeout(close, 120); });
+    // 手機：點進搜尋框、鍵盤跳出後，先把搜尋框捲到上方，留位置給列表
+    search.addEventListener("focus", function () {
+      if (!coarse) return;
+      setTimeout(function () {
+        if (document.activeElement !== search) return;
+        var vv = window.visualViewport;
+        var vBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+        if (vBottom - search.getBoundingClientRect().bottom < 240) {
+          var tabs = document.querySelector(".tabs");
+          var top = tabs ? tabs.getBoundingClientRect().bottom : 0;
+          window.scrollBy(0, search.getBoundingClientRect().top - top - 8);
+        }
+        fit();
+      }, 350);
+    });
+    // 跳到別的欄位才關；收起鍵盤（沒有下一個焦點）時列表保留
+    search.addEventListener("blur", function (e) {
+      var to = e.relatedTarget;
+      if (to && !combo.contains(to)) close();
+    });
+    function outside(e) {
+      if (!search.isConnected) { document.removeEventListener("pointerdown", outside, true); return; }
+      if (!lb.hidden && !combo.contains(e.target)) close();
+    }
+    document.addEventListener("pointerdown", outside, true);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", function () { if (!lb.hidden) fit(); });
   }
 
   // ---------- 整體 ----------

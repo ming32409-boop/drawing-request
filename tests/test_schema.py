@@ -272,6 +272,22 @@ ok(sp('fa-t1/23') == 'FA-T1/23-2', 'search_products: code with slash, case-insen
 ok(sp('OLD-1') == '-', 'search_products: inactive products hidden')
 ok(sp('%') == '-' and sp('   ') == '-', 'search_products: % literal, blank returns nothing')
 expect_err("select search_products('AB')", None, 'permission denied', 'search_products: anon denied', role='anon')
+# 模糊搜尋（024）：忽略符號、空白、全形；打錯一兩個字找得到相近的，並標 fuzzy
+val("insert into products (code, category, category_name, name, spec) values ('FA-176426', 'FA', '示範類別', '示範平面調整座', 'φ20x40mm')", role=None)
+ok(sp('dw001') == 'DW-001' and sp('槽鋼2000') == 'DW-001' and sp('ＤＷ－００１') == 'DW-001', 'search_products: ignores dashes, spaces, full-width')
+ok(sp('φ20*40') == 'FA-176426' and sp('Ø20 X 40') == 'FA-176426', 'search_products: * × X and Ø treated alike')
+ok(sp('fa176462') == 'FA-176426' and sp('平面調整坐') == 'FA-176426' and sp('平面調正座') == 'FA-176426', 'search_products: tolerates a typo (相近)')
+ok(sp('fa176') == 'FA-176426' and sp('平面座') == '-', 'search_products: short words must match exactly')
+ok(val("select string_agg(x->>'fuzzy', ',') from jsonb_array_elements(search_products('平面調整坐')||search_products('平面調整座')) x", U['app']) == 'true,false',
+   'search_products: typo matches are marked fuzzy')
+ok(sp('2001') == '-' and sp('槽鋼 3000') == '-', 'search_products: numbers are not fuzzy-matched')
+val("update products set name = '示範萬向調整座' where code = 'FA-176426'", role=None)
+ok(sp('萬向調整') == 'FA-176426' and sp('平面調整座') == '-', 'search_products: search text follows product updates')
+ok(sp('dw001', str(uuid.uuid4())) == '-', 'search_products: user without an active account gets nothing')
+expect_err("select * from product_search_keys", U['app'], 'permission denied', 'product_search_keys: not readable directly')
+val("delete from products where code = 'FA-176426'", role=None)
+ok(val("select count(*) from product_search_keys where code = 'FA-176426'", role=None) == '0' and
+   val("select count(*) from product_search_keys", role=None) == val("select count(*) from products", role=None), 'product_search_keys: kept in sync')
 expect_err("select * from products", None, 'permission denied', 'products: anon cannot read', role='anon')
 expect_err("insert into products (code, name) values ('X-1', 'x')", U['admin'], 'permission denied', 'products: no direct writes')
 ok(val("select product_summary()->>'total'||','||(product_summary()->>'active')", U['admin']) == '5,4', 'product_summary counts')

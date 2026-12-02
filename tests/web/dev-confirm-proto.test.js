@@ -79,6 +79,8 @@ function ok(cond, msg) {
   await page.click('#tabs a[data-tab="new"]');
   await page.waitForSelector("#f-go");
   ok(await page.locator(".section-title .step-no").count() >= 3, "建案表單用 01、02… 區段（和新增申請一樣）");
+  const bf = await page.locator(".p-file").boundingBox(), bs = await page.locator("#f-sample").boundingBox();
+  ok(Math.abs(bf.height - bs.height) < 1 && Math.abs(bf.y - bs.y) < 1, "「選擇 PDF 或圖片」和「使用示範圖面」一樣高、對齊（" + bf.height + "／" + bs.height + "px）");
   ok(await page.locator('label[for="f-sales"] .req').count() === 1, "必填欄位用紅色 *（和新增申請一樣）");
   await page.click("#f-go");
   ok(await errCount() === 3, "建案：圖面、業務、樣品名稱沒填會提示");

@@ -124,8 +124,9 @@ form.p-form { padding: 4px 20px; }
 }
 
 /* ---------- 建案：上傳與簽名框 ---------- */
-.p-upload { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.p-file { position: relative; overflow: hidden; }
+.p-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* 「選擇 PDF 或圖片」是 <label>（點了開啟選檔），要蓋掉 style.css 給所有 label 的下方間距，才會和旁邊的按鈕一樣大 */
+.p-file { position: relative; overflow: hidden; margin: 0; }
 .p-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
 .p-file.invalid { border-color: var(--danger); }
 .p-place { position: relative; margin-top: 12px; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: #fff; }
@@ -239,6 +240,7 @@ form.p-form { padding: 4px 20px; }
 
 /* 機密聲明的兩個選項；取消此開發 */
 .ack-choices { display: grid; margin-top: 4px; }
+.ack-choices .ack-check { margin: 0; }
 .ack-cancel { border-top: 1px dashed var(--line-strong); }
 .ack-cancel span { display: flex; flex-direction: column; }
 .ack-cancel small { color: var(--ink-3); font-size: var(--fs-small); line-height: 1.5; }
@@ -250,3 +252,4 @@ form.p-form { padding: 4px 20px; }
 .p-devonly { margin-top: 18px; padding-top: 6px; border-top: 1px dashed var(--line-strong); text-align: center; }
 .p-devonly .p-cancel-dev { margin-top: 6px; }
 
+.p-upload + .p-hint { margin-top: 8px; }

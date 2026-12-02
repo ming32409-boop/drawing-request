@@ -258,6 +258,7 @@ input[type="date"] { -webkit-appearance: none; appearance: none; }
 .vw-stage img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
 .vw-tools { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 8px; padding: 10px 16px 12px; max-width: 420px; width: 100%; margin: 0 auto; }
 .vw-ov .secondary { background: #2a2d33; color: #fff; border-color: #444851; }
+.vw-ov .secondary:hover:not(:disabled) { background: #363a41; border-color: #5a5f69; }
 
 /* ---------- 提示 ---------- */
 .p-toast {
@@ -314,3 +315,7 @@ input[type="date"] { -webkit-appearance: none; appearance: none; }
 .ack-cancel input:checked { border-color: var(--danger); background-color: var(--danger); }
 .ack-go.danger-solid { width: 100%; }
 .p-cancel-dev { display: block; margin: 16px auto 0; min-height: 44px; color: var(--danger); }
+
+/* 只有開發看得到的取消 */
+.p-devonly { margin-top: 18px; padding-top: 6px; border-top: 1px dashed var(--line-strong); text-align: center; }
+.p-devonly .p-cancel-dev { margin-top: 6px; }

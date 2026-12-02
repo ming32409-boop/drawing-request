@@ -9,7 +9,7 @@ const fs = require("fs"), path = require("path"), os = require("os");
 
 const ROOT = path.resolve(__dirname, "../..");
 const SHOTS = process.env.SHOTS || "";
-const TYPES = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+const TYPES = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
 let PDFJS = null;
 try { PDFJS = path.dirname(require.resolve("pdfjs-dist/build/pdf.min.js")); } catch (e) { /* 沒裝就略過 */ }
 
@@ -236,6 +236,46 @@ function ok(cond, msg) {
   ok(await page.locator(".p-card").filter({ hasText: "取消測試" }).count() === 0, "開發的「進行中」不再列出已取消的案子");
   await page.click('[data-f="closed"]');
   ok(await page.locator(".p-card").filter({ hasText: "取消測試" }).count() === 1, "「已結案」列出已取消的案子");
+
+  // 浮水印
+  ok(await page.evaluate(() => fetch("logo.png").then((r) => r.ok)), "浮水印用的公司 LOGO 檔存在");
+
+  // 開發取消：只有開發看得到，業務只看到「已結案」
+  await page.click("#btn-new");
+  await page.click("#f-sample");
+  await page.waitForSelector("#f-place:not([hidden])");
+  await page.selectOption("#f-sales", "s1");
+  await page.fill("#f-name", "插銷座測試");
+  await page.click("#f-go"); await sign();
+  ok(await page.locator("#d-cancel").count() === 1, "開發在進行中的案件看得到「取消此開發案」");
+  await as("s1");
+  await page.locator(".p-card").filter({ hasText: "插銷座測試" }).first().click();
+  await page.waitForSelector(".ack-backdrop");
+  await page.click(".ack-check:not(.ack-cancel)"); await page.click("#ack-go");
+  await page.waitForSelector("#s-sign");
+  ok(await page.locator("#d-cancel").count() === 0, "業務看不到開發的取消選項");
+  await as("dev1");
+  await page.click('[data-f="open"]');
+  await page.locator(".p-card").filter({ hasText: "插銷座測試" }).first().click();
+  await page.click("#d-cancel");
+  await page.click(".sheet .danger-solid");
+  ok(await page.locator("#dx-note.invalid").count() === 1, "開發取消一定要寫原因");
+  await page.click('.sheet [data-q="業務口頭表示不做了"]');
+  await page.click(".sheet .danger-solid");
+  await sign();
+  ok(await isStatus("開發取消"), "開發看到狀態「開發取消」");
+  ok(await page.locator(".p-log").first().innerText().then((t) => t.includes("開發取消")), "開發的簽核紀錄有取消原因");
+  ok(await page.locator("#d-pdf").count() === 1, "開發可以下載取消的 PDF 留存");
+  await as("s1");
+  const dcCard = page.locator(".p-card").filter({ hasText: "插銷座測試" }).first();
+  ok(await dcCard.locator(".badge").innerText() === "已結案", "業務清單顯示「已結案」");
+  await dcCard.click();
+  ok(await isStatus("已結案"), "業務明細顯示「已結案」");
+  await page.click('[data-tab="log"]');
+  const body = await page.locator("#app").innerText();
+  ok(!body.includes("開發取消") && !body.includes("業務口頭表示不做了"), "業務看不到「開發取消」與取消原因");
+  ok(await page.locator("#d-pdf").count() === 0, "業務不能下載開發取消的 PDF");
+  await shot("devcancel-sales-view");
 
   ok(errors.length === 0, "頁面沒有 JavaScript 錯誤" + (errors.length ? "：" + errors.join("; ") : ""));
   await browser.close();

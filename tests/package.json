@@ -4,6 +4,7 @@
   "description": "網頁端對端測試用的套件",
   "dependencies": {
     "@supabase/supabase-js": "2.119.0",
+    "pdfjs-dist": "3.11.174",
     "pg": "^8",
     "playwright": "^1"
   }

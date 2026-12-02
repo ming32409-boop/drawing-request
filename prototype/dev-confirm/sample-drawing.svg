@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" font-family="PingFang TC, Noto Sans TC, Microsoft JhengHei, WenQuanYi Zen Hei, sans-serif">
+  <!-- 示範用的虛構圖面（不是真實圖面） -->
+  <rect width="1600" height="1000" fill="#fff"/>
+  <rect x="40" y="40" width="1520" height="920" fill="none" stroke="#222" stroke-width="2"/>
+  <!-- 左上注意事項 -->
+  <g font-size="11" fill="#333">
+    <rect x="48" y="48" width="360" height="92" fill="none" stroke="#555"/>
+    <text x="56" y="64">★ 為重點檢驗尺寸，未標示★之尺寸依一般公差。</text>
+    <text x="56" y="82" fill="#c2185b">△ 修改內容表示，新版請依最新圖面。</text>
+    <text x="56" y="100">● 管外徑 Diameter of Tube ±0.2mm</text>
+    <text x="56" y="118">● 管厚 Thickness of Tube ±0.1mm</text>
+    <text x="56" y="136">● 總長 Finished Total Length +0/-2mm</text>
+  </g>
+  <!-- 立體示意：管＋圓盤 -->
+  <g stroke="#333" stroke-width="2" fill="none">
+    <rect x="300" y="210" width="40" height="320" rx="4"/>
+    <ellipse cx="320" cy="210" rx="20" ry="7"/>
+    <ellipse cx="320" cy="300" rx="70" ry="22"/>
+    <ellipse cx="320" cy="300" rx="34" ry="11"/>
+    <circle cx="331" cy="470" r="5"/>
+  </g>
+  <ellipse cx="320" cy="430" rx="22" ry="8" fill="none" stroke="#d81b9a" stroke-width="3"/>
+  <text x="248" y="500" font-size="14" fill="#1a4f9c">檢視孔</text>
+  <!-- 圓盤俯視 -->
+  <g stroke="#333" stroke-width="2" fill="none">
+    <circle cx="640" cy="180" r="70"/>
+    <circle cx="640" cy="180" r="26"/>
+    <circle cx="640" cy="180" r="18"/>
+    <path d="M640 120 v18 M640 222 v18 M580 180 h18 M682 180 h18 M598 138 l12 12 M670 210 l12 12 M598 222 l12 -12 M670 150 l12 -12"/>
+  </g>
+  <text x="700" y="110" font-size="15" fill="#1b7a2f">48.6 圓盤</text>
+  <!-- 側視圖 -->
+  <g stroke="#333" stroke-width="2" fill="none">
+    <rect x="610" y="300" width="56" height="520"/>
+    <rect x="570" y="400" width="136" height="8"/>
+    <rect x="604" y="740" width="68" height="80"/>
+    <circle cx="638" cy="760" r="5"/>
+    <circle cx="638" cy="800" r="5"/>
+    <path d="M638 280 v560" stroke-dasharray="14 6 3 6" stroke-width="1"/>
+  </g>
+  <g stroke="#1b7a2f" stroke-width="1.2" fill="#1b7a2f" font-size="15">
+    <path d="M540 300 v520 M532 300 h16 M532 820 h16"/>
+    <text x="520" y="580" transform="rotate(-90 520 580)" stroke="none">★250 ±1</text>
+    <path d="M700 760 l60 -40" fill="none"/>
+    <text x="764" y="716" stroke="none">★φ12 +0.2/0</text>
+    <path d="M700 800 l60 0" fill="none"/>
+    <text x="764" y="806" stroke="none">★φ12 +0.2/0</text>
+  </g>
+  <!-- 剖面圖 -->
+  <g stroke="#333" stroke-width="2" fill="none">
+    <rect x="1010" y="300" width="56" height="520"/>
+    <path d="M1018 300 v520 M1058 300 v520" stroke-width="1"/>
+    <rect x="980" y="400" width="116" height="8"/>
+    <path d="M1038 280 v560" stroke="#d32f2f" stroke-dasharray="14 6 3 6" stroke-width="1"/>
+  </g>
+  <g stroke="#1b7a2f" stroke-width="1.2" fill="#1b7a2f" font-size="15">
+    <path d="M1010 270 h56 M1010 262 v16 M1066 262 v16"/>
+    <text x="1076" y="268" stroke="none">★φ48.6 ±0.2</text>
+    <path d="M1066 245 h-12" />
+    <text x="1076" y="246" stroke="none">★2.5 ±0.1</text>
+    <path d="M1130 300 v100 M1122 300 h16 M1122 400 h16"/>
+    <text x="1150" y="360" transform="rotate(-90 1150 360)" stroke="none">★100 ±2</text>
+    <path d="M1130 408 v412 M1122 820 h16"/>
+    <text x="1150" y="640" transform="rotate(-90 1150 640)" stroke="none">150 ±2</text>
+  </g>
+  <text x="1000" y="870" font-size="15" fill="#333">剖面圖 A-A</text>
+  <!-- 藍色章：業務｜設計｜主管 -->
+  <g stroke="#1f3fa8" stroke-width="3" fill="none">
+    <rect x="130" y="640" width="300" height="180"/>
+    <path d="M130 700 h300 M230 640 v180 M330 640 v180"/>
+  </g>
+  <g fill="#1f3fa8" font-size="34" font-weight="700" text-anchor="middle">
+    <text x="180" y="684">業務</text><text x="280" y="684">設計</text><text x="380" y="684">主管</text>
+  </g>
+  <!-- 標題欄 -->
+  <g stroke="#222" stroke-width="1.5" fill="none">
+    <path d="M40 880 h1520 M40 920 h1100"/>
+    <path d="M180 880 v80 M330 880 v80 M420 880 v80 M520 880 v80 M620 880 v80 M720 880 v80 M860 880 v80 M960 880 v80 M1140 880 v80 M1300 880 v80"/>
+  </g>
+  <g font-size="14" fill="#222" text-anchor="middle">
+    <text x="110" y="905">圖（品）號</text><text x="255" y="905">品名</text><text x="375" y="905">版次</text>
+    <text x="470" y="905">材質</text><text x="570" y="905">寸法</text><text x="670" y="905">重量</text>
+    <text x="790" y="905">備註</text><text x="910" y="905">比例 1:5</text>
+    <text x="1050" y="905">製圖　王小明</text><text x="1050" y="945">2026.11.24</text>
+    <text x="1220" y="905">圖名</text>
+    <text x="1430" y="905" font-size="13">(輕)輔助桿φ48.6×2.5×0.25m</text>
+    <text x="1430" y="945" font-size="16" font-weight="700">○○股份有限公司（示範）</text>
+  </g>
+</svg>

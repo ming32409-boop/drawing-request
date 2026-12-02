@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f6f6f3">
+  <title>開發確認（原型）</title>
+  <link rel="stylesheet" href="../../theme.css?v=39">
+  <link rel="stylesheet" href="proto.css?v=1">
+</head>
+<body>
+  <header class="p-bar">
+    <div class="p-bar-in">
+      <div class="p-brand">
+        <span class="p-brand-name">開發確認</span>
+        <span class="p-brand-sub">原型・示範資料</span>
+      </div>
+      <label class="p-who">
+        <span class="visually-hidden">切換示範身分</span>
+        <select id="who"></select>
+      </label>
+    </div>
+  </header>
+
+  <div class="p-proto-note">
+    原型：資料只存在這支手機的瀏覽器，不會上傳。LINE 通知以畫面提示代替。
+    <button type="button" class="p-link" id="reset">重設示範資料</button>
+  </div>
+
+  <main id="app" class="p-main" aria-live="polite"></main>
+
+  <div id="toast" class="p-toast" role="status" hidden></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" defer></script>
+  <script src="proto.js?v=1" defer></script>
+</body>
+</html>

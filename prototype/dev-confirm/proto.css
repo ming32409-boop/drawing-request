@@ -266,3 +266,42 @@ input[type="date"] { -webkit-appearance: none; appearance: none; }
   background: #16181d; color: #fff; font-size: var(--fs-body-md); line-height: 1.5; box-shadow: var(--shadow-pop);
   animation: rise 0.25s var(--ease) both;
 }
+
+/* ---------- 機密圖面管制通知 ---------- */
+.ack { text-align: center; padding-top: 26px; }
+.ack-icon { display: flex; justify-content: center; color: var(--warn); }
+.ack-title { margin-top: 10px; font-size: 1.1875rem; font-weight: 700; letter-spacing: 0.02em; }
+.ack-body {
+  margin-top: 12px; padding-bottom: 18px; border-bottom: 1px solid var(--line);
+  text-align: left; color: var(--ink); font-size: var(--fs-body); line-height: 1.8;
+}
+.ack-check {
+  display: flex; align-items: center; gap: 12px; min-height: 56px; margin-top: 6px; padding: 6px 0;
+  text-align: left; font-size: var(--fs-body); line-height: 1.55; cursor: pointer;
+}
+.ack-check input {
+  -webkit-appearance: none; appearance: none; flex: none; width: 24px; height: 24px; margin: 0;
+  border: 1.5px solid var(--field); border-radius: 50%; background: var(--surface); cursor: pointer;
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.ack-check input:checked {
+  border-color: var(--primary);
+  background: var(--primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 15px no-repeat;
+}
+.ack-check input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ack-go { width: 100%; margin-top: 6px; }
+.ack-go:disabled { opacity: 1; background: var(--surface-3); color: var(--ink-3); }
+.ack-back {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 6px;
+  color: var(--ink-3); font-size: var(--fs-small); text-decoration: none;
+}
+.p-locked {
+  display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 16px;
+  border: 1px dashed var(--line-strong); border-radius: var(--r-lg); background: var(--surface);
+  color: var(--ink-2); font-size: var(--fs-body-md); text-align: center;
+}
+.p-locked-icon {
+  width: 30px; height: 30px; color: var(--warn); background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2.8l7.2 2.7v5.6c0 4.6-3 8.6-7.2 10.1-4.2-1.5-7.2-5.5-7.2-10.1V5.5z'/%3E%3Cpath d='M12 8v4.6M12 15.8v.2'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2.8l7.2 2.7v5.6c0 4.6-3 8.6-7.2 10.1-4.2-1.5-7.2-5.5-7.2-10.1V5.5z'/%3E%3Cpath d='M12 8v4.6M12 15.8v.2'/%3E%3C/svg%3E") center / contain no-repeat;
+}

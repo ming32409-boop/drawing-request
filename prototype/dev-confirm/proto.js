@@ -23,6 +23,9 @@
   BADGE[S_SALES] = "s-review"; BADGE[S_SUP] = "s-review"; BADGE[S_CHAIR] = "s-review";
   BADGE[S_RETURN] = "s-issue"; BADGE[S_DONE] = "s-done"; BADGE[S_VETO] = "s-rejected";
 
+  var ACK_TITLE = "機密圖面管制通知";
+  var ACK_BODY = "本圖面屬本公司機密管制文件，僅供內部開發確認及簽核使用，未經授權，嚴禁擅自複製、轉傳或對外揭露。";
+  var ACK_CHECK = "本人已詳閱並同意遵守機密文件管制規範。";
   var HEAD_RATIO = 0.32;          // 章格上方「業務｜設計｜主管」字的高度比例
   var CELLS = ["sales", "design", "sup"]; // 章格由左到右
   var CELL_LABEL = { sales: "業務", design: "設計", sup: "主管" };
@@ -326,7 +329,7 @@
     text(x, label, px + 30, py, { size: 22 });
   }
   function progressLines(c) {
-    var lines = c.events.map(function (e) {
+    var lines = c.events.filter(function (e) { return e.action !== "同意機密聲明"; }).map(function (e) {
       return fmt(e.at).slice(0, 5) + "　" + (person(e.by) || {}).name + "　" + e.action + (e.note ? "：" + e.note : "") + "（版次 " + e.rev + "）";
     });
     if (c.dev.notes) lines.unshift("開發備註：" + c.dev.notes.replace(/\n/g, " "));
@@ -971,8 +974,9 @@
     var u = me();
     var face = ui.face && ui.face.caseId === c.id && c.status === S_SUP ? ui.face : null;
     var hash = c.revisions[c.revisions.length - 1].hash;
-    var actionHtml = "";
-    if (face) actionHtml = supPanel(c, person(face.supId), true);
+    var actionHtml = "", locked = needAck(c);
+    if (locked) actionHtml = "";
+    else if (face) actionHtml = supPanel(c, person(face.supId), true);
     else if (u.role === "sales" && c.salesId === u.id && c.status === S_SALES && c.sign.sales) actionHtml = '<section class="card p-panel p-action">' +
       '<h3 class="p-h">你已簽名，還差主管</h3><p class="p-help">請主管當面在你的手機上簽，或用 LINE 傳給主管。</p>' +
       '<div class="p-actions p-actions-1"><button type="button" class="primary" id="s-next">請主管簽名</button></div></section>';
@@ -996,8 +1000,48 @@
       actionHtml;
 
     $$("[data-tab]").forEach(function (b) { b.onclick = function () { ui.tab = b.getAttribute("data-tab"); renderDetail(c); }; });
+    if (locked) {
+      $("#view").innerHTML = '<div class="p-locked"><span class="p-locked-icon" aria-hidden="true"></span>' +
+        '<p>這是機密圖面，同意管制規範後才會顯示。</p><button type="button" class="secondary small" id="ack-again">閱讀管制通知</button></div>';
+      $("#ack-again").onclick = function () { openAck(c); };
+      openAck(c);
+      return;
+    }
     renderView(c);
     bindPanels(c, face);
+  }
+
+  // ---------- 機密圖面管制通知（業務看圖、填表前要先同意，每個開發案一次） ----------
+  function needAck(c) {
+    var u = me();
+    return u.role === "sales" && c.salesId === u.id && c.status === S_SALES &&
+      !(c.acks || []).some(function (a) { return a.by === u.id; });
+  }
+  var SHIELD = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M12 2.8l7.2 2.7v5.6c0 4.6-3 8.6-7.2 10.1-4.2-1.5-7.2-5.5-7.2-10.1V5.5z"/><path d="M12 8v4.6M12 15.8v.2"/></svg>';
+  function openAck(c) {
+    if ($(".ack-backdrop")) return;
+    var bd = document.createElement("div");
+    bd.className = "sheet-backdrop ack-backdrop";
+    bd.innerHTML = '<div class="sheet ack" role="dialog" aria-modal="true" aria-labelledby="ack-title">' +
+      '<div class="ack-icon">' + SHIELD + '</div>' +
+      '<h3 class="ack-title" id="ack-title">' + esc(ACK_TITLE) + '</h3>' +
+      '<p class="ack-body">' + esc(ACK_BODY) + '</p>' +
+      '<label class="ack-check"><input type="checkbox" id="ack-ok"><span>' + esc(ACK_CHECK) + '</span></label>' +
+      '<button type="button" class="primary ack-go" id="ack-go" disabled>確認並繼續</button>' +
+      '<a class="ack-back" href="#">返回清單</a></div>';
+    document.body.appendChild(bd); document.documentElement.classList.add("sheet-open");
+    var cb = $("#ack-ok", bd), btn = $("#ack-go", bd);
+    function close() { document.documentElement.classList.remove("sheet-open"); bd.remove(); }
+    cb.onchange = function () { btn.disabled = !cb.checked; };
+    $(".ack-back", bd).onclick = close;
+    btn.onclick = function () {
+      if (!cb.checked) return;
+      c.acks = (c.acks || []).concat({ by: state.me, at: Date.now(), rev: c.rev, text: ACK_CHECK });
+      addEvent(c, "同意機密聲明", ACK_CHECK);
+      save().then(function () { close(); renderDetail(c); });
+    };
+    setTimeout(function () { cb.focus(); }, 50);
   }
 
   function renderView(c) {

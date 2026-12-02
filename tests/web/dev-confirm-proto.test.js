@@ -89,7 +89,27 @@ function ok(cond, msg) {
   ok(await page.locator(".p-sec").first().locator(".p-card").count() === 0, "業二的業務看不到業一的待確認案件");
   await as("s1");
   await page.locator(".p-sec").first().locator(".p-card").first().click();
+  // 機密圖面管制通知：同意前看不到圖面、不能填表
+  await page.waitForSelector(".ack-backdrop");
+  ok(await page.locator(".ack-title").innerText() === "機密圖面管制通知", "業務打開時先出現機密圖面管制通知");
+  ok(await page.locator(".p-preview").count() === 0 && await page.locator("#s-sign").count() === 0, "同意前看不到圖面、也不能填表");
+  ok(await page.locator("#ack-go").isDisabled(), "沒勾同意不能按「確認並繼續」");
+  await shot("ack");
+  await page.click(".ack-back");
+  await page.locator(".p-sec").first().locator(".p-card").first().click();
+  await page.waitForSelector(".ack-backdrop");
+  ok(true, "按返回清單後再打開，仍要先同意");
+  await page.click(".ack-check");
+  await page.click("#ack-go");
   await page.waitForSelector("#s-sign");
+  ok(await page.locator(".p-preview, .p-loading").count() === 1, "同意後顯示圖面與資料欄");
+  await page.click('[data-tab="log"]');
+  ok(await page.locator(".p-log").first().innerText().then((t) => t.includes("同意機密聲明")), "同意時間寫進簽核紀錄");
+  await page.click('[data-tab="drawing"]');
+  await as("dev1"); await as("s1");
+  await page.locator(".p-sec").first().locator(".p-card").first().click();
+  await page.waitForSelector("#s-sign");
+  ok(await page.locator(".ack-backdrop").count() === 0, "同一個開發案同意過就不再出現");
   await page.click("#s-sign");
   ok(await page.locator(".p-err").count() === 3, "業務：客戶名稱、預計使用時間、確認勾選沒填會提示");
   await page.fill("#s-customer", "大明營造（示範）");
@@ -153,6 +173,8 @@ function ok(cond, msg) {
   await page.click("#f-go"); await sign();
   await as("s2");
   await page.locator(".p-sec").first().locator(".p-card").first().click();
+  await page.click(".ack-check");
+  await page.click("#ack-go");
   await page.click("#s-return");
   await page.click('.sheet .primary');
   ok(await page.locator("#r-note.invalid").count() === 1, "退回時一定要寫原因");

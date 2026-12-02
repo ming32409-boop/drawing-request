@@ -18,10 +18,10 @@
   var ROLE_NAME = { dev: "開發", sales: "業務", sup: "主管", chair: "董事長" };
 
   var S_SALES = "待業務確認", S_SUP = "待主管簽核", S_CHAIR = "待董事長批示",
-      S_DONE = "已簽認", S_RETURN = "退回修改", S_VETO = "主管否決", S_CANCEL = "業務取消";
+      S_DONE = "已簽認", S_RETURN = "退回修改", S_VETO = "主管否決", S_CANCEL = "業務取消", S_DEVCANCEL = "開發取消";
   var BADGE = {};
   BADGE[S_SALES] = "s-review"; BADGE[S_SUP] = "s-review"; BADGE[S_CHAIR] = "s-review";
-  BADGE[S_RETURN] = "s-issue"; BADGE[S_DONE] = "s-done"; BADGE[S_VETO] = "s-rejected"; BADGE[S_CANCEL] = "s-withdrawn";
+  BADGE[S_RETURN] = "s-issue"; BADGE[S_DONE] = "s-done"; BADGE[S_VETO] = "s-rejected"; BADGE[S_CANCEL] = "s-withdrawn"; BADGE[S_DEVCANCEL] = "s-withdrawn";
 
   var ACK_TITLE = "機密圖面管制通知";
   var ACK_BODY = "本圖面屬本公司機密管制文件，僅供內部開發確認及簽核使用，未經授權，嚴禁擅自複製、轉傳或對外揭露。";
@@ -206,6 +206,9 @@
     c.events.push({ at: Date.now(), by: by || state.me, action: action, note: note || "", rev: c.rev });
     c.updatedAt = Date.now();
   }
+  // 開發取消只讓開發部知道：其他人看到的狀態是「已結案」
+  function isDev() { return me().role === "dev"; }
+  function shownStatus(c) { return c.status === S_DEVCANCEL && !isDev() ? "已結案" : c.status; }
   function supOf(c) { return c.supId || (person(c.salesId) || {}).sup; }
   function needChair(c) { return c.sign.sup && c.sign.sup.needChair; }
 
@@ -271,6 +274,7 @@
   function closedStamp(c) {
     if (c.status === S_CANCEL) return { title: "業務取消此開發", at: c.sign.cancel.at };
     if (c.status === S_VETO) return { title: "主管否決", at: c.sign.sup.at };
+    if (c.status === S_DEVCANCEL) return { title: "開發取消", at: c.sign.devCancel.at };
     return null;
   }
   function drawStamp(x, st, cx, cy, size) {
@@ -285,11 +289,39 @@
     x.font = Math.round(size * 0.45) + "px " + SANS; x.fillText(fmtDay(st.at), 0, size * 0.72);
     x.restore();
   }
-  function drawingCanvas(c) {
+  // 浮水印：斜向重複的公司 LOGO 與「機密・查看人・時間」，截圖或轉傳都看得出是誰的
+  function watermarkText(action) {
+    var u = me(), d = new Date();
+    return ["機密圖面　" + u.name, action + "　" + d.getFullYear() + "/" + pad(d.getMonth() + 1) + "/" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes())];
+  }
+  function drawWatermark(x, W, H, logo, label) {
+    var step = W / 3.6, ls = W / 11;
+    x.save();
+    x.translate(W / 2, H / 2); x.rotate(-Math.PI / 7);
+    var span = Math.hypot(W, H) / 2 + step;
+    x.font = "600 " + Math.round(W / 70) + "px " + SANS; x.textAlign = "center"; x.textBaseline = "top";
+    var row = 0;
+    for (var yy = -span; yy <= span; yy += step * 0.62, row++) {
+      for (var xx = -span + (row % 2) * step / 2; xx <= span; xx += step) {
+        if (logo) {
+          x.globalAlpha = 0.07;
+          x.drawImage(logo, xx - ls / 2, yy - ls / 2, ls, ls * logo.height / logo.width);
+        }
+        x.globalAlpha = 0.16; x.fillStyle = "#1a1f66";
+        var fs = W / 70;
+        x.fillText(label[0], xx, yy + ls * 0.6);
+        x.fillText(label[1], xx, yy + ls * 0.6 + fs * 1.3);
+      }
+    }
+    x.restore();
+  }
+  function drawingCanvas(c, wm) {
     var ps = [loadImg(c.drawing.dataUrl)].concat(CELLS.map(function (k) { return loadImg(c.sign[k] && c.sign[k].img); }));
+    ps.push(loadImg("logo.png").catch(function () { return null; }));
     return Promise.all(ps).then(function (r) {
       var im = r[0], cv = mkCanvas(c.drawing.w, c.drawing.h), x = cv.getContext("2d");
       x.drawImage(im, 0, 0, cv.width, cv.height);
+      drawWatermark(x, cv.width, cv.height, r[r.length - 1], wm || watermarkText("查看"));
       var bx = c.box.x * cv.width, by = c.box.y * cv.height, bw = c.box.w * cv.width, bh = c.box.h * cv.height;
       var cw = bw / 3, head = bh * HEAD_RATIO;
       if (c.box.grid) {
@@ -457,12 +489,13 @@
       text(x, "業務確認:", 880, cy, { size: 22 }); drawFit(x, im[3], 985, cy - 36, 195, 70);
       drawStamp(x, closedStamp(c), 236, 72, 30);
       if (c.status === S_CANCEL) val(x, "取消原因：" + c.sign.cancel.reason, L, 1738, { size: 18, max: 1100 });
+      if (c.status === S_DEVCANCEL) val(x, "開發取消原因：" + c.sign.devCancel.reason, L, 1738, { size: 18, max: 1100 });
       return cv;
     });
   }
 
   function auditCanvas(c) {
-    var keys = ["design", "sales", "sup", "chair", "cancel"].filter(function (k) { return c.sign[k]; });
+    var keys = ["design", "sales", "sup", "chair", "cancel", "devCancel"].filter(function (k) { return c.sign[k]; });
     return Promise.all(keys.map(function (k) { return loadImg(c.sign[k].img); })).then(function (ims) {
       var W = 1240, H = 1754, cv = mkCanvas(W, H), x = cv.getContext("2d");
       x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); x.strokeStyle = "#999";
@@ -478,7 +511,7 @@
         text(x, r.fileName + "　" + r.hash, L + 20, y, { size: 15, font: "ui-monospace,Menlo,monospace", color: "#444", max: 1080 }); y += 36;
       });
       y += 12; text(x, "簽名（版次 " + c.rev + "）", L, y, { size: 24, weight: 700, font: SANS }); y += 30;
-      var labels = { design: "設計／開發課", sales: "業務", sup: "業務主管", chair: "董事長", cancel: "業務（取消此開發）" };
+      var labels = { design: "設計／開發課", sales: "業務", sup: "業務主管", chair: "董事長", cancel: "業務（取消此開發）", devCancel: "開發課（取消此開發）" };
       keys.forEach(function (k, i) {
         var s = c.sign[k];
         x.strokeRect(L, y, 1100, 118);
@@ -488,7 +521,7 @@
         var extra = s.statement || "";
         if (k === "sup") extra = (s.decision || "") + (s.needChair ? "・需董事長批示" : "") + "　" + extra;
         if (k === "chair") extra = "批示：" + (s.note || "（無）");
-        if (k === "cancel") extra = "取消原因：" + s.reason;
+        if (k === "cancel" || k === "devCancel") extra = "取消原因：" + s.reason;
         text(x, extra, L + 260, y + 90, { size: 17, font: SANS, color: "#444", max: 820 });
         y += 132;
       });
@@ -545,7 +578,7 @@
     return { jpeg: jpeg, w: cv.width, h: cv.height, wPt: cv.width * s, hPt: cv.height * s };
   }
   function signedPdf(c) {
-    return Promise.all([formCanvas(c), drawingCanvas(c), auditCanvas(c)]).then(function (cvs) {
+    return Promise.all([formCanvas(c), drawingCanvas(c, watermarkText("下載")), auditCanvas(c)]).then(function (cvs) {
       var bytes = buildPdf([pageFrom(cvs[0]), pageFrom(cvs[1], true), pageFrom(cvs[2])]);
       return new Blob([bytes], { type: "application/pdf" });
     });
@@ -772,7 +805,7 @@
       : c.status === S_RETURN ? "等開發改圖" : "";
     return '<a class="p-card" href="#c/' + c.id + '">' +
       '<div class="p-card-top"><span class="mono p-no">' + esc(c.no) + '</span>' +
-      '<span class="badge status ' + BADGE[c.status] + '">' + esc(c.status) + '</span></div>' +
+      '<span class="badge status ' + BADGE[c.status] + '">' + esc(shownStatus(c)) + '</span></div>' +
       '<div class="p-card-title">' + esc(c.form.sampleName) + '</div>' +
       '<div class="p-card-meta">業務 ' + esc(pName(c.salesId)) + '・版次 ' + c.rev + '・' + esc(ago(c.updatedAt)) + '更新' +
       (wait ? '<br><span class="p-wait">' + esc(wait) + '</span>' : "") + '</div></a>';
@@ -788,7 +821,7 @@
     fillWho();
     var u = me(), html = "";
     var all = state.cases.slice().sort(byNew);
-    var open = function (c) { return c.status !== S_DONE && c.status !== S_VETO && c.status !== S_CANCEL; };
+    var open = function (c) { return c.status !== S_DONE && c.status !== S_VETO && c.status !== S_CANCEL && c.status !== S_DEVCANCEL; };
     if (u.role === "dev") {
       var f = ui.filter;
       var list = all.filter(function (c) { return f === "all" ? true : f === "open" ? open(c) : !open(c); });
@@ -987,7 +1020,7 @@
         '<span class="p-step-who">' + esc(whoName) + '</span>' +
         '<span class="p-step-time">' + (sg ? esc(fmt(sg.at)) : s.k === curKey ? "等待中" : "") + '</span></li>';
     }).join("") + '<li class="' + (c.status === S_DONE ? "done" : "") + '"><span class="p-dot"></span><span class="p-step-label">完成</span>' +
-      '<span class="p-step-who">' + (c.status === S_DONE ? "可交工固" : c.status === S_CANCEL ? "已取消" : c.status === S_VETO ? "不開發" : "") + '</span><span class="p-step-time">' + (c.closedAt && c.status === S_DONE ? esc(fmt(c.closedAt)) : "") + '</span></li></ol>';
+      '<span class="p-step-who">' + (c.status === S_DONE ? "可交工固" : c.status === S_CANCEL ? "已取消" : c.status === S_VETO ? "不開發" : c.status === S_DEVCANCEL ? (isDev() ? "開發取消" : "已結案") : "") + '</span><span class="p-step-time">' + (c.closedAt && c.status === S_DONE ? esc(fmt(c.closedAt)) : "") + '</span></li></ol>';
   }
 
   function renderDetail(c) {
@@ -1010,7 +1043,7 @@
     app.innerHTML =
       '<a class="p-back" href="#">← 返回清單</a>' +
       '<div class="page-head"><div class="eyebrow mono">' + esc(c.no) + '</div><h2 class="p-title">' + esc(c.form.sampleName) + '</h2>' +
-      '<div class="p-meta"><span class="badge status ' + BADGE[c.status] + '">' + esc(c.status) + '</span>' +
+      '<div class="p-meta"><span class="badge status ' + BADGE[c.status] + '">' + esc(shownStatus(c)) + '</span>' +
       '<span>業務 ' + esc(pName(c.salesId)) + '</span><span>版次 ' + c.rev + '</span>' +
       '<span class="mono" title="圖面指紋 SHA-256">指紋 ' + esc(String(hash).slice(0, 8)) + '</span></div></div>' +
       stepper(c) +
@@ -1089,7 +1122,7 @@
   }
 
   function logHtml(c) {
-    var rows = c.events.slice().reverse().map(function (e) {
+    var rows = c.events.filter(function (e) { return isDev() || e.action !== "開發取消"; }).slice().reverse().map(function (e) {
       return '<li><div class="p-log-top"><b>' + esc(e.action) + '</b><span class="mono">' + esc(fmtFull(e.at)) + '</span></div>' +
         '<div class="p-log-who">' + esc(pName(e.by)) + '・版次 ' + e.rev + '</div>' +
         (e.note ? '<div class="p-log-note">' + esc(e.note) + '</div>' : "") + '</li>';
@@ -1168,7 +1201,15 @@
 
   function statusPanel(c) {
     var u = me(), body = "";
-    if (c.status === S_CANCEL) {
+    if (c.status === S_DEVCANCEL && !isDev()) {
+      return '<section class="card p-panel p-action"><h3 class="p-h">本案已結案</h3><p class="p-help">有問題請洽開發部。</p></section>';
+    }
+    if (c.status === S_DEVCANCEL) {
+      body = '<h3 class="p-h">開發取消此開發案</h3>' +
+        '<div class="p-callout warn"><b>' + esc(pName(c.sign.devCancel.by)) + '：</b>' + esc(c.sign.devCancel.reason) + '</div>' +
+        '<p class="p-help">' + esc(fmtFull(c.sign.devCancel.at)) + ' 手寫簽名取消。業務與主管那邊只顯示「已結案」，看不到取消原因與這份 PDF。</p>' +
+        '<div class="p-actions p-actions-1"><button type="button" class="primary" id="d-pdf">下載 PDF</button></div>';
+    } else if (c.status === S_CANCEL) {
       body = '<h3 class="p-h">業務取消此開發</h3>' +
         '<div class="p-callout warn"><b>' + esc(pName(c.sign.cancel.by)) + '：</b>' + esc(c.sign.cancel.reason) + '</div>' +
         '<p class="p-help">' + esc(fmtFull(c.sign.cancel.at)) + ' 手寫簽名取消。PDF 會蓋「業務取消此開發」章，留存備查。</p>' +
@@ -1192,10 +1233,16 @@
         (u.role === "dev" ? '<div class="p-actions p-actions-1"><button type="button" class="secondary" id="d-remind">現在提醒一次</button></div>' : "") +
         '<p class="p-help p-demo">示範：可在右上角切換成「' + esc(waitWho) + '」看對方的畫面。</p>';
     }
+    var stillOpen = [S_SALES, S_SUP, S_CHAIR, S_RETURN].indexOf(c.status) >= 0;
+    if (isDev() && stillOpen) {
+      body += '<div class="p-devonly"><button type="button" class="p-link p-cancel-dev" id="d-cancel">取消此開發案</button>' +
+        '<p class="p-help">只有開發部看得到這個選項。取消後業務那邊只顯示「已結案」，不會收到通知。</p></div>';
+    }
     return '<section class="card p-panel p-action">' + body + '</section>';
   }
 
   function bindPanels(c, face) {
+    var dc = $("#d-cancel"); if (dc) dc.onclick = function () { askDevCancel(c); };
     var sc = $("#s-cancel"); if (sc) sc.onclick = function () { askCancel(c); };
     // 業務
     var sSign = $("#s-sign");
@@ -1342,6 +1389,33 @@
       }]);
     $$("[data-q]", bd).forEach(function (b) {
       b.onclick = function () { var t = $("#x-note", bd); t.value = (t.value ? t.value + "；" : "") + b.getAttribute("data-q"); t.classList.remove("invalid"); t.focus(); };
+    });
+  }
+
+  function askDevCancel(c) {
+    var quick = ["業務口頭表示不做了", "客戶不需要了", "重複建案", "併入其他開發案"];
+    var bd = sheet("取消此開發案？",
+      '<p class="sheet-body">只有開發部看得到。取消後本案結案，業務與主管那邊只顯示「已結案」，不會收到通知。請寫原因，下一步要手寫簽名。</p>' +
+      '<div class="p-chips p-chips-sheet">' + quick.map(function (q) { return '<button type="button" class="p-chip" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join("") + '</div>' +
+      '<textarea id="dx-note" rows="3" placeholder="取消原因（必填）"></textarea>',
+      [{ label: "返回" }, {
+        label: "下一步：簽名", cls: "danger-solid", onClick: function (root) {
+          var t = $("#dx-note", root), note = t.value.trim();
+          if (!note) { t.classList.add("invalid"); t.focus(); return false; }
+          setTimeout(function () {
+            signPad("開發取消：" + me().name, "簽名確認取消 " + c.no + "（" + c.form.sampleName + "）").then(function (sig) {
+              if (!sig) return;
+              var now = Date.now();
+              c.sign.devCancel = { img: sig, by: state.me, at: now, reason: note, method: "本人手機", statement: "開發課確認取消此開發。" };
+              c.status = S_DEVCANCEL; c.closedAt = now; ui.face = null;
+              addEvent(c, "開發取消", note);
+              save().then(function () { toast("已取消。業務那邊顯示「已結案」，不會通知業務"); ui.tab = "log"; renderDetail(c); });
+            });
+          }, 0);
+        }
+      }]);
+    $$("[data-q]", bd).forEach(function (b) {
+      b.onclick = function () { var t = $("#dx-note", bd); t.value = (t.value ? t.value + "；" : "") + b.getAttribute("data-q"); t.classList.remove("invalid"); t.focus(); };
     });
   }
 

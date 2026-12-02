@@ -289,11 +289,8 @@
     x.font = Math.round(size * 0.45) + "px " + SANS; x.fillText(fmtDay(st.at), 0, size * 0.72);
     x.restore();
   }
-  // 浮水印：斜向重複的公司 LOGO 與「機密・查看人・時間」，截圖或轉傳都看得出是誰的
-  function watermarkText(action) {
-    var u = me(), d = new Date();
-    return ["機密圖面　" + u.name, action + "　" + d.getFullYear() + "/" + pad(d.getMonth() + 1) + "/" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes())];
-  }
+  // 浮水印：斜向重複的公司 LOGO 與「機密圖面」
+  var WATERMARK_TEXT = "機密圖面";
   function drawWatermark(x, W, H, logo, label) {
     var step = W / 3.6, ls = W / 11;
     x.save();
@@ -308,20 +305,18 @@
           x.drawImage(logo, xx - ls / 2, yy - ls / 2, ls, ls * logo.height / logo.width);
         }
         x.globalAlpha = 0.16; x.fillStyle = "#1a1f66";
-        var fs = W / 70;
-        x.fillText(label[0], xx, yy + ls * 0.6);
-        x.fillText(label[1], xx, yy + ls * 0.6 + fs * 1.3);
+        x.fillText(label, xx, yy + ls * 0.6);
       }
     }
     x.restore();
   }
-  function drawingCanvas(c, wm) {
+  function drawingCanvas(c) {
     var ps = [loadImg(c.drawing.dataUrl)].concat(CELLS.map(function (k) { return loadImg(c.sign[k] && c.sign[k].img); }));
     ps.push(loadImg("logo.png").catch(function () { return null; }));
     return Promise.all(ps).then(function (r) {
       var im = r[0], cv = mkCanvas(c.drawing.w, c.drawing.h), x = cv.getContext("2d");
       x.drawImage(im, 0, 0, cv.width, cv.height);
-      drawWatermark(x, cv.width, cv.height, r[r.length - 1], wm || watermarkText("查看"));
+      drawWatermark(x, cv.width, cv.height, r[r.length - 1], WATERMARK_TEXT);
       var bx = c.box.x * cv.width, by = c.box.y * cv.height, bw = c.box.w * cv.width, bh = c.box.h * cv.height;
       var cw = bw / 3, head = bh * HEAD_RATIO;
       if (c.box.grid) {
@@ -578,7 +573,7 @@
     return { jpeg: jpeg, w: cv.width, h: cv.height, wPt: cv.width * s, hPt: cv.height * s };
   }
   function signedPdf(c) {
-    return Promise.all([formCanvas(c), drawingCanvas(c, watermarkText("下載")), auditCanvas(c)]).then(function (cvs) {
+    return Promise.all([formCanvas(c), drawingCanvas(c), auditCanvas(c)]).then(function (cvs) {
       var bytes = buildPdf([pageFrom(cvs[0]), pageFrom(cvs[1], true), pageFrom(cvs[2])]);
       return new Blob([bytes], { type: "application/pdf" });
     });

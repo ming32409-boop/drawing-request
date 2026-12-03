@@ -14,6 +14,11 @@
  *     （中文欄名、人員與部門顯示名字、台灣時間；完整備份.json 則是原始資料）
  *   - 摘要.txt：各表筆數
  * 保留最近 60 天；另外每個月 1 號的備份保留 24 個月。
+ *
+ * 開發確認封存：備份完成後，把「結案超過 30 天」的開發案的結案 PDF 與最後一版圖面
+ * 存到「圖面申請備份/開發確認封存/年份」（不會被自動清掉），SHA-256 核對相同後，
+ * 系統才刪掉 Supabase 上的檔案（節省空間）。系統裡仍看得到資料與簽核紀錄。
+ * 這一步需要 Edge Function「dev-archive」；還沒部署時會略過，不影響備份。
  * 備份失敗會寄信給執行這個程式的 Google 帳號。
  *
  * 這個檔案沒有任何機密：網址與 publishable key 本來就公開在網頁裡；
@@ -26,6 +31,7 @@ var ROOT_FOLDER = '圖面申請備份';
 var KEEP_DAYS = 60;
 var KEEP_MONTHS = 24;
 var TZ = 'Asia/Taipei';
+var DEV_ARCHIVE_FOLDER = '開發確認封存';
 
 
 /** 立刻備份一次（每天的排程也是執行這個） */
@@ -74,12 +80,50 @@ function backupNow() {
       while (f.hasNext()) f.next().setTrashed(true);
     });
     console.log('備份完成：' + day + '（' + summary.slice(3).join('、') + '）');
+    // 開發確認封存：失敗不影響備份（明天會再試）
+    try { archiveDevFiles_(token.trim(), root); } catch (e) { console.log('開發確認封存失敗：' + e.message); }
   } catch (err) {
     var to = Session.getEffectiveUser().getEmail();
     if (to) MailApp.sendEmail(to, '圖面資料申請：自動備份失敗', '今天的自動備份沒有完成：\n\n' + err.message +
       '\n\n請打開 Apps Script 專案手動執行 backupNow 看看；若是備份碼錯誤，請到系統「管理設定 → 系統」重新產生並更新指令碼屬性。');
     throw err;
   }
+}
+
+/** 開發確認封存（備份完成後自動執行；也可以手動執行 archiveDevNow 立刻封存） */
+function archiveDevNow() {
+  var token = PropertiesService.getScriptProperties().getProperty('BACKUP_TOKEN');
+  if (!token) throw new Error('還沒設定備份碼：請到「專案設定 → 指令碼屬性」新增 BACKUP_TOKEN。');
+  archiveDevFiles_(token.trim(), getOrCreateFolder_(DriveApp.getRootFolder(), ROOT_FOLDER));
+}
+function devArchive_(body) {
+  var res = UrlFetchApp.fetch(SUPABASE_URL + '/functions/v1/dev-archive', {
+    method: 'post', contentType: 'application/json', headers: { apikey: PUBLISHABLE_KEY },
+    payload: JSON.stringify(body), muteHttpExceptions: true,
+  });
+  var text = res.getContentText(), data = null;
+  try { data = JSON.parse(text); } catch (e) { /* 不是 JSON */ }
+  if (res.getResponseCode() !== 200) throw new Error('dev-archive 回應 ' + res.getResponseCode() + '：' + (data && data.error || text));
+  return data;
+}
+function archiveDevFiles_(token, root) {
+  var list;
+  try { list = devArchive_({ action: 'list', token: token }); }
+  catch (e) { if (/404/.test(e.message)) { console.log('還沒部署 dev-archive，略過開發確認封存'); return; } throw e; }
+  var base = getOrCreateFolder_(root, DEV_ARCHIVE_FOLDER);
+  (list.items || []).forEach(function (it) {
+    var year = getOrCreateFolder_(base, String(it.closed_at).slice(0, 4));
+    var pdf = UrlFetchApp.fetch(it.pdf_url).getBlob();
+    var drw = UrlFetchApp.fetch(it.drawing_url).getBlob();
+    var pdfSha = sha256Hex(pdf.getBytes()), drwSha = sha256Hex(drw.getBytes());
+    if (pdfSha !== it.pdf_sha256 || drwSha !== it.drawing_sha256) { console.log(it.case_no + '：下載的檔案指紋不符，跳過'); return; }
+    var names = devArchiveNames(it);
+    var f1 = year.createFile(pdf.setName(names.pdf));
+    var f2 = year.createFile(drw.setName(names.drawing));
+    var r = devArchive_({ action: 'done', token: token, case_id: it.case_id, pdf_sha256: pdfSha, pdf_drive_id: f1.getId(),
+      drawing_sha256: drwSha, drawing_drive_id: f2.getId() });
+    console.log('已封存 ' + it.case_no + '（刪除 Supabase 檔案 ' + r.deleted + ' 個）');
+  });
 }
 
 /** 設定每天凌晨 3 點自動備份（執行一次即可；重複執行不會重複排程） */
@@ -287,8 +331,22 @@ function readableTables(t) {
     ['active', '啟用', null, function (r) { return yn(r.active); }], ['sort_order', '排序'],
     ['updated_at', '最後更新', null, function (r) { return taipeiTime(r.updated_at); }], ['id', '報告編號'],
   ]);
-  return [['申請單', requests], ['逐筆品項', items], ['簽核紀錄', events], ['帳號', profiles], ['部門', departments], ['產品主檔', products],
+  var out = [['申請單', requests], ['逐筆品項', items], ['簽核紀錄', events], ['帳號', profiles], ['部門', departments], ['產品主檔', products],
     ['測試報告清單', reportList]];
+  // 開發確認（有資料才加）：完整內容在完整備份.json；這裡是給人看的總表
+  if (t.dev_cases && t.dev_cases.length) {
+    out.push(['開發案', table(t.dev_cases, [
+      ['case_no', '單號'], ['status', '狀態'], ['rev', '版次'], ['sample_name', '樣品名稱'],
+      ['sales_id', '業務', null, function (r) { return who(r.sales_id); }],
+      ['supervisor_id', '主管', null, function (r) { return who(r.supervisor_id); }],
+      ['created_by', '建案人', null, function (r) { return who(r.created_by); }],
+      ['customer', '客戶名稱'], ['project', '工程名稱'], ['qty', '預計數量'], ['use_date', '預計使用（出貨）時間'], ['drawing_no', '圖號'],
+      ['created_at', '建案時間', null, function (r) { return taipeiTime(r.created_at); }],
+      ['closed_at', '結案時間', null, function (r) { return taipeiTime(r.closed_at); }],
+      ['archived_at', '封存時間', null, function (r) { return taipeiTime(r.archived_at); }],
+    ])]);
+  }
+  return out;
 }
 
 /** 轉成 CSV：欄位取所有資料列出現過的欄位；陣列、物件轉成文字；開頭是 = + - @ 的加上 ' 避免被 Excel 當成公式 */
@@ -308,6 +366,23 @@ function toCsv(rows) {
   return lines.join('\r\n') + '\r\n';
 }
 
+/** SHA-256（位元組陣列 → 64 個小寫十六進位字元；Apps Script 的位元組是 -128～127） */
+function sha256Hex(bytes) {
+  var d = typeof Utilities !== 'undefined' ? Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes)
+    : Array.prototype.slice.call(require('crypto').createHash('sha256').update(Buffer.from(bytes.map(function (b) { return b & 255; }))).digest());
+  return d.map(function (b) { var v = (b + 256) % 256; return (v < 16 ? '0' : '') + v.toString(16); }).join('');
+}
+
+/** 封存檔名：DEV-20261101-001_已簽認_示範輔助桿.pdf、DEV-20261101-001_圖面_版次1.pdf（去掉檔名不能用的字元） */
+function devArchiveNames(it) {
+  var clean = function (s) { return String(s || '').replace(/[\\/:*?"<>|\r\n]+/g, '_').slice(0, 60); };
+  var ext = (/\.(pdf|png|jpe?g)$/i.exec(it.drawing_name || '') || ['', 'pdf'])[1].toLowerCase();
+  return {
+    pdf: it.case_no + '_' + clean(it.status) + '_' + clean(it.sample_name) + '.pdf',
+    drawing: it.case_no + '_圖面_版次' + it.rev + '.' + ext,
+  };
+}
+
 /** 要刪除的備份資料夾：超過 keepDays 天、而且不是「每月 1 號且在 keepMonths 個月內」的 */
 function foldersToDelete(names, today, keepDays, keepMonths) {
   var t = Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 1, +today.slice(8, 10));
@@ -322,4 +397,4 @@ function foldersToDelete(names, today, keepDays, keepMonths) {
   });
 }
 
-if (typeof module !== 'undefined') module.exports = { toCsv: toCsv, foldersToDelete: foldersToDelete, readableTables: readableTables, taipeiTime: taipeiTime, exportSheetValues: exportSheetValues, EXPORT_COLUMNS: EXPORT_COLUMNS };
+if (typeof module !== 'undefined') module.exports = { sha256Hex: sha256Hex, devArchiveNames: devArchiveNames, toCsv: toCsv, foldersToDelete: foldersToDelete, readableTables: readableTables, taipeiTime: taipeiTime, exportSheetValues: exportSheetValues, EXPORT_COLUMNS: EXPORT_COLUMNS };

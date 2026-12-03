@@ -177,7 +177,7 @@ async function api(route) {
     p.on('pageerror', e => ok(false, 'page error ' + e));
     if (process.env.DEV_DEBUG) p.on('console', m => console.log('  [console]', m.type(), m.text()));
     await p.goto(PAGE + extra);
-    await p.waitForSelector('#tabs:not([hidden])');
+    if (!extra.startsWith('dashboard')) await p.waitForSelector('#tabs:not([hidden])');
     return p;
   }
   async function sign(p) {
@@ -441,6 +441,33 @@ async function api(route) {
       await ctx.close();
     }
     ok(bad.length === 0, 'layout: no horizontal scroll or small tap targets at 7 widths' + (bad.length ? '  [' + bad.slice(0, 6).join('; ') + ']' : ''));
+  }
+
+  // ---------- 管理看板：開發確認（文管、開發部主管） ----------
+  {
+    const p = await login('dcc', 'dashboard.html');
+    await p.waitForSelector('#dash:not([hidden])');
+    ok(await p.locator('#dash-views').isVisible(), 'dashboard: 文管 sees the 圖面申請／開發確認 switch');
+    await p.click('#dash-views [data-view="dev"]');
+    await p.waitForSelector('#dev-tiles .tile');
+    ok(await p.locator('#dash-title').innerText() === '開發確認概況' && await p.locator('#req-view').isHidden(), 'dashboard: switches to 開發確認');
+    ok((await p.locator('#dev-tiles').innerText()).includes('已簽認'), 'dashboard: dev tiles');
+    ok(await p.locator('#dev-waiting a.text-link').count() >= 1, 'dashboard: waiting list links to the case');
+    ok((await p.locator('#dev-reasons').innerText()).includes('開發取消'), 'dashboard: reasons include dev cancel');
+    const [csv] = await Promise.all([p.waitForEvent('download'), p.click('#export-btn')]);
+    const text = fs.readFileSync(await csv.path(), 'utf8');
+    ok(text.startsWith('\ufeff單號,樣品名稱,狀態') && text.includes(NO), 'dashboard: export 開發案總表 CSV');
+    if (SHOT) await p.screenshot({ path: SHOT + '/dev-dashboard.png', fullPage: true });
+    await p.context().close();
+    await pool.query(`update public.departments set manager_id = '${U.other}' where name = '開發部'`);
+    const pm2 = await login('other', 'dashboard.html');
+    await pm2.waitForSelector('#dev-tiles .tile');
+    ok(await pm2.locator('#dash-views').isHidden() && await pm2.locator('#req-view').isHidden(), 'dashboard: 開發部主管 sees only 開發確認');
+    await pm2.context().close();
+    const pso = await login('sales', 'dashboard.html');
+    await pso.waitForSelector('#status.error, #status.message.error', { timeout: 10000 }).catch(() => {});
+    ok((await pso.locator('#status').innerText()).includes('只開放給') && await pso.locator('#dash').isHidden(), 'dashboard: sales denied');
+    await pso.context().close();
   }
 
   // ---------- 管理設定：三個新開關 ----------

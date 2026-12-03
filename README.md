@@ -55,6 +55,7 @@ Supabase secret key、LINE Channel secret、Channel access token **不可以**�
 24. `supabase/024_product_fuzzy_search.sql`（搜尋產品改模糊搜尋：忽略大小寫、全形半形、空白與符號；完全找不到時列出只差一個字的「相近」產品）
 25. `supabase/025_dev_confirm.sql`（開發確認正式版第 1 步：開發案資料表、帳號的「開發部／開發簽核主管／董事長」開關、簽核函式、看板與匯出函式。不動既有申請單；見下方「開發確認（正式版）」）
 26. `supabase/026_dev_storage.sql`（開發確認第 2 步：圖面與簽名的私有存放空間 `dev-files`、上傳／讀取權限、登記已簽認 PDF 的函式 `dev_register_pdf`）
+27. `supabase/027_dev_dashboard_archive.sql`（開發確認第 4 步：看板資料、自動備份加入開發確認、結案 PDF 封存到 Google 雲端硬碟的函式、刪除帳號時開發確認紀錄的中文提示）
 
 ### 資料庫重點
 - 未登入的訪客沒有任何權限。
@@ -208,7 +209,7 @@ where display_name = '你的 LINE 名稱';
 - 修改樣式或程式後，請把 `index.html`、`dashboard.html` 裡的 `?v=數字` 加 1，並把 `sw.js` 的 `VERSION` 改成相同數字，手機上的 LINE 與主畫面 App 才會讀到新版（網頁測試會檢查兩者一致）。
 
 ## 開發確認（正式版，建置中）
-和原型同一套流程，接上資料庫後併入申請頁。分 4 步：①資料庫與權限（`025`，已完成）→ ②圖面與簽名存檔、已簽認 PDF、LINE 通知（`026`＋`line-notify`，已完成）→ ③申請頁的分頁畫面（已完成）→ ④管理看板、匯出、備份與操作說明。
+和原型同一套流程，接上資料庫後併入申請頁。分 4 步：①資料庫與權限（`025`，已完成）→ ②圖面與簽名存檔、已簽認 PDF、LINE 通知（`026`＋`line-notify`，已完成）→ ③申請頁的分頁畫面（已完成）→ ④管理看板、匯出、備份、封存與操作說明（`027`＋`dev-archive`，已完成）。操作說明：[文件/開發確認操作說明.md](文件/開發確認操作說明.md)。
 
 **畫面（申請頁的「開發確認」分頁）**
 - 檔案：`dev.js`（畫面與動作）、`devpdf.js`（圖面＋簽名＋浮水印、紀錄表、簽核紀錄、組成 PDF）、`dev.css`；PDF 圖面用內附的 pdf.js（`vendor/pdfjs-3.11.174/`，Apache-2.0，第一次用到才載入）；浮水印 LOGO `icons/dev-watermark.png`。
@@ -218,6 +219,10 @@ where display_name = '你的 LINE 名稱';
 - 結案時（已簽認、主管否決、業務取消、開發取消）由結案的那支手機產生 3 頁 PDF、上傳並登記 SHA-256；之後「下載 PDF」「分享」都用這一份。沒登記到時任何看得到的人打開會補上。
 - 主管選單會記住上次選的主管；業務的客戶資料可從自己以前的開發案帶入；建案的簽名框位置會記住上次的位置。
 - **和申請頁一致的小功能**：清單「重新整理」與關鍵字搜尋（單號、樣品名稱、業務、主管）；狀態有變的卡片標「有新進度」（這次瀏覽清單期間一直顯示，按重新整理或離開才清掉）；單號旁「複製」；建案送出時按鈕紙飛機飛出、顯示「已送出」（減少動態效果時不播）；退回前先出現頁內確認面板；建案與業務資料欄自動存草稿在這支手機，送出、退回、取消後刪除；選主管的面板可按 Esc 或點背景關閉。
+
+**管理看板（`dashboard.html`）**：文管與「部門與主管」裡的開發部部門主管看得到「開發確認」看板（兩種都能看的人上方有「圖面申請／開發確認」切換；只能看開發確認的人直接進入）。內容：重點數字（開發案、進行中、已簽認、簽認率、建案到簽認時間、改過圖、否決／取消）、卡在誰那裡（點單號直接打開）、各業務件數、退回／否決／取消原因（含開發取消）；「匯出 Excel」匯出開發案總表（`dev_export`）。開發部主管的申請頁右上角也會出現「管理看板」。
+
+**封存到 Google 雲端硬碟**：每天的自動備份完成後，Apps Script 呼叫 Edge Function `dev-archive`（備份碼檢查，關閉 Verify JWT），把結案超過 30 天的結案 PDF 與最後一版圖面存到「圖面申請備份／開發確認封存／年份」，核對 SHA-256 相同後由後端刪掉 Supabase 上這個案子的所有檔案（`dev_archive_list`、`dev_archive_done`，只有後端能呼叫）。系統上仍看得到資料欄與簽核紀錄，圖面與 PDF 分頁改顯示封存位置。設定見 [文件/自動備份設定.md](文件/自動備份設定.md)。
 
 **開通步驟**：管理設定 → 帳號與角色 → 點開同仁，打開「開發部」（開發部所有人）、「開發簽核主管」（業一經理、業二經理、總經理）、「董事長」。業務不用設定，被選為業務時就會看到分頁。
 
@@ -278,7 +283,7 @@ tests/run_db_tests.sh
 Edge Function 測試（需要 Deno）：
 
 ```bash
-LINE_LOGIN_TEST=1 LINE_NOTIFY_TEST=1 deno test --allow-env --allow-net=127.0.0.1 supabase/functions/
+LINE_LOGIN_TEST=1 LINE_NOTIFY_TEST=1 DEV_ARCHIVE_TEST=1 deno test --allow-env --allow-net=127.0.0.1 supabase/functions/
 ```
 
 網頁端對端測試（需要 Node.js；第一次先在 `tests/` 執行 `npm install` 和 `npx playwright install chromium`）：

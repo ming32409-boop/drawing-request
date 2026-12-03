@@ -6,3 +6,7 @@ verify_jwt = false
 [functions.line-notify]
 # 網頁在送出、簽核後呼叫；呼叫內容不含資料，只是「請檢查待發通知」
 verify_jwt = false
+
+[functions.dev-archive]
+# 每天的自動備份（Google Apps Script）呼叫；沒有登入，用備份碼檢查
+verify_jwt = false

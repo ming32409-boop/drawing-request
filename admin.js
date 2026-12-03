@@ -13,6 +13,10 @@
     ["is_admin", "系統管理員", "開通帳號、設定角色與部門。"],
     ["is_issuer", "核發主管（第二關）", "簽核所有申請的第二關，一般是開發部主管。"],
     ["is_dcc", "文管", "發放資料並結案，可以有多位。"],
+    // 開發確認
+    ["is_dev", "開發部", "開發確認：建立開發案、改版、提醒、取消。開發部同仁都打開。"],
+    ["is_dev_approver", "開發簽核主管", "開發確認：業務簽名後選這位主管簽核（例如業一經理、業二經理、總經理）。"],
+    ["is_chairman", "董事長", "開發確認：主管勾「需董事長批示」時才會送到。"],
   ];
 
   function canAdmin() {
@@ -103,6 +107,9 @@
     if (u.is_admin) box.appendChild(C.el("span", "badge role-admin", "系統管理員"));
     if (u.is_issuer) box.appendChild(C.el("span", "badge", "核發主管"));
     if (u.is_dcc) box.appendChild(C.el("span", "badge", "文管"));
+    if (u.is_dev) box.appendChild(C.el("span", "badge", "開發部"));
+    if (u.is_dev_approver) box.appendChild(C.el("span", "badge", "開發簽核主管"));
+    if (u.is_chairman) box.appendChild(C.el("span", "badge", "董事長"));
     if (u.is_dcc && C.isAway(u.away_until)) box.appendChild(C.el("span", "badge badge-away", u.away_until === "infinity" ? "休假中" : "休假至 " + u.away_until.slice(5).replace("-", "/")));
     managedBy(u.id).forEach(function (n) { box.appendChild(C.el("span", "badge", n + "主管")); });
     if (!box.children.length) box.appendChild(C.el("span", "user-meta", "一般申請人"));
@@ -408,7 +415,7 @@
     refreshBtn.disabled = true;
     try {
       var r = await Promise.all([
-        ctx.client.from("profiles").select("id, display_name, is_admin, is_issuer, is_dcc, active, created_at, away_until"),
+        ctx.client.from("profiles").select("id, display_name, is_admin, is_issuer, is_dcc, is_dev, is_dev_approver, is_chairman, active, created_at, away_until"),
         ctx.client.from("departments").select("id, name, sort_order, active, manager_id").order("sort_order").order("id"),
       ]);
       var failed = r[0].error || r[1].error;

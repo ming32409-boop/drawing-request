@@ -4,7 +4,7 @@
   var C = window.Common;
   var statusEl = document.getElementById("status");
   var retryBtn = document.getElementById("retry-btn");
-  var views = { status: "view-status", new: "view-new", mine: "view-mine", review: "view-review", issue: "view-issue", search: "view-search", admin: "view-admin" };
+  var views = { status: "view-status", new: "view-new", mine: "view-mine", review: "view-review", issue: "view-issue", search: "view-search", admin: "view-admin", dev: "view-dev" };
   var ready = false;
   var current = "status";   // 目前顯示的分頁
   var authFailed = false;   // 這次失敗是不是登入本身的問題（重新登入時才需要清掉登入）
@@ -48,6 +48,13 @@
   function route() {
     if (!ready) return;
     var tab = location.hash.replace("#", "");
+    // 開發確認：#dev、#dev/all、#dev/new、#dev/c/單號（畫面由 dev.js 處理）
+    if (/^dev(\/|$)/.test(tab)) {
+      if (!window.DevPanel.canDev()) { showView("new"); return; }
+      showView("dev");
+      window.DevPanel.show(tab.replace(/^dev\/?/, ""));
+      return;
+    }
     if (tab === "review" && !window.ReviewQueue.canReview()) tab = "new";
     if (tab === "issue" && !window.IssueQueue.canIssue()) tab = "new";
     if (tab === "search" && !window.SearchPanel.canSearch()) tab = "new";
@@ -62,8 +69,12 @@
     if (!tab) return;
     var doc = params.get("doc");
     if (doc && /^DOC-\d{8}-\d{3,}$/.test(doc)) C.setPendingDoc(tab, doc);
+    // 開發確認的通知：?tab=dev&case=DEV-… 直接打開那個開發案
+    var devCase = params.get("case");
+    if (tab === "dev" && devCase && /^DEV-\d{8}-\d{3,}$/.test(devCase)) tab = "dev/c/" + devCase;
     params.delete("tab");
     params.delete("doc");
+    params.delete("case");
     var qs = params.toString();
     history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + "#" + tab);
   }
@@ -77,7 +88,7 @@
       applyTabParam();
       var client = session.client;
       var me = await client.from("profiles")
-        .select("id, display_name, is_admin, is_issuer, is_dcc, active, away_until")
+        .select("id, display_name, is_admin, is_issuer, is_dcc, is_dev, is_dev_approver, is_chairman, active, away_until")
         .eq("id", session.user.id).single();
       if (me.error) throw me.error;
       document.getElementById("who").textContent = me.data.display_name;
@@ -113,6 +124,8 @@
       window.IssueQueue.init(ctx);
       window.SearchPanel.init(ctx);
       window.AdminPanel.init(ctx);
+      // 開發確認：先讀一次清單決定要不要顯示分頁（失敗不影響申請頁）
+      await window.DevPanel.init(ctx);
 
       document.getElementById("tabs").hidden = false;
       ready = true;
@@ -176,6 +189,8 @@
     if (current === "mine") window.MyRequests.load();
     else window.MyRequests.checkUpdates();
     if (current === "search") window.SearchPanel.load();
+    if (current === "dev") window.DevPanel.refresh();
+    else window.DevPanel.refreshCount();
   }
   C.onReturn(refreshOnReturn, 60 * 1000);
 

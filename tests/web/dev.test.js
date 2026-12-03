@@ -1,0 +1,372 @@
+// 開發確認（dev.js）網頁端對端測試：網頁 →（Supabase API 請求轉成 SQL）→ 本機 PostgreSQL
+// - 資料庫函式、權限、Storage 的上傳／讀取政策都是真的（storage.objects 用 tests/supabase_stub.sql 模擬）；
+//   檔案內容存在記憶體。LINE（LIFF）與登入後端用假資料代替。
+// - 執行：tests/run_web_tests.sh（接在 e2e.test.js 後面，共用同一個暫時資料庫）
+// - 人名、客戶都是虛構的示範資料。
+const { chromium, devices } = require('playwright');
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+const { Pool } = require('pg');
+const ROOT = path.resolve(__dirname, '..', '..');
+const UMD = fs.readFileSync(require.resolve('@supabase/supabase-js/dist/umd/supabase.js'));
+const SB = require(ROOT + '/tests/web/config-url.js');
+const PORT = 8791;
+const PAGE = `http://localhost:${PORT}/`;
+const pool = new Pool({ host: process.env.PGHOST || 'localhost', port: Number(process.env.PGPORT || 5432),
+  user: process.env.PGUSER || 'postgres', database: process.argv[2], max: 4 });
+const SHOT = process.env.SHOT_DIR;
+
+const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
+const server = http.createServer((req, res) => {
+  const file = path.join(ROOT, decodeURIComponent(new URL(req.url, PAGE).pathname).replace(/\/$/, '/index.html'));
+  if (!file.startsWith(ROOT) || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
+  fs.createReadStream(file).pipe(res);
+}).listen(PORT);
+
+let passed = 0, failed = 0;
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + 'dev web: ' + m); if (c) passed++; else { failed++; process.exitCode = 1; } };
+const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+const jwtFor = uid => b64({ alg: 'HS256', typ: 'JWT' }) + '.' + b64({ sub: uid, role: 'authenticated', aud: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 }) + '.sig';
+const subOf = h => { try { return JSON.parse(Buffer.from((h || '').replace('Bearer ', '').split('.')[1], 'base64url').toString()).sub; } catch { return null; } };
+
+async function asUser(uid, sql, params) {
+  const c = await pool.connect();
+  try {
+    await c.query('begin'); await c.query('set local role authenticated');
+    await c.query("select set_config('request.jwt.claim.sub', $1, true)", [uid]);
+    const r = await c.query(sql, params); await c.query('commit'); return r.rows;
+  } catch (e) { await c.query('rollback'); throw e; } finally { c.release(); }
+}
+
+// 任何 public 函式：依資料庫裡的參數名稱與型別，把 JSON 參數轉成具名參數
+const sigCache = {};
+async function rpcSql(name) {
+  if (sigCache[name]) return sigCache[name];
+  const r = await pool.query(`select p.proargnames as names, array(select format_type(t, null) from unnest(p.proargtypes) t) as types
+    from pg_proc p where p.proname = $1 and p.pronamespace = 'public'::regnamespace`, [name]);
+  if (!r.rows.length) return null;
+  const { names, types } = r.rows[0];
+  const args = (names || []).slice(0, types.length).map((n, i) =>
+    types[i] === 'jsonb' ? `${n} => $1::jsonb->'${n}'` : `${n} => ($1::jsonb->>'${n}')::${types[i]}`);
+  // 沒給的參數不要傳（讓預設值生效）
+  sigCache[name] = { names: (names || []).slice(0, types.length), args };
+  return sigCache[name];
+}
+
+// Storage 模擬：上傳要通過 storage.objects 的 RLS（真的政策），內容存在記憶體
+const files = new Map();
+function multipartFile(buf, ctype) {
+  const m = /boundary=(?:"([^"]+)"|([^;]+))/.exec(ctype || '');
+  if (!m) return buf;
+  const boundary = Buffer.from('--' + (m[1] || m[2]));
+  let start = 0;
+  while (true) {
+    const i = buf.indexOf(boundary, start); if (i < 0) break;
+    const j = buf.indexOf(boundary, i + boundary.length); if (j < 0) break;
+    const part = buf.slice(i + boundary.length + 2, j - 2);
+    const sep = part.indexOf('\r\n\r\n');
+    const head = part.slice(0, sep).toString();
+    if (/filename=|name=""/.test(head) || /content-type:\s*(application\/pdf|image\/)/i.test(head)) return part.slice(sep + 4);
+    start = j;
+  }
+  return buf;
+}
+
+let notifyCalls = 0;
+const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': '*', 'content-type': 'application/json' };
+async function api(route) {
+  const q = route.request(); const u = new URL(q.url());
+  if (q.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: H });
+  const reply = (body, status = 200) => route.fulfill({ status, headers: H, body: JSON.stringify(body) });
+  const uid = subOf(q.headers()['authorization']);
+  try {
+    if (u.pathname === '/functions/v1/line-notify') { notifyCalls++; return reply({ sent: 0, failed: 0 }); }
+    if (u.pathname === '/functions/v1/line-login') return reply({ access_token: jwtFor(global.CURRENT), refresh_token: 'r', expires_at: 9999999999 });
+    if (u.pathname === '/auth/v1/user') return reply({ id: uid, aud: 'authenticated', role: 'authenticated' });
+    if (u.pathname.startsWith('/auth/v1/logout')) return route.fulfill({ status: 204, headers: H });
+    // Storage
+    const so = u.pathname.match(/^\/storage\/v1\/object\/(?:authenticated\/)?dev-files\/(.+)$/);
+    if (so && q.method() === 'POST') {
+      const name = decodeURIComponent(so[1]);
+      try {
+        await asUser(uid, "insert into storage.objects (bucket_id, name) values ('dev-files', $1)", [name]);
+      } catch (e) { return reply({ statusCode: '403', error: 'Unauthorized', message: 'new row violates row-level security policy: ' + e.message }, 400); }
+      files.set(name, { buf: multipartFile(q.postDataBuffer(), q.headers()['content-type']), type: name.endsWith('.pdf') ? 'application/pdf' : 'image/png' });
+      return reply({ Key: 'dev-files/' + name, Id: name });
+    }
+    if (so && q.method() === 'GET') {
+      const name = decodeURIComponent(so[1]);
+      const rows = await asUser(uid, "select name from storage.objects where bucket_id = 'dev-files' and name = $1", [name]);
+      if (!rows.length || !files.has(name)) return reply({ statusCode: '404', error: 'not_found', message: 'Object not found' }, 400);
+      const f = files.get(name);
+      return route.fulfill({ status: 200, headers: { ...H, 'content-type': f.type }, body: f.buf });
+    }
+    if (u.pathname === '/rest/v1/profiles' && q.method() === 'PATCH') {
+      const body = JSON.parse(q.postData()); const keys = Object.keys(body).filter(k => /^(active|is_admin|is_issuer|is_dcc|is_dev|is_dev_approver|is_chairman)$/.test(k));
+      return reply(await asUser(uid, 'update public.profiles set ' + keys.map((k, i) => k + ' = $' + (i + 1)).join(', ') + ' where id = $' + (keys.length + 1) + ' returning id',
+        [...keys.map(k => body[k]), u.searchParams.get('id').slice(3)]));
+    }
+    if (u.pathname === '/rest/v1/profiles') {
+      const id = (u.searchParams.get('id') || '').slice(3);
+      const rows = await asUser(uid, `select id, display_name, is_admin, is_issuer, is_dcc, is_dev, is_dev_approver, is_chairman, active, away_until, created_at
+        from public.profiles` + (id ? ' where id = $1' : ''), id ? [id] : []);
+      return (q.headers()['accept'] || '').includes('object') ? reply(rows[0]) : reply(rows);
+    }
+    if (u.pathname === '/rest/v1/departments') return reply(await asUser(uid, 'select id, name, manager_id, sort_order, active from public.departments where active order by sort_order, id'));
+    if (u.pathname.startsWith('/rest/v1/') && !u.pathname.startsWith('/rest/v1/rpc/')) return reply([]);   // 申請頁其他清單：這個測試不需要
+    const m = u.pathname.match(/^\/rest\/v1\/rpc\/(\w+)$/);
+    if (m) {
+      const s = await rpcSql(m[1]);
+      if (!s) return reply(null);
+      const body = JSON.parse(q.postData() || '{}');
+      const args = s.names.map((n, i) => (n in body ? s.args[i] : null)).filter(Boolean);
+      const rows = await asUser(uid, `select public.${m[1]}(${args.join(', ')}) as v`, args.length ? [JSON.stringify(body)] : []);
+      return reply(rows[0].v);
+    }
+    return reply({ message: 'unexpected ' + u.pathname }, 500);
+  } catch (e) { return reply({ code: e.code, message: e.message }, 400); }
+}
+
+(async () => {
+  const U = { dev: 'dddddddd-0000-4000-8000-000000000001', sales: 'dddddddd-0000-4000-8000-000000000002',
+    sup: 'dddddddd-0000-4000-8000-000000000003', other: 'dddddddd-0000-4000-8000-000000000004', dcc: 'dddddddd-0000-4000-8000-000000000005' };
+  const lid = () => 'U' + require('crypto').randomBytes(16).toString('hex');   // 和 e2e.test.js 共用資料庫，LINE ID 不能重複
+  await pool.query(`insert into auth.users values ('${U.dev}'),('${U.sales}'),('${U.sup}'),('${U.other}'),('${U.dcc}');
+    insert into public.profiles (id, line_user_id, display_name, active, is_dev, is_dev_approver, is_dcc) values
+      ('${U.dev}', '${lid('a')}', '開發示範甲', true, true, false, false),
+      ('${U.sales}', '${lid('b')}', '業務示範乙', true, false, false, false),
+      ('${U.sup}', '${lid('c')}', '業一經理示範', true, false, true, false),
+      ('${U.other}', '${lid('d')}', '一般同仁示範', true, false, false, false),
+      ('${U.dcc}', '${lid('e')}', '文管示範丙', true, false, false, true);`);
+
+  const b = await chromium.launch();
+  // 示範圖面：把原型的示範 SVG 截成 PNG 當作「上傳的圖面」
+  const drawingPng = path.join(require('os').tmpdir(), 'dev-web-drawing.png');
+  {
+    const pg = await b.newPage({ viewport: { width: 1600, height: 1000 } });
+    await pg.goto('file://' + ROOT + '/prototype/dev-confirm/sample-drawing.svg');
+    await pg.screenshot({ path: drawingPng });
+    await pg.close();
+  }
+  async function login(who, extra = '') {
+    global.CURRENT = U[who];
+    const ctx = await b.newContext({ ...devices['iPhone 13'], acceptDownloads: true, reducedMotion: 'reduce' });
+    await ctx.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
+      `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake.id.token-for-testing',getDecodedIDToken:()=>({sub:'U'+'9'.repeat(32)})};` }));
+    await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
+    await ctx.route(SB + '/**', api);
+    // 測試用：Playwright 讀不到含檔案的 multipart 內容，所以上傳前在頁面裡把檔案取出來直接送（只在測試）
+    await ctx.addInitScript(() => {
+      const orig = window.fetch;
+      window.fetch = async (input, init) => {
+        const url = typeof input === 'string' ? input : input.url;
+        if (init && init.body instanceof FormData && url.includes('/storage/v1/object/')) {
+          let file = null; init.body.forEach(v => { if (v instanceof Blob) file = v; });
+          if (file) {
+            const headers = new Headers(init.headers || {}); headers.delete('content-type'); headers.set('content-type', file.type || 'application/octet-stream');
+            return orig(input, { ...init, headers, body: await file.arrayBuffer() });
+          }
+        }
+        return orig(input, init);
+      };
+    });
+    const p = await ctx.newPage();
+    p.on('pageerror', e => ok(false, 'page error ' + e));
+    if (process.env.DEV_DEBUG) p.on('console', m => console.log('  [console]', m.type(), m.text()));
+    await p.goto(PAGE + extra);
+    await p.waitForSelector('#tabs:not([hidden])');
+    return p;
+  }
+  async function sign(p) {
+    await p.waitForSelector('.sig-ov canvas');
+    await p.waitForTimeout(150);
+    const bb = await p.locator('.sig-ov canvas').boundingBox();
+    const y = bb.y + bb.height * 0.55;
+    await p.mouse.move(bb.x + bb.width * 0.2, y); await p.mouse.down();
+    for (let i = 0; i <= 20; i++) await p.mouse.move(bb.x + bb.width * (0.2 + i * 0.03), y - Math.sin(i / 2) * 30, { steps: 2 });
+    await p.mouse.up();
+    await p.click('.sig-ov [data-ok]');
+    await p.waitForSelector('.sig-ov', { state: 'detached' });
+  }
+  const status = async no => (await pool.query('select status from public.dev_cases where case_no = $1', [no])).rows[0]?.status;
+  const waitStatus = async (no, want) => { for (let i = 0; i < 50; i++) { if (await status(no) === want) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const errs = p => p.$$eval('#view-dev .field-error', els => els.filter(e => e.textContent.trim()).length);
+
+  // ---------- 一般同仁：沒有角色也沒有開發案 → 看不到分頁 ----------
+  {
+    const p = await login('other');
+    ok(await p.locator('#tabs a[data-tab="dev"]').isHidden(), 'user without role or case does not see 開發確認');
+    await p.context().close();
+  }
+
+  // ---------- 開發部建案 ----------
+  const pd = await login('dev');
+  ok(await p_visible(pd, '#tabs a[data-tab="dev"]'), 'dev member sees 開發確認 tab');
+  await pd.click('#tabs a[data-tab="dev"]');
+  await pd.waitForSelector('.dev-subtabs');
+  ok((await pd.locator('.dev-subtabs a').allInnerTexts()).join('|').includes('建立開發案'), 'dev sub tabs include 建立開發案');
+  await pd.click('.dev-subtabs a[href="#dev/new"]');
+  await pd.waitForSelector('#f-go');
+  await pd.click('#f-go');
+  if (process.env.DEV_DEBUG) console.log('  flash:', await pd.locator('#dev-flash').innerText().catch(() => ''), await pd.locator('#f-sales').innerHTML());
+  ok(await errs(pd) === 3, 'create: drawing, sales and sample name required');
+  await pd.setInputFiles('#f-file', drawingPng);
+  await pd.waitForSelector('#f-place:not([hidden])');
+  await pd.selectOption('#f-sales', U.sales);
+  await pd.fill('#f-name', '示範輔助桿 0.25m（網頁測試）');
+  await pd.fill('#f-func', '輕型輔助桿，要插銷孔。');
+  await pd.fill('#f-dno', 'DEMO-WEB-01');
+  ok(await errs(pd) === 0, 'create: errors clear after filling');
+  if (SHOT) await pd.screenshot({ path: SHOT + '/dev-create.png', fullPage: true });
+  await pd.click('#f-go');
+  await sign(pd);
+  await pd.waitForSelector('.dev-meta');
+  const NO = (await pd.locator('#view-dev .page-head .eyebrow').innerText()).trim();
+  ok(/^DEV-\d{8}-\d{3}$/.test(NO), 'case created ' + NO);
+  ok(await status(NO) === '待業務確認', 'status 待業務確認');
+  const CID = (await pool.query('select id from public.dev_cases where case_no = $1', [NO])).rows[0].id;
+  ok([...files.keys()].filter(k => k.startsWith('dev/' + CID + '/')).length === 2, 'drawing and design signature uploaded to dev/<id>/');
+  const rev1 = (await pool.query('select sha256, file_size from public.dev_revisions where case_id = $1', [CID])).rows[0];
+  const realSha = require('crypto').createHash('sha256').update(fs.readFileSync(drawingPng)).digest('hex');
+  ok(rev1.sha256 === realSha, 'drawing SHA-256 recorded matches the uploaded file');
+  const storedDrawing = [...files.entries()].find(([k]) => k.startsWith('dev/' + CID + '/drawing-'));
+  if (process.env.DEV_DEBUG) console.log('  stored:', storedDrawing[1].buf.length, fs.statSync(drawingPng).size, storedDrawing[1].buf.slice(0, 60).toString('latin1').replace(/[^\x20-\x7e]/g, '.'));
+  ok(require('crypto').createHash('sha256').update(storedDrawing[1].buf).digest('hex') === realSha, 'stored drawing bytes are identical to the original file');
+  ok(notifyCalls > 0, 'LINE notify triggered after create');
+  ok(await pd.locator('#dev-flash.success').isVisible(), 'success message shown');
+  await pd.waitForSelector('.dev-preview img, #dev-view .message.error', { timeout: 15000 }).catch(() => {});
+  if (process.env.DEV_DEBUG) console.log('  dev-view:', (await pd.locator('#dev-view').innerHTML()).slice(0, 300), pd.url());
+  await pd.waitForSelector('.dev-preview img', { timeout: 15000 });
+  ok(true, 'drawing preview with signature rendered');
+
+  // ---------- 業務：從 LINE 連結打開 → 機密聲明 → 填表 → 簽名 → 傳 LINE 給主管 ----------
+  const ps = await login('sales', '?tab=dev&case=' + NO);
+  await ps.waitForSelector('.ack-backdrop');
+  ok(await ps.locator('#tabs a[data-tab="dev"]').isVisible(), 'sales with a case sees 開發確認 tab');
+  ok(await ps.locator('#dev-count').innerText() === '1', 'tab shows todo count 1');
+  ok(await ps.locator('.dev-preview').count() === 0 && await ps.locator('#s-sign').count() === 0, 'confidentiality notice blocks drawing and form');
+  ok(new URL(ps.url()).hash === '#dev/c/' + NO, 'LINE link opened the case');
+  await ps.click('.ack-check:not(.ack-cancel)');
+  await ps.click('#ack-go');
+  await ps.waitForSelector('#s-sign');
+  ok((await pool.query("select count(*)::int n from public.dev_events where case_id = $1 and action = '同意機密聲明'", [CID])).rows[0].n === 1, 'ack recorded in database');
+  await ps.click('#s-sign');
+  ok(await errs(ps) === 3, 'sales: customer, use date and confirmation required');
+  await ps.fill('#s-customer', '大明營造（示範）');
+  await ps.fill('#s-use', '2027-01-31');
+  await ps.check('#s-ok');
+  if (SHOT) await ps.screenshot({ path: SHOT + '/dev-sales.png', fullPage: true });
+  await ps.click('#s-sign');
+  await sign(ps);
+  await ps.waitForSelector('#q-sup');
+  await ps.selectOption('#q-sup', U.sup);
+  await ps.click('[data-face="0"]');
+  ok(await waitStatus(NO, '待主管簽核'), 'sales signed and sent to supervisor by LINE');
+  ok((await pool.query("select customer, use_date::text u from public.dev_cases where id = $1", [CID])).rows[0].customer === '大明營造（示範）', 'form data saved');
+  await ps.context().close();
+
+  // ---------- 主管：同意開發 → 已簽認 → 自動產生並登記結案 PDF ----------
+  const pm = await login('sup', '#dev');
+  await pm.waitForSelector('#view-dev .request-item');
+  ok(await pm.locator('#view-dev .request-item').count() === 1, 'supervisor todo lists the case');
+  await pm.click('#view-dev .request-item a');
+  await pm.waitForSelector('#m-sign');
+  await pm.click('#m-sign');
+  ok(await errs(pm) === 2, 'supervisor: decision and confirmation required');
+  await pm.check('input[name="m-dec"][value="同意開發"]');
+  await pm.check('#m-ok');
+  await pm.click('#m-sign');
+  await sign(pm);
+  ok(await waitStatus(NO, '已簽認'), 'supervisor approved → 已簽認');
+  let pdfRow = null;
+  for (let i = 0; i < 80 && !pdfRow; i++) { pdfRow = (await pool.query("select file_path, sha256 from public.dev_files where case_id = $1 and kind = 'signed_pdf'", [CID])).rows[0]; if (!pdfRow) await new Promise(r => setTimeout(r, 150)); }
+  ok(!!pdfRow, 'signed PDF generated and registered after closing');
+  if (pdfRow) {
+    const pdf = files.get(pdfRow.file_path).buf;
+    ok(pdf.slice(0, 5).toString() === '%PDF-' && (pdf.toString('latin1').match(/\/Type \/Page /g) || []).length === 3, 'stored PDF has 3 pages');
+    ok(require('crypto').createHash('sha256').update(pdf).digest('hex') === pdfRow.sha256, 'registered SHA-256 matches the stored PDF');
+  }
+  await pm.waitForSelector('#d-pdf');
+  const [dl] = await Promise.all([pm.waitForEvent('download'), pm.click('#d-pdf')]);
+  const got = fs.readFileSync(await dl.path());
+  ok(got.slice(0, 5).toString() === '%PDF-', 'download PDF works');
+  if (SHOT) await pm.screenshot({ path: SHOT + '/dev-signed.png', fullPage: true });
+  await pm.context().close();
+
+  // ---------- 退回 → 改版；開發取消對業務隱藏 ----------
+  async function newCase(p, name) {
+    await p.goto(PAGE + '#dev/new'); await p.waitForSelector('#f-go');
+    await p.setInputFiles('#f-file', drawingPng); await p.waitForSelector('#f-place:not([hidden])');
+    await p.selectOption('#f-sales', U.sales); await p.fill('#f-name', name);
+    await p.click('#f-go'); await sign(p); await p.waitForSelector('.dev-meta');
+    return (await p.locator('#view-dev .page-head .eyebrow').innerText()).trim();
+  }
+  const NO2 = await newCase(pd, '示範插銷座（網頁測試）');
+  const NO3 = await newCase(pd, '示範加長款（網頁測試）');
+  const ps2 = await login('sales', '#dev/c/' + NO2);
+  await ps2.waitForSelector('.ack-backdrop'); await ps2.click('.ack-check:not(.ack-cancel)'); await ps2.click('#ack-go');
+  await ps2.waitForSelector('#s-return'); await ps2.click('#s-return');
+  await ps2.click('#r-go');
+  ok(await ps2.locator('#r.invalid').count() === 1, 'return requires a reason');
+  await ps2.click('[data-for="r"][data-q="孔位需要調整"]'); await ps2.click('#r-go');
+  ok(await waitStatus(NO2, '退回修改'), 'sales returned the case');
+  // 開發：改版
+  await pd.goto(PAGE + '#dev'); await pd.waitForSelector('#view-dev .request-item, #view-dev .empty-state');
+  ok((await pd.locator('#view-dev .request-item').allInnerTexts()).join('').includes(NO2), 'returned case shows in dev todo');
+  await pd.goto(PAGE + '#dev/c/' + NO2); await pd.waitForSelector('#d-rev'); await pd.click('#d-rev');
+  await pd.waitForSelector('#f-revnote');
+  await pd.setInputFiles('#f-file', drawingPng); await pd.waitForSelector('#f-place:not([hidden])');
+  await pd.fill('#f-revnote', '插銷孔下移 10mm');
+  await pd.click('#f-go'); await sign(pd);
+  ok(await waitStatus(NO2, '待業務確認'), 'revised case goes back to sales');
+  ok((await pool.query('select rev from public.dev_cases where case_no = $1', [NO2])).rows[0].rev === 2, 'revision number is 2');
+  // 開發取消
+  await pd.goto(PAGE + '#dev/c/' + NO3); await pd.waitForSelector('#d-cancel'); await pd.click('#d-cancel');
+  await pd.click('[data-for="dx"][data-q="業務口頭表示不做了"]'); await pd.click('#dx-go'); await sign(pd);
+  ok(await waitStatus(NO3, '開發取消'), 'dev cancelled a case');
+  await ps2.goto(PAGE + '#dev/all'); await ps2.waitForSelector('#view-dev [data-f="all"]'); await ps2.click('#view-dev [data-f="all"]'); await ps2.waitForSelector('#view-dev .request-item');
+  const card3 = ps2.locator('#view-dev .request-item').filter({ hasText: NO3 });
+  ok(await card3.locator('.badge').innerText() === '已結案', 'sales sees dev-cancelled case as 已結案');
+  await card3.locator('a').click(); await ps2.waitForSelector('.dev-meta');
+  await ps2.click('[data-sub="log"]');
+  const txt = await ps2.locator('#view-dev').innerText();
+  ok(!txt.includes('開發取消') && !txt.includes('業務口頭表示不做了') && await ps2.locator('#d-pdf').count() === 0, 'sales cannot see dev-cancel reason or PDF');
+  ok(await ps2.locator('#d-cancel').count() === 0, 'sales never sees the dev cancel option');
+  // 當面簽：業務簽完把手機交給主管；主管否決
+  await ps2.goto(PAGE + '#dev/c/' + NO2); await ps2.waitForSelector('#s-sign');
+  ok(await ps2.locator('.ack-backdrop').count() === 0, 'ack is not asked again after a revision');
+  await ps2.fill('#s-customer', '示範工程行'); await ps2.fill('#s-func', '插銷座，孔位下移。'); await ps2.fill('#s-use', '2027-02-28'); await ps2.check('#s-ok');
+  await ps2.click('#s-sign'); await sign(ps2);
+  await ps2.waitForSelector('#q-sup'); await ps2.selectOption('#q-sup', U.sup);
+  const before = notifyCalls;
+  await ps2.click('[data-face="1"]');
+  await ps2.waitForSelector('.dev-face');
+  ok((await ps2.locator('.dev-face').innerText()).includes('業一經理示範'), 'face-to-face: page asks to hand the phone to the supervisor');
+  await ps2.check('input[name="m-dec"][value="否決"]');
+  await ps2.fill('#m-reason', '尺寸不適合');
+  await ps2.check('#m-ok'); await ps2.click('#m-sign'); await sign(ps2);
+  ok(await waitStatus(NO2, '主管否決'), 'face-to-face veto → 主管否決');
+  const fs2 = (await pool.query("select s.signer_id, s.operator_id, s.method from public.dev_signatures s join public.dev_cases c on c.id = s.case_id where c.case_no = $1 and s.role = 'supervisor'", [NO2])).rows[0];
+  ok(fs2.signer_id === U.sup && fs2.operator_id === U.sales && fs2.method === '當面簽', 'face-to-face: signer is the supervisor, operator is the sales phone');
+  if (SHOT) await ps2.screenshot({ path: SHOT + '/dev-veto.png', fullPage: true });
+  await ps2.context().close();
+
+  // ---------- 管理設定：三個新開關 ----------
+  await pool.query(`update public.profiles set is_admin = true where id = '${U.dcc}'`);
+  const pa = await login('dcc', '#admin');
+  await pa.waitForSelector(`.user-row[data-id="${U.other}"]`);
+  await pa.click(`.user-row[data-id="${U.other}"] .user-head`);
+  await pa.locator(`.user-row[data-id="${U.other}"] input.switch[data-field="is_dev_approver"]`).check();
+  let flag = false;
+  for (let i = 0; i < 30 && !flag; i++) { flag = (await pool.query('select is_dev_approver from public.profiles where id = $1', [U.other])).rows[0].is_dev_approver; if (!flag) await new Promise(r => setTimeout(r, 100)); }
+  ok(flag && (await pa.locator(`.user-row[data-id="${U.other}"] .user-tags`).innerText()).includes('開發簽核主管'), 'admin turns on 開發簽核主管 switch');
+  await pa.context().close();
+
+  await pd.context().close();
+  await b.close(); server.close(); await pool.end();
+  console.log(`dev web: ${passed} passed, ${failed} failed`);
+})().catch(e => { console.error(e); process.exit(1); });
+
+async function p_visible(p, sel) { try { await p.waitForSelector(sel, { state: 'visible', timeout: 5000 }); return true; } catch { return false; } }

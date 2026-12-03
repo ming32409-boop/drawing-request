@@ -13,6 +13,8 @@
   var fromIn = document.getElementById("from");
   var toIn = document.getElementById("to");
   var exportBtn = document.getElementById("export-btn");
+  var view = "req";            // req＝圖面申請、dev＝開發確認
+  var canReq = false, canDev = false;
 
   var STAGE_LABEL = { stage1: "第一關（部門主管）", stage2: "第二關（核發主管）", issue: "文管發放" };
 
@@ -260,8 +262,57 @@
     hbars(document.getElementById(id), rows.map(function (r) { return { label: r.label, n: r.n, text: r.n + " 件" }; }));
   }
 
+  // ---------- 開發確認（文管、開發部主管） ----------
+  function waitText(since) {
+    if (!since) return "—";
+    var h = Math.max(0, (Date.now() - new Date(since).getTime()) / 3600000);
+    return h < 24 ? Math.floor(h) + " 小時" : Math.floor(h / 24) + " 天";
+  }
+  async function loadDev(range) {
+    var res = await client.rpc("dev_dashboard", { p_from: range[0] || null, p_to: range[1] || null });
+    if (res.error) { C.showMessage(msgEl, "error", "無法載入開發確認看板：" + C.describeError(res.error)); return; }
+    var d = res.data, k = d.counts, box = document.getElementById("dev-tiles");
+    document.getElementById("range-text").textContent =
+      range[0] || range[1] ? (range[0] || "最早") + " 至 " + (range[1] || "今天") + " 建立的開發案" : "全部期間的開發案";
+    box.replaceChildren();
+    box.appendChild(tile("開發案", String(k.total), "期間內建立"));
+    box.appendChild(tile("進行中", String(k.open), k.returned ? "其中 " + k.returned + " 件退回修改" : "等業務、主管或董事長"));
+    box.appendChild(tile("已簽認", String(k.signed), "可交工固製作"));
+    box.appendChild(tile("簽認率", pct(k.signed, k.total - k.open), (k.total - k.open) + " 件已結案"));
+    box.appendChild(tile("建案到簽認", d.speed && d.speed.n ? fmtHours(d.speed.avg_hours) : "—", d.speed && d.speed.n ? "中位數 " + fmtHours(d.speed.median_hours) + "，共 " + d.speed.n + " 件" : "期間內尚無簽認"));
+    box.appendChild(tile("改過圖", String(k.revised), "退回後改版的開發案"));
+    box.appendChild(tile("否決／取消", String(Number(k.vetoed) + Number(k.sales_cancel) + Number(k.dev_cancel)),
+      "主管否決 " + k.vetoed + "・業務取消 " + k.sales_cancel + "・開發取消 " + k.dev_cancel));
+    table(document.getElementById("dev-waiting"), ["單號", "樣品名稱", "狀態", "等誰", "已等"],
+      d.waiting.map(function (w) {
+        var a = el("a", "text-link", w.case_no); a.href = "./#dev/c/" + w.case_no;
+        return [a, w.sample_name, w.status, w.waiting_for, waitText(w.since)];
+      }), [], [null, null, null, null, "n"]);
+    if (!d.waiting.length) document.getElementById("dev-waiting").replaceChildren(el("p", "empty", "目前沒有進行中的開發案。"));
+    table(document.getElementById("dev-by-sales"), ["業務", "開發案", "已簽認", "進行中", "否決／取消"],
+      d.by_sales.map(function (r) { return [r.name, r.total, r.signed, r.open, r.cancelled]; }), [1, 2, 3, 4]);
+    hbars(document.getElementById("dev-reasons"), d.reasons.map(function (r) {
+      return { label: r.action + "：" + String(r.note).replace(/^否決：/, ""), n: Number(r.n), text: r.n + " 件" };
+    }));
+  }
+
+  function setView(v) {
+    view = v;
+    document.querySelectorAll("#dash-views [data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.view === v)); });
+    document.getElementById("req-view").hidden = v !== "req";
+    document.getElementById("dev-view").hidden = v !== "dev";
+    document.getElementById("dash-title").textContent = v === "dev" ? "開發確認概況" : "申請概況";
+    try { sessionStorage.setItem("dash-view", v); } catch (e) { /* 不支援就算了 */ }
+  }
+
   // ---------- 讀資料 ----------
   async function load() {
+    if (view === "dev") {
+      var r = rangeFor(preset);
+      fromIn.value = r[0]; toIn.value = r[1];
+      C.hideMessage(msgEl);
+      return loadDev(r);
+    }
     var range = rangeFor(preset);
     fromIn.value = range[0];
     toIn.value = range[1];
@@ -367,8 +418,32 @@
     } else exportLabel.textContent = "匯出 Excel";
   }
 
+  var DEV_COLUMNS = ["單號", "樣品名稱", "狀態", "版次", "業務", "主管", "客戶名稱", "工程名稱", "預計數量", "預計使用（出貨）時間", "圖號",
+    "建案時間", "業務簽名時間", "主管簽名時間", "結案時間", "退回／否決／取消原因"];
+  async function exportDev(range) {
+    var res = await client.rpc("dev_export", { p_from: range[0] || null, p_to: range[1] || null });
+    if (res.error) { C.showMessage(msgEl, "error", "匯出失敗：" + C.describeError(res.error)); return false; }
+    var lines = [DEV_COLUMNS.join(",")];
+    res.data.forEach(function (r) { lines.push(DEV_COLUMNS.map(function (c) { return csvCell(r[c]); }).join(",")); });
+    var blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "dev-cases_" + (range[0] || "all") + "_" + (range[1] || todayTaipei()) + ".csv";
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    C.showMessage(msgEl, "success", "已匯出 " + res.data.length + " 個開發案。若在 LINE 裡無法下載，請改用電腦瀏覽器開啟本頁。");
+    return true;
+  }
+
   async function exportCsv() {
     if (exportBtn.classList.contains("is-busy")) return;
+    if (view === "dev") {
+      exportBtn.disabled = true; exportState("busy");
+      var ok = false;
+      try { ok = await exportDev(rangeFor(preset)); } catch (err) { C.showMessage(msgEl, "error", "匯出失敗：" + C.describeError(err)); }
+      exportBtn.disabled = false; exportState(ok ? "done" : null);
+      return;
+    }
     exportBtn.disabled = true;
     exportState("busy");
     var done = false;
@@ -414,17 +489,24 @@
         .eq("id", session.user.id).single();
       if (me.error) throw me.error;
       document.getElementById("who").textContent = me.data.display_name;
-      if (!me.data.active || !(me.data.is_admin || me.data.is_issuer || me.data.is_dcc)) {
-        C.showMessage(statusEl, "error", "管理看板只開放給核發主管、文管與系統管理員。");
+      // 開發確認看板：文管、開發部主管（還沒執行 025 時當作沒有）
+      var mgr = me.data.active ? await client.rpc("me_is_dev_manager") : { data: false };
+      canReq = me.data.active && (me.data.is_admin || me.data.is_issuer || me.data.is_dcc);
+      canDev = me.data.active && (me.data.is_dcc || (!mgr.error && mgr.data === true));
+      if (!canReq && !canDev) {
+        C.showMessage(statusEl, "error", "管理看板只開放給核發主管、文管、系統管理員與開發部主管。");
         return;
       }
       C.hideMessage(statusEl);
       document.getElementById("dash").hidden = false;
+      document.getElementById("dash-views").hidden = !(canReq && canDev);
+      var saved = null; try { saved = sessionStorage.getItem("dash-view"); } catch (e) { /* 不支援 */ }
+      setView(!canReq ? "dev" : canDev && (saved === "dev" || /[?&]view=dev/.test(location.search)) ? "dev" : "req");
       await load();
       setupReveal();
-      loadUsage();   // 不等它：LINE 查詢較慢，不影響看板其他內容
+      if (canReq) loadUsage();   // 不等它：LINE 查詢較慢，不影響看板其他內容
       // 離開超過 5 分鐘再回來：重新載入（期間不變）
-      C.onReturn(function () { load(); loadUsage(); }, 5 * 60 * 1000);
+      C.onReturn(function () { load(); if (canReq) loadUsage(); }, 5 * 60 * 1000);
     } catch (err) {
       console.error(err);
       C.showMessage(statusEl, "error", "登入失敗：" + C.describeError(err));
@@ -457,6 +539,9 @@
   [fromIn, toIn].forEach(function (i) { i.addEventListener("change", function () { setPreset("custom"); }); });
   document.getElementById("filters").addEventListener("submit", function (e) { e.preventDefault(); load(); });
   exportBtn.addEventListener("click", exportCsv);
+  document.querySelectorAll("#dash-views [data-view]").forEach(function (b) {
+    b.addEventListener("click", function () { if (b.dataset.view !== view) { setView(b.dataset.view); load(); } });
+  });
   window.addEventListener("scroll", function () { tip.hidden = true; }, { passive: true });
   main();
 })();

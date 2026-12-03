@@ -231,6 +231,40 @@ expect_err(pdf(C7), U['s1'], '沒有權限', 'pdf: sales cannot register a dev-c
 ok(val(pdf(C7), U['dev1']) == 't', 'pdf: dev registers the dev-cancel record PDF')
 ok(val(f"select jsonb_array_length(dev_get('{C7}')->'files')", U['s1']) == '0', 'pdf: sales does not see the dev-cancel PDF')
 
+# ---------- 027：看板多的資料 ----------
+d = json.loads(val("select dev_dashboard()::text", U['dcc']))
+ok(int(d['counts']['total']) >= 8 and 'by_sales' in d and 'reasons' in d and 'speed' in d, 'dashboard has counts, by_sales, reasons, speed')
+ok(any(r['action'] == '開發取消' for r in d['reasons']), 'dashboard reasons include dev cancel (dashboard only)')
+ok(int(d['counts']['revised']) >= 1, 'dashboard counts revised cases')
+
+# ---------- 027：自動備份含開發確認 ----------
+TOKEN = val("select create_backup_token()", U['admin'] if 'admin' in U else U['dcc'], role='authenticated') if False else None
+val("update backup_settings set token_hash = encode(sha256(convert_to('bk_devtest', 'UTF8')), 'hex') where id", role=None)
+b = json.loads(val("select backup_export('bk_devtest')::text", None, role='anon'))
+ok(len(b['tables']['dev_cases']) == int(val("select count(*) from dev_cases", role=None)) and 'dev_signatures' in b['tables'], 'backup export includes dev tables')
+ok('is_dev' in b['tables']['profiles'][0], 'backup export includes new role columns')
+
+# ---------- 027：封存 ----------
+expect_err("select dev_archive_list('bk_devtest')", U['dcc'], 'permission denied', 'archive list not callable from frontend')
+expect_err("select dev_archive_list('wrong')", None, '備份碼錯誤', 'archive list needs the backup code', role='service_role')
+ok(val("select jsonb_array_length(dev_archive_list('bk_devtest'))", role='service_role') == '0', 'nothing to archive right after closing')
+val(f"update dev_cases set closed_at = now() - interval '40 days' where id = '{C1}'", role=None)
+lst = json.loads(val("select dev_archive_list('bk_devtest')::text", role='service_role'))
+ok(len(lst) == 1 and lst[0]['case_id'] == C1 and lst[0]['pdf_path'].startswith('dev/'), 'closed > 30 days with a PDF is listed for archive')
+done = lambda sha, did='drive-file-id-0001': f"select dev_archive_done('bk_devtest', '{C1}', '{sha}', '{did}', '{SHA}', 'drive-drawing-id-01')::text"
+expect_err(done('b' * 64), None, 'SHA-256 不同', 'archive refused when the Drive copy does not match', role='service_role')
+expect_err(done(SHA, 'x'), None, '缺少雲端硬碟檔案 ID', 'archive needs Drive file IDs', role='service_role')
+res = json.loads(val(done(SHA), role='service_role'))
+ok(len(res['paths']) >= 4 and all(p.startswith('dev/' + C1 + '/') for p in res['paths']), 'archive returns every file of the case to delete')
+ok(val(f"select archived_at is not null from dev_cases where id = '{C1}'", role=None) == 't', 'case marked archived')
+ok(val(f"select count(*) from dev_files where case_id = '{C1}' and drive_file_id is not null and file_path is null", role=None) == '2', 'PDF and drawing recorded with Drive IDs')
+expect_err(done(SHA), None, '不需要封存', 'cannot archive twice', role='service_role')
+ok(val("select jsonb_array_length(dev_archive_list('bk_devtest'))", role='service_role') == '0', 'archived case no longer listed')
+
+# ---------- 027：刪除帳號的提示 ----------
+val(f"update profiles set is_admin = true where id = '{U['dcc']}'", role=None)
+expect_err(f"select admin_delete_user('{U['s2']}')", U['dcc'], '開發確認紀錄', 'cannot delete a user with dev history (clear message)')
+
 # ---------- 既有圖面申請不受影響 ----------
 ok(val("select count(*) from notifications where kind like '%開發%'", role=None) == '0', 'drawing-request notifications untouched')
 

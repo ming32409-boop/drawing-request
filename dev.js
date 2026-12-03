@@ -722,6 +722,7 @@
     var v = $("#dev-view", view);
     if (ui.sub === "log") { v.innerHTML = logHtml(d); return; }
     var c = d.case;
+    if (c.archived_at) { v.innerHTML = archivedNote(c); return; }
     assets(d).then(function (a) {
       if (!document.contains(v) || ui.d !== d) return;
       var cv = ui.sub === "form" ? P.formCanvas(d, a.imgs) : P.drawingCanvas(d, a.drawing, a.imgs, a.logo);
@@ -730,6 +731,13 @@
       v.innerHTML = '<button type="button" class="dev-preview" aria-label="放大看' + esc(title) + '"><img src="' + url + '" alt="' + esc(title) + '"><span class="dev-zoom-hint">點圖放大</span></button>';
       $(".dev-preview", v).onclick = function () { openViewer(url, title); };
     }).catch(function (e) { if (document.contains(v)) C.showMessage(v.firstChild || v, "error", "圖面讀取失敗：" + errText(e)); });
+  }
+
+  // 結案超過 30 天的開發案：PDF 與圖面已封存到 Google 雲端硬碟，Supabase 上的檔案已刪除（省空間）
+  function archivedNote(c) {
+    return '<div class="empty-state dev-archived"><p class="empty-title">圖面與 PDF 已封存到 Google 雲端硬碟</p>' +
+      '<p class="empty-hint">' + esc(fmtDay(c.archived_at)) + ' 封存在「圖面申請備份／開發確認封存／' + esc(String(c.closed_at || "").slice(0, 4)) + '」，檔名以 ' + esc(c.case_no) +
+      ' 開頭。需要時請向開發部索取；資料欄與簽核紀錄仍可在這裡查看。</p></div>';
   }
 
   function logHtml(d) {
@@ -869,6 +877,7 @@
     var c = d.case, body = "";
     var reason = function (who, text) { return '<p class="external dev-reason">' + esc(who) + '：' + esc(text) + '</p>'; };
     var pdfBtns = function (shareLabel) {
+      if (c.archived_at) return '<p class="hint-text">PDF 已封存到 Google 雲端硬碟（' + esc(fmtDay(c.archived_at)) + '），需要時請向開發部索取。</p>';
       return '<div class="review-actions"><button type="button" class="secondary" id="d-share">' + shareLabel + '</button>' +
         '<button type="button" class="primary" id="d-pdf">下載 PDF</button></div>';
     };
@@ -879,7 +888,7 @@
     if (c.status === "開發取消") {
       body = '<h3 class="dev-act-title">開發取消此開發案</h3>' + (s.dev_cancel ? reason(s.dev_cancel.signer_name, s.dev_cancel.reason) : "") +
         '<p class="hint-text">業務與主管那邊只顯示「已結案」，看不到取消原因與這份 PDF。</p>' +
-        '<div class="dev-act-buttons"><button type="button" class="primary" id="d-pdf">下載 PDF</button></div>';
+        (c.archived_at ? '<p class="hint-text">PDF 已封存到 Google 雲端硬碟。</p>' : '<div class="dev-act-buttons"><button type="button" class="primary" id="d-pdf">下載 PDF</button></div>');
     } else if (c.status === "業務取消") {
       body = '<h3 class="dev-act-title">業務取消此開發</h3>' + (s.sales_cancel ? reason(s.sales_cancel.signer_name, s.sales_cancel.reason) : "") +
         '<p class="hint-text">PDF 會蓋「業務取消此開發」章，留存備查。</p>' + pdfBtns("分享");

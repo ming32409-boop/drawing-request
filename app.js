@@ -109,6 +109,8 @@
       if (depts.error) throw depts.error;
       var managed = depts.data.filter(function (d) { return d.manager_id === me.data.id; })
         .map(function (d) { return d.id; });
+      // 開發部主管也能看管理看板（開發確認）
+      if (depts.data.some(function (d) { return d.name === "開發部" && d.manager_id === me.data.id; })) document.getElementById("dash-link").hidden = false;
 
       var ctx = { client: client, profile: me.data, departments: depts.data, managedDepartmentIds: managed };
       window.RequestForm.init(ctx);

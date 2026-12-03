@@ -255,3 +255,7 @@ form.dev-form { padding: 4px 20px; }
 .dev-devonly .dev-cancel-dev { margin-top: 6px; }
 
 .dev-upload + .dev-hint { margin-top: 8px; }
+
+/* 單號旁的複製按鈕（同我的申請） */
+#view-dev .page-head .eyebrow .copy-btn { margin-left: 4px; }
+#view-dev .search-bar { margin-bottom: 10px; }

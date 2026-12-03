@@ -19,7 +19,7 @@
 
   var ctx = null, me = null, view = null;
   var cache = { list: null, people: null, blobs: {}, imgs: {}, logo: null };
-  var ui = { tab: "todo", filter: "open", flash: null, sub: "drawing", draft: null, face: false, cancelOpen: null, d: null };
+  var ui = { tab: "todo", filter: "open", q: "", flash: null, sub: "drawing", draft: null, face: false, cancelOpen: null, d: null };
 
   // ---------- 小工具 ----------
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -96,10 +96,17 @@
   }
 
   // ---------- 訊息 ----------
-  function flash(type, text) { ui.flash = { type: type, text: text }; showFlash(); }
+  function flash(type, text, no) { ui.flash = { type: type, text: text, no: no }; showFlash(); }
   function showFlash() {
     var el = view && $("#dev-flash", view); if (!el || !ui.flash) return;
-    C.showMessage(el, ui.flash.type, ui.flash.text); ui.flash = null;
+    var f = ui.flash; ui.flash = null;
+    if (!f.no) { C.showMessage(el, f.type, f.text); return; }
+    C.showMessage(el, f.type, "");
+    var t = C.el("span", "message-text");
+    var strong = C.el("strong", "nowrap", f.no);
+    t.appendChild(strong); t.appendChild(document.createTextNode(" " + f.text));
+    el.appendChild(t);
+    el.appendChild(C.copyButton(f.no, "複製單號"));
   }
   function flashBox() { return '<div id="dev-flash" class="message" role="status" aria-live="polite" hidden></div>'; }
   function head(eyebrow, title, lead) {
@@ -325,8 +332,10 @@
     return '<div class="urgency">' + h + '</div>';
   }
   function card(c) {
-    return '<li class="request-item" data-doc="' + esc(c.case_no) + '"><a class="item-head dev-item-link" href="#dev/c/' + esc(c.case_no) + '">' +
+    var upd = ui.updated && ui.updated[c.case_no];
+    return '<li class="request-item' + (upd ? " is-updated" : "") + '" data-doc="' + esc(c.case_no) + '"><a class="item-head dev-item-link" href="#dev/c/' + esc(c.case_no) + '">' +
       '<div class="item-top"><span class="doc-no">' + esc(c.case_no) + '</span>' +
+      (upd ? '<span class="item-flags"><span class="badge new-badge">有新進度</span></span>' : "") +
       '<span class="badge status ' + (BADGE[c.status] || "") + '">' + esc(c.status) + '</span></div>' +
       '<p class="item-summary">' + esc(c.sample_name) + '</p>' +
       '<div class="item-meta-row"><p class="item-meta">業務 ' + esc(c.sales_name) + '・版次 ' + c.rev + '・' + esc(fmtDay(c.created_at)) + '</p>' +
@@ -350,6 +359,21 @@
     }).join("") + '</div>';
   }
 
+  function seenKey() { return "dev-seen:" + me.id; }
+  function updatedSet(rows) {
+    var seen = C.store.get(seenKey());
+    if (!seen) { markSeen(rows); return {}; }
+    var out = {};
+    rows.forEach(function (c) { if (seen[c.case_no] && seen[c.case_no] !== c.status) out[c.case_no] = true; });
+    return out;
+  }
+  function markSeen(rows) {
+    var map = C.store.get(seenKey()) || {};
+    rows.forEach(function (c) { map[c.case_no] = c.status; });
+    C.store.set(seenKey(), map);
+  }
+  function seenOne(no, st) { var map = C.store.get(seenKey()) || {}; map[no] = st; C.store.set(seenKey(), map); }
+
   function loadList() {
     return rpc("dev_list").then(function (rows) {
       cache.list = rows || [];
@@ -365,32 +389,47 @@
 
   function renderList(tab) {
     ui.tab = tab;
-    view.innerHTML = head("開發確認", tab === "todo" ? "待我處理" : isDev() ? "開發案" : "我的開發案",
-      tab === "todo" ? (isDev() ? "被退回、要改圖的開發案。" : "輪到你確認或簽核的開發案。") : "") +
+    view.innerHTML = '<div class="page-head list-header"><div><span class="eyebrow">開發確認</span><h2>' +
+      (tab === "todo" ? "待我處理" : isDev() ? "開發案" : "我的開發案") + '</h2></div>' +
+      '<button type="button" id="dev-refresh" class="secondary small">重新整理</button></div>' +
       subtabs(tab) + flashBox() + loading();
+    $("#dev-refresh", view).onclick = function () { ui.keepUpdated = false; renderList(tab); };
     showFlash();
     loadList().then(function (rows) {
       if (ui.tab !== tab || !document.contains($(".message.loading", view))) return;
+      // 這次瀏覽清單期間，「有新進度」一直顯示（切換篩選、搜尋不會不見）；離開清單或按重新整理才清掉
+      ui.updated = Object.assign({}, ui.keepUpdated ? ui.updated : {}, updatedSet(rows));
+      ui.keepUpdated = true;
       var html;
       if (tab === "todo") {
         html = list(rows.filter(isMine).sort(byWait), "目前沒有要你處理的開發案",
           isDev() ? "業務退回要改圖時，會出現在這裡。" : "開發部送圖面來、或業務請你簽核時，會用 LINE 通知你。");
       } else {
-        var f = ui.filter;
+        var f = ui.filter, q = ui.q.toLowerCase();
         var shown = rows.filter(function (c) {
           return f === "all" ? true : f === "return" ? c.status === "退回修改" : f === "open" ? OPEN.indexOf(c.status) >= 0 : OPEN.indexOf(c.status) < 0;
+        }).filter(function (c) {
+          return !q || [c.case_no, c.sample_name, c.sales_name, c.supervisor_name].join(" ").toLowerCase().indexOf(q) >= 0;
         }).sort(function (a, b) {
           var ra = a.status === "退回修改" ? 0 : 1, rb = b.status === "退回修改" ? 0 : 1;
           return ra !== rb ? ra - rb : (f === "open" ? byWait(a, b) : byNew(a, b));
         });
-        html = '<div class="filter-row"><div class="status-filter" role="group" aria-label="狀態">' +
+        html = '<form class="search-bar" id="dev-search" role="search" novalidate><label for="dev-q" class="visually-hidden">關鍵字</label>' +
+          '<input type="text" id="dev-q" value="' + esc(ui.q) + '" placeholder="單號、樣品名稱、業務或主管" autocomplete="off" enterkeyhint="search">' +
+          '<button type="submit" class="primary small">搜尋</button></form>' +
+          (q ? '<p class="result-count">找到 ' + shown.length + ' 筆' + '</p>' : "") +
+          '<div class="filter-row"><div class="status-filter" role="group" aria-label="狀態">' +
           [["open", "進行中"], ["return", "退回修改"], ["closed", "已結案"], ["all", "全部"]].map(function (t) {
             return '<button type="button" data-f="' + t[0] + '" aria-pressed="' + (f === t[0]) + '">' + t[1] + '</button>';
           }).join("") + '</div></div>' +
-          list(shown, f === "open" ? "沒有進行中的開發案" : "沒有開發案", isDev() && f === "open" ? "圖面內部審核 OK 後，到「建立開發案」送給業務確認。" : "");
+          list(shown, q ? "找不到符合「" + ui.q + "」的開發案" : f === "open" ? "沒有進行中的開發案" : "沒有開發案",
+            q ? "換個關鍵字，或切到「全部」。" : isDev() && f === "open" ? "圖面內部審核 OK 後，到「建立開發案」送給業務確認。" : "");
       }
       $(".message.loading", view).outerHTML = html;
       $$("[data-f]", view).forEach(function (b) { b.onclick = function () { ui.filter = b.getAttribute("data-f"); renderList(tab); }; });
+      var sf = $("#dev-search", view);
+      if (sf) sf.onsubmit = function (e) { e.preventDefault(); ui.q = $("#dev-q", view).value.trim(); renderList(tab); };
+      if (tab === "all") markSeen(rows);   // 看過全部清單就清掉「有新進度」
       C.revealDoc("dev", $(".request-list", view) || document.createElement("ul"), $("#dev-flash", view));
     }).catch(function (e) { var l = $(".message.loading", view); if (l) C.showMessage(l, "error", errText(e)); });
   }
@@ -498,6 +537,10 @@
     if (!isRev) people().then(function (p) {
       var sel = $("#f-sales", view); if (!sel) return;
       p.users.forEach(function (u) { var o = document.createElement("option"); o.value = u.id; o.textContent = u.name; sel.appendChild(o); });
+      if (restoreCreateDraft()) flash("info", "已帶入上次沒送出的內容；圖面要重新選擇。");
+      var t = null;
+      $(".dev-form", view).addEventListener("input", function () { clearTimeout(t); t = setTimeout(saveCreateDraft, 400); });
+      $(".dev-form", view).addEventListener("change", function () { clearTimeout(t); t = setTimeout(saveCreateDraft, 400); });
     }).catch(function (e) { flash("error", errText(e)); });
 
     var cv = $("#f-img", view), boxEl = $("#f-box", view), place = $("#f-place", view);
@@ -576,12 +619,31 @@
           });
         }).then(function (no) {
           C.triggerNotify();
-          ui.flash = { type: "success", text: no + (isRev ? " 已改版，已用 LINE 通知業務重新確認。" : " 已送出，已用 LINE 通知業務確認。") };
+          ui.flash = { type: "success", no: no, text: isRev ? "已改版，業務會收到 LINE 通知重新確認。" : "已送出，業務會收到 LINE 通知。" };
           ui.sub = "drawing";
-          go("#dev/c/" + no);
+          C.store.remove(createDraftKey());
+          seenOne(no, "待業務確認");
+          btn.textContent = "已送出";
+          btn.classList.add("is-sent");
+          var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+          setTimeout(function () { go("#dev/c/" + no); }, reduce ? 0 : 650);
         }).catch(function (e) { done(); flash("error", errText(e)); });
       });
     };
+  }
+
+  function createDraftKey() { return "dev-create-draft:" + me.id; }
+  var DRAFT_FIELDS = ["f-sales", "f-name", "f-func", "f-dno", "f-init", "f-quote", "f-notes"];
+  function saveCreateDraft() {
+    var d = {}, any = false;
+    DRAFT_FIELDS.forEach(function (id) { var el = $("#" + id, view); if (el && el.value) { d[id] = el.value; any = true; } });
+    if (any) C.store.set(createDraftKey(), d); else C.store.remove(createDraftKey());
+  }
+  function restoreCreateDraft() {
+    var d = C.store.get(createDraftKey()); if (!d) return false;
+    var used = false;
+    DRAFT_FIELDS.forEach(function (id) { var el = $("#" + id, view); if (el && d[id] && !el.value) { el.value = d[id]; used = true; } });
+    return used;
   }
 
   function people() {
@@ -641,6 +703,8 @@
       }).join("") + '</div>' +
       '<div id="dev-view" class="dev-view">' + loading("產生預覽中…") + '</div>' + act;
     showFlash();
+    seenOne(c.case_no, c.status);
+    var eb = $(".page-head .eyebrow", view); if (eb) eb.appendChild(C.copyButton(c.case_no, "複製"));
     $$("[data-sub]", view).forEach(function (b) { b.onclick = function () { ui.sub = b.getAttribute("data-sub"); drawCase(d); }; });
     if (locked) {
       $("#dev-view", view).innerHTML = '<div class="dev-locked"><span class="dev-locked-icon" aria-hidden="true"></span>' +
@@ -734,8 +798,12 @@
   }
 
   // ---------- 業務：確認圖面、填資料欄、簽名 ----------
+  function salesDraftKey(no) { return "dev-sales-draft:" + me.id + ":" + no; }
+  var SALES_FIELDS = { "s-customer": "customer", "s-contact": "contact", "s-phone": "phone", "s-mobile": "mobile", "s-fax": "fax",
+    "s-project": "project", "s-site": "site", "s-qty": "qty", "s-name": "sample_name", "s-func": "func", "s-use": "use_date", "s-quote": "quote_date" };
   function salesPanel(d) {
-    var c = d.case;
+    var c = Object.assign({}, d.case), draft = C.store.get(salesDraftKey(c.case_no));
+    if (draft) { Object.keys(draft).forEach(function (k) { c[k] = draft[k]; }); ui.draftRestored = true; }
     return '<section class="card dev-act dev-form" id="dev-act">' +
       section("01", "資料欄",
         '<p class="hint-text dev-section-hint">先點上面的圖放大看尺寸。有問題按下方「需要修改」退回給開發。</p>' +
@@ -842,9 +910,11 @@
 
   // ---------- 動作 ----------
   function reload(no) { ui.cancelOpen = null; cache.list = null; renderCase(no); }
-  function after(no, text, closed) {
+  function after(no, text, closed, st) {
     C.triggerNotify();
-    ui.flash = { type: "success", text: no + " " + text };
+    C.store.remove(salesDraftKey(no));
+    if (st) seenOne(no, st);
+    ui.flash = { type: "success", no: no, text: text };
     reload(no);
     if (closed) setTimeout(function () { ensurePdf(no, true); }, 0);
   }
@@ -863,7 +933,7 @@
         var done = busyBtn(xg, "取消中…");
         saveSig(c.id, "sales_cancel", c.rev, sig).then(function (s) {
           return rpc("dev_sales_cancel", { p_case: c.id, p_reason: note, p_sig_path: s.path, p_sig_sha256: s.sha, p_user_agent: ua() });
-        }).then(function () { ui.sub = "log"; after(no, "已取消，已用 LINE 通知開發。", true); }).catch(fail(done));
+        }).then(function () { ui.sub = "log"; after(no, "已取消，已用 LINE 通知開發。", true, "業務取消"); }).catch(fail(done));
       });
     };
     // 開發取消（只有開發看得到）
@@ -876,17 +946,29 @@
         var done = busyBtn(dxg, "取消中…");
         saveSig(c.id, "dev_cancel", c.rev, sig).then(function (s) {
           return rpc("dev_dev_cancel", { p_case: c.id, p_reason: note, p_sig_path: s.path, p_sig_sha256: s.sha, p_user_agent: ua() });
-        }).then(function () { ui.sub = "log"; after(no, "已取消。業務那邊顯示「已結案」，不會通知業務。", true); }).catch(fail(done));
+        }).then(function () { ui.sub = "log"; after(no, "已取消。業務那邊顯示「已結案」，不會通知業務。", true, "開發取消"); }).catch(fail(done));
       });
     };
     // 退回修改（業務、主管）
     var rb = $("#s-return", view) || $("#m-return", view); if (rb) rb.onclick = function () { toggleBox("r"); };
     var rg = $("#r-go", view);
-    if (rg) rg.onclick = function () {
+    if (rg) rg.onclick = async function () {
       var note = needReason("r"); if (!note) return;
+      if (!(await C.confirm({ title: "退回 " + no + " 給開發修改？", body: "原因：" + note + "\n開發會收到 LINE 通知。", ok: "退回", danger: true }))) return;
+      C.store.remove(salesDraftKey(no));
       var done = busyBtn(rg, "退回中…");
-      rpc("dev_return", { p_case: c.id, p_reason: note }).then(function () { after(no, "已退回，已用 LINE 通知開發。"); }).catch(fail(done));
+      rpc("dev_return", { p_case: c.id, p_reason: note }).then(function () { after(no, "已退回，已用 LINE 通知開發。", false, "退回修改"); }).catch(fail(done));
     };
+    // 業務：資料欄草稿（離開再回來不會不見；送出、退回、取消後刪除）
+    if ($("#s-customer", view)) {
+      if (ui.draftRestored) { ui.draftRestored = false; flash("info", "已帶入上次沒送出的資料。"); }
+      var dt = null, saveDraft = function () {
+        var dd = {}; Object.keys(SALES_FIELDS).forEach(function (id) { dd[SALES_FIELDS[id]] = $("#" + id, view).value; });
+        dd.is_sample = $("#s-sample", view).checked;
+        C.store.set(salesDraftKey(no), dd);
+      };
+      $("#dev-act", view).addEventListener("input", function () { clearTimeout(dt); dt = setTimeout(saveDraft, 400); });
+    }
     // 業務
     function readForm() {
       var v = function (id) { return $("#" + id, view).value.trim(); };
@@ -952,7 +1034,7 @@
           }).then(function (st) {
             ui.sub = "drawing";
             after(no, st === "已簽認" ? "已簽認，已用 LINE 通知開發。" : st === "主管否決" ? "已否決，已用 LINE 通知開發與業務。" : "已簽名，已用 LINE 通知董事長批示。",
-              st === "已簽認" || st === "主管否決");
+              st === "已簽認" || st === "主管否決", st);
           }).catch(fail(done));
         });
       };
@@ -965,7 +1047,7 @@
         var done = busyBtn(cSign, "送出中…");
         saveSig(c.id, "chair", c.rev, sig).then(function (s) {
           return rpc("dev_chair_sign", { p_case: c.id, p_rev: c.rev, p_note: $("#c-note", view).value.trim(), p_sig_path: s.path, p_sig_sha256: s.sha, p_user_agent: ua() });
-        }).then(function () { ui.sub = "form"; after(no, "已簽認，已用 LINE 通知開發。", true); }).catch(fail(done));
+        }).then(function () { ui.sub = "form"; after(no, "已簽認，已用 LINE 通知開發。", true, "已簽認"); }).catch(fail(done));
       });
     };
     // 下載、分享、改版、提醒
@@ -1011,6 +1093,9 @@
       document.body.appendChild(bd); document.documentElement.classList.add("sheet-open");
       function close() { document.documentElement.classList.remove("sheet-open"); bd.remove(); }
       $("[data-x]", bd).onclick = close;
+      bd.addEventListener("click", function (e) { if (e.target === bd) close(); });
+      bd.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.preventDefault(); close(); } });
+      setTimeout(function () { var q = $("#q-sup", bd); if (q) q.focus(); }, 50);
       $$("[data-face]", bd).forEach(function (b) {
         b.onclick = function () {
           var faceMode = b.getAttribute("data-face") === "1", sup = $("#q-sup", bd).value;
@@ -1023,8 +1108,9 @@
           }).then(function () {
             close();
             var name = (p.approvers.filter(function (a) { return a.id === sup; })[0] || {}).name || "主管";
+            C.store.remove(salesDraftKey(c.case_no)); seenOne(c.case_no, "待主管簽核");
             if (faceMode) { ui.flash = { type: "info", text: "當面簽：請把手機交給 " + name + "。" }; reload(c.case_no); setTimeout(function () { var a = $("#dev-act", view); if (a) a.scrollIntoView({ behavior: "smooth" }); }, 600); }
-            else after(c.case_no, "已簽名，已用 LINE 通知 " + name + "。");
+            else after(c.case_no, "已簽名，已用 LINE 通知 " + name + "。", false, "待主管簽核");
           }).catch(function (e) { close(); flash("error", errText(e)); });
         };
       });
@@ -1070,6 +1156,7 @@
     if (!view) return;
     hideAck();
     var m;
+    if (!/^(all)?$/.test(sub || "")) ui.keepUpdated = false;
     sub = sub || "";
     if (sub === "new") return renderCreate(null);
     if ((m = sub.match(/^c\/(DEV-\d{8}-\d{3,})$/))) { ui.cancelOpen = ui.cancelOpen && ui.d && ui.d.case.case_no === m[1] ? ui.cancelOpen : null; return renderCase(m[1]); }

@@ -150,7 +150,7 @@ async function api(route) {
     await pg.screenshot({ path: drawingPng });
     await pg.close();
   }
-  async function login(who, extra = '') {
+  async function login(who, extra = '', init = null) {
     global.CURRENT = U[who];
     const ctx = await b.newContext({ ...devices['iPhone 13'], acceptDownloads: true, reducedMotion: 'reduce' });
     await ctx.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
@@ -172,6 +172,7 @@ async function api(route) {
         return orig(input, init);
       };
     });
+    if (init) await ctx.addInitScript(init);
     const p = await ctx.newPage();
     p.on('pageerror', e => ok(false, 'page error ' + e));
     if (process.env.DEV_DEBUG) p.on('console', m => console.log('  [console]', m.type(), m.text()));
@@ -209,6 +210,14 @@ async function api(route) {
   ok((await pd.locator('.dev-subtabs a').allInnerTexts()).join('|').includes('建立開發案'), 'dev sub tabs include 建立開發案');
   await pd.click('.dev-subtabs a[href="#dev/new"]');
   await pd.waitForSelector('#f-go');
+  await pd.waitForFunction(() => document.querySelectorAll('#f-sales option').length > 1);
+  await pd.fill('#f-func', '草稿測試');
+  await pd.waitForTimeout(600);
+  await pd.click('.dev-subtabs a[href="#dev"]'); await pd.waitForSelector('#dev-refresh');
+  await pd.click('.dev-subtabs a[href="#dev/new"]'); await pd.waitForFunction(() => document.querySelectorAll('#f-sales option').length > 1);
+  await pd.waitForFunction(() => document.querySelector('#f-func').value === '草稿測試');
+  ok((await pd.locator('#dev-flash').innerText()).includes('上次沒送出'), 'create form restores the unsent draft');
+  await pd.fill('#f-func', '');
   await pd.click('#f-go');
   if (process.env.DEV_DEBUG) console.log('  flash:', await pd.locator('#dev-flash').innerText().catch(() => ''), await pd.locator('#f-sales').innerHTML());
   ok(await errs(pd) === 3, 'create: drawing, sales and sample name required');
@@ -220,10 +229,16 @@ async function api(route) {
   await pd.fill('#f-dno', 'DEMO-WEB-01');
   ok(await errs(pd) === 0, 'create: errors clear after filling');
   if (SHOT) await pd.screenshot({ path: SHOT + '/dev-create.png', fullPage: true });
+  // 送出成功時按鈕變成「已送出」（減少動態效果時不播紙飛機，和申請頁一樣）
+  await pd.evaluate(() => { window.__sent = ''; new MutationObserver(() => { const b = document.querySelector('#f-go.is-sent'); if (b) window.__sent = b.textContent; })
+    .observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] }); });
   await pd.click('#f-go');
   await sign(pd);
+  await pd.waitForFunction(() => window.__sent, null, { timeout: 10000 }).catch(() => {});
+  ok(await pd.evaluate(() => window.__sent) === '已送出', 'send button switches to 已送出 (paper-plane animation class)');
   await pd.waitForSelector('.dev-meta');
-  const NO = (await pd.locator('#view-dev .page-head .eyebrow').innerText()).trim();
+  ok(await pd.locator('#view-dev .page-head .copy-btn').count() === 1 && await pd.locator('#dev-flash .copy-btn').count() === 1, 'case number has copy buttons (header and success message)');
+  const NO = (await pd.locator('#view-dev .page-head .eyebrow').evaluate(e => e.firstChild.textContent)).trim();
   ok(/^DEV-\d{8}-\d{3}$/.test(NO), 'case created ' + NO);
   ok(await status(NO) === '待業務確認', 'status 待業務確認');
   const CID = (await pool.query('select id from public.dev_cases where case_no = $1', [NO])).rows[0].id;
@@ -295,13 +310,32 @@ async function api(route) {
   if (SHOT) await pm.screenshot({ path: SHOT + '/dev-signed.png', fullPage: true });
   await pm.context().close();
 
+  // ---------- 有新進度、搜尋、重新整理（同我的申請、查詢） ----------
+  {
+    // 這支手機上次看到時，這個開發案還是「待主管簽核」
+    const p = await login('sales', '#dev/all', `localStorage.setItem('dev-seen:${U.sales}', JSON.stringify({ '${NO}': '待主管簽核' }))`);
+    await p.waitForSelector('#view-dev [data-f="all"]'); await p.click('#view-dev [data-f="all"]');
+    await p.waitForSelector('#view-dev .request-item');
+    const c1 = p.locator('#view-dev .request-item').filter({ hasText: NO });
+    ok(await c1.locator('.new-badge').count() === 1, 'sales sees 有新進度 after the supervisor signed');
+    await p.click('#dev-refresh'); await p.waitForSelector('#view-dev .request-item');
+    ok(await p.locator('#view-dev .request-item').filter({ hasText: NO }).locator('.new-badge').count() === 0, 'after viewing the list, 有新進度 clears (refresh button works)');
+    await p.fill('#dev-q', '找不到的關鍵字'); await p.click('#dev-search button[type=submit]');
+    await p.waitForSelector('#view-dev .empty-state');
+    ok((await p.locator('#view-dev .empty-state').innerText()).includes('找不到'), 'search: no match shows empty state');
+    await p.fill('#dev-q', '網頁測試'); await p.click('#dev-search button[type=submit]');
+    await p.waitForSelector('#view-dev .request-item');
+    ok(await p.locator('#view-dev .result-count').innerText() === '找到 1 筆', 'search by sample name finds the case');
+    await p.context().close();
+  }
+
   // ---------- 退回 → 改版；開發取消對業務隱藏 ----------
   async function newCase(p, name) {
     await p.goto(PAGE + '#dev/new'); await p.waitForSelector('#f-go');
     await p.setInputFiles('#f-file', drawingPng); await p.waitForSelector('#f-place:not([hidden])');
     await p.selectOption('#f-sales', U.sales); await p.fill('#f-name', name);
     await p.click('#f-go'); await sign(p); await p.waitForSelector('.dev-meta');
-    return (await p.locator('#view-dev .page-head .eyebrow').innerText()).trim();
+    return (await p.locator('#view-dev .page-head .eyebrow').evaluate(e => e.firstChild.textContent)).trim();
   }
   const NO2 = await newCase(pd, '示範插銷座（網頁測試）');
   const NO3 = await newCase(pd, '示範加長款（網頁測試）');
@@ -311,6 +345,9 @@ async function api(route) {
   await ps2.click('#r-go');
   ok(await ps2.locator('#r.invalid').count() === 1, 'return requires a reason');
   await ps2.click('[data-for="r"][data-q="孔位需要調整"]'); await ps2.click('#r-go');
+  await ps2.waitForSelector('#confirm-sheet:not([hidden])');
+  ok((await ps2.locator('#confirm-sheet .sheet-title').innerText()).includes('退回') , 'return asks for confirmation first (same panel as approve/withdraw)');
+  await ps2.click('#confirm-sheet .sheet-ok');
   ok(await waitStatus(NO2, '退回修改'), 'sales returned the case');
   // 開發：改版
   await pd.goto(PAGE + '#dev'); await pd.waitForSelector('#view-dev .request-item, #view-dev .empty-state');
@@ -352,6 +389,59 @@ async function api(route) {
   ok(fs2.signer_id === U.sup && fs2.operator_id === U.sales && fs2.method === '當面簽', 'face-to-face: signer is the supervisor, operator is the sales phone');
   if (SHOT) await ps2.screenshot({ path: SHOT + '/dev-veto.png', fullPage: true });
   await ps2.context().close();
+
+  // ---------- 業務資料欄草稿：填一半離開，回來還在 ----------
+  {
+    const NO4 = await newCase(pd, '示範草稿案（網頁測試）');
+    const p = await login('sales', '#dev/c/' + NO4);
+    await p.waitForSelector('.ack-backdrop'); await p.click('.ack-check:not(.ack-cancel)'); await p.click('#ack-go');
+    await p.waitForSelector('#s-customer'); await p.fill('#s-customer', '草稿營造（示範）'); await p.waitForTimeout(600);
+    await p.goto(PAGE + '#dev'); await p.waitForSelector('#dev-refresh');
+    await p.goto(PAGE + '#dev/c/' + NO4); await p.waitForSelector('#s-customer');
+    ok(await p.locator('#s-customer').inputValue() === '草稿營造（示範）' && (await p.locator('#dev-flash').innerText()).includes('上次沒送出'), 'sales form restores the unsent draft');
+    await p.context().close();
+  }
+
+  // ---------- 版面：7 種寬度沒有橫向捲動、觸控點擊目標至少 44px（同申請頁的檢查） ----------
+  {
+    const issues = () => {
+      const vw = document.documentElement.clientWidth, out = [];
+      const name = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).join('.') : '');
+      if (Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > vw + 1) out.push('horizontal scroll');
+      for (const el of document.querySelectorAll('#view-dev *')) {
+        if (el.closest('.tabs, .status-filter')) continue;
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        if (r.right > vw + 1 || r.left < -1) out.push('overflow ' + name(el));
+      }
+      if (matchMedia('(pointer: coarse)').matches) {
+        for (const el of document.querySelectorAll('#view-dev button, #view-dev a, #view-dev select, #view-dev input:not([type=checkbox]):not([type=radio]):not([type=file]), #view-dev .chip span')) {
+          const r = el.getBoundingClientRect();
+          if (!r.width || !r.height || el.closest('.request-item .item-head') && el.tagName !== 'A') continue;
+          if (el.classList.contains('copy-btn')) continue;   // 複製按鈕和申請頁同尺寸（行內小按鈕）
+          if (r.height < 43.5) out.push('tap target ' + name(el) + ' ' + Math.round(r.height) + 'px');
+        }
+      }
+      return out.slice(0, 5);
+    };
+    const bad = [];
+    for (const w of [320, 375, 414, 768, 1024, 1280, 1440]) {
+      global.CURRENT = U.sales;
+      const ctx = await b.newContext({ viewport: { width: w, height: 900 }, hasTouch: w < 800, isMobile: w < 800, reducedMotion: 'reduce' });
+      await ctx.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
+        `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake',getDecodedIDToken:()=>({sub:'U'+'9'.repeat(32)})};` }));
+      await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
+      await ctx.route(SB + '/**', api);
+      const p = await ctx.newPage();
+      for (const [label, url, sel] of [['list', '#dev/all', '#view-dev .request-item'], ['case', '#dev/c/' + NO, '.dev-preview img'], ['form', '#dev/c/' + NO2, '#s-sign, #m-sign, .dev-act']]) {
+        await p.goto(PAGE + url); await p.waitForSelector(sel, { timeout: 15000 }).catch(() => {});
+        await p.waitForTimeout(300);
+        (await p.evaluate(issues)).forEach(x => bad.push(w + 'px ' + label + ': ' + x));
+      }
+      await ctx.close();
+    }
+    ok(bad.length === 0, 'layout: no horizontal scroll or small tap targets at 7 widths' + (bad.length ? '  [' + bad.slice(0, 6).join('; ') + ']' : ''));
+  }
 
   // ---------- 管理設定：三個新開關 ----------
   await pool.query(`update public.profiles set is_admin = true where id = '${U.dcc}'`);

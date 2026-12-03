@@ -150,6 +150,20 @@ async function api(route) {
     await pg.screenshot({ path: drawingPng });
     await pg.close();
   }
+  // 示範 PDF 圖面：右下角有圖框（圖名、圖號），用來測「自動帶入圖名」
+  const titlePdf = path.join(require('os').tmpdir(), 'dev-web-title.pdf');
+  {
+    const pg = await b.newPage();
+    await pg.setContent(`<html><body style="margin:0;font-family:'Noto Sans TC','WenQuanYi Zen Hei',sans-serif">
+      <svg width="1000" height="560" style="display:block"><rect x="20" y="20" width="960" height="520" fill="none" stroke="#000"/>
+      <circle cx="300" cy="250" r="120" fill="none" stroke="#000"/></svg>
+      <table style="position:absolute;right:30px;bottom:30px;border-collapse:collapse;font-size:14px" border="1">
+      <tr><td style="padding:4px 8px">圖名</td><td style="padding:4px 8px">示範插銷座 B 型</td></tr>
+      <tr><td style="padding:4px 8px">圖號</td><td style="padding:4px 8px">DEMO-B-01</td></tr>
+      <tr><td style="padding:4px 8px">比例</td><td style="padding:4px 8px">1:5</td></tr></table></body></html>`);
+    await pg.pdf({ path: titlePdf, width: '1060px', height: '620px', printBackground: true });
+    await pg.close();
+  }
   async function login(who, extra = '', init = null) {
     global.CURRENT = U[who];
     const ctx = await b.newContext({ ...devices['iPhone 13'], acceptDownloads: true, reducedMotion: 'reduce' });
@@ -221,10 +235,12 @@ async function api(route) {
   await pd.click('#f-go');
   if (process.env.DEV_DEBUG) console.log('  flash:', await pd.locator('#dev-flash').innerText().catch(() => ''), await pd.locator('#f-sales').innerHTML());
   ok(await errs(pd) === 3, 'create: drawing, sales and sample name required');
-  await pd.setInputFiles('#f-file', drawingPng);
-  await pd.waitForSelector('#f-place:not([hidden])');
+  ok(await pd.locator('#view-dev').innerText().then(t => !t.includes('設計簽名')), 'create: no design signature step (設計 box stays blank)');
+  await pd.setInputFiles('#f-file-0', drawingPng);
+  await pd.waitForSelector('[data-place="0"]:not([hidden])');
+  ok(await pd.locator('#f-name-0').inputValue() === 'dev-web-drawing', 'image drawing: no title block text, file name used as sample name');
   await pd.selectOption('#f-sales', U.sales);
-  await pd.fill('#f-name', '示範輔助桿 0.25m（網頁測試）');
+  await pd.fill('#f-name-0', '示範輔助桿 0.25m（網頁測試）');
   await pd.fill('#f-func', '輕型輔助桿，要插銷孔。');
   await pd.fill('#f-dno', 'DEMO-WEB-01');
   ok(await errs(pd) === 0, 'create: errors clear after filling');
@@ -233,7 +249,6 @@ async function api(route) {
   await pd.evaluate(() => { window.__sent = ''; new MutationObserver(() => { const b = document.querySelector('#f-go.is-sent'); if (b) window.__sent = b.textContent; })
     .observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] }); });
   await pd.click('#f-go');
-  await sign(pd);
   await pd.waitForFunction(() => window.__sent, null, { timeout: 10000 }).catch(() => {});
   ok(await pd.evaluate(() => window.__sent) === '已送出', 'send button switches to 已送出 (paper-plane animation class)');
   await pd.waitForSelector('.dev-meta');
@@ -242,7 +257,7 @@ async function api(route) {
   ok(/^DEV-\d{8}-\d{3}$/.test(NO), 'case created ' + NO);
   ok(await status(NO) === '待業務確認', 'status 待業務確認');
   const CID = (await pool.query('select id from public.dev_cases where case_no = $1', [NO])).rows[0].id;
-  ok([...files.keys()].filter(k => k.startsWith('dev/' + CID + '/')).length === 2, 'drawing and design signature uploaded to dev/<id>/');
+  ok([...files.keys()].filter(k => k.startsWith('dev/' + CID + '/')).length === 1, 'only the drawing is uploaded (no design signature)');
   const rev1 = (await pool.query('select sha256, file_size from public.dev_revisions where case_id = $1', [CID])).rows[0];
   const realSha = require('crypto').createHash('sha256').update(fs.readFileSync(drawingPng)).digest('hex');
   ok(rev1.sha256 === realSha, 'drawing SHA-256 recorded matches the uploaded file');
@@ -332,9 +347,9 @@ async function api(route) {
   // ---------- 退回 → 改版；開發取消對業務隱藏 ----------
   async function newCase(p, name) {
     await p.goto(PAGE + '#dev/new'); await p.waitForSelector('#f-go');
-    await p.setInputFiles('#f-file', drawingPng); await p.waitForSelector('#f-place:not([hidden])');
-    await p.selectOption('#f-sales', U.sales); await p.fill('#f-name', name);
-    await p.click('#f-go'); await sign(p); await p.waitForSelector('.dev-meta');
+    await p.setInputFiles('#f-file-0', drawingPng); await p.waitForSelector('[data-place="0"]:not([hidden])');
+    await p.selectOption('#f-sales', U.sales); await p.fill('#f-name-0', name);
+    await p.click('#f-go'); await p.waitForSelector('.dev-meta');
     return (await p.locator('#view-dev .page-head .eyebrow').evaluate(e => e.firstChild.textContent)).trim();
   }
   const NO2 = await newCase(pd, '示範插銷座（網頁測試）');
@@ -354,9 +369,15 @@ async function api(route) {
   ok((await pd.locator('#view-dev .request-item').allInnerTexts()).join('').includes(NO2), 'returned case shows in dev todo');
   await pd.goto(PAGE + '#dev/c/' + NO2); await pd.waitForSelector('#d-rev'); await pd.click('#d-rev');
   await pd.waitForSelector('#f-revnote');
-  await pd.setInputFiles('#f-file', drawingPng); await pd.waitForSelector('#f-place:not([hidden])');
+  await pd.click('#f-go');
+  ok(await pd.locator('.field-error[data-for="f-file-0"]').innerText() === '請至少換一張修改後的圖面。', 'revise: needs at least one new drawing');
+  await pd.setInputFiles('#f-file-0', drawingPng);
+  await pd.waitForFunction(() => /一模一樣/.test(document.querySelector('[data-msg="0"]').textContent));
+  ok(true, 'revise: the same drawing as before is refused');
+  await pd.setInputFiles('#f-file-0', titlePdf); await pd.waitForSelector('[data-place="0"]:not([hidden])');
+  ok(await pd.locator('#f-name-0').inputValue() === '示範插銷座（網頁測試）', 'revise: replacing the drawing keeps the item name');
   await pd.fill('#f-revnote', '插銷孔下移 10mm');
-  await pd.click('#f-go'); await sign(pd);
+  await pd.click('#f-go');
   ok(await waitStatus(NO2, '待業務確認'), 'revised case goes back to sales');
   ok((await pool.query('select rev from public.dev_cases where case_no = $1', [NO2])).rows[0].rev === 2, 'revision number is 2');
   // 開發取消
@@ -402,6 +423,63 @@ async function api(route) {
     await p.context().close();
   }
 
+  // ---------- 多個品項：一張紀錄表兩張圖、自動帶入圖名、結案 PDF 4 頁 ----------
+  let NOM = null;
+  {
+    // 讀圖名的規則（標籤在左、在上、同一格冒號後面）
+    const t = await pd.evaluate(() => [
+      DevPdf.titleFromItems([{ str: '圖名', x: 10, y: 50, w: 20, h: 10 }, { str: '示範桿 A', x: 40, y: 50, w: 40, h: 10 }, { str: '圖號', x: 10, y: 35, w: 20, h: 10 }, { str: 'D-1', x: 40, y: 35, w: 20, h: 10 }]),
+      DevPdf.titleFromItems([{ str: '品 名', x: 10, y: 50, w: 20, h: 10 }, { str: '示範桿 B', x: 12, y: 36, w: 40, h: 10 }]),
+      DevPdf.titleFromItems([{ str: '圖名：示範桿 C', x: 10, y: 50, w: 60, h: 10 }]),
+      DevPdf.titleFromItems([{ str: '圖號', x: 10, y: 50, w: 20, h: 10 }, { str: 'D-1', x: 40, y: 50, w: 20, h: 10 }]),
+    ]);
+    ok(t[0] === '示範桿 A' && t[1] === '示範桿 B' && t[2] === '示範桿 C' && t[3] === '', 'title detection: label left, above, with colon; nothing when there is no 圖名 ' + JSON.stringify(t));
+    await pd.goto(PAGE + '#dev/new'); await pd.waitForSelector('#f-go');
+    await pd.waitForFunction(() => document.querySelectorAll('#f-sales option').length > 1);
+    await pd.setInputFiles('#f-file-0', drawingPng); await pd.waitForSelector('[data-place="0"]:not([hidden])');
+    await pd.fill('#f-name-0', '示範插銷座 A 型（多品項）');
+    await pd.click('#f-add');
+    ok(await pd.locator('.dev-item').count() === 2 && await pd.locator('.dev-item-del').count() === 2, 'add a second item (each can be removed)');
+    ok(await pd.locator('#f-name-0').inputValue() === '示範插銷座 A 型（多品項）', 'adding an item keeps what was typed');
+    await pd.setInputFiles('#f-file-1', drawingPng);
+    await pd.waitForFunction(() => /其他品項相同/.test(document.querySelector('[data-msg="1"]').textContent));
+    ok(true, 'the same drawing cannot be used for two items');
+    await pd.setInputFiles('#f-file-1', titlePdf); await pd.waitForSelector('[data-place="1"]:not([hidden])');
+    ok(await pd.locator('#f-name-1').inputValue() === '示範插銷座 B 型', 'PDF drawing: 圖名 read from the title block');
+    ok((await pd.locator('[data-msg="1"]').innerText()).includes('圖名'), 'tells the user the name came from the 圖名');
+    await pd.selectOption('#f-sales', U.sales);
+    if (SHOT) await pd.screenshot({ path: SHOT + '/dev-create-multi.png', fullPage: true });
+    await pd.click('#f-go'); await pd.waitForSelector('.dev-meta');
+    NOM = (await pd.locator('#view-dev .page-head .eyebrow').evaluate(e => e.firstChild.textContent)).trim();
+    const cm = (await pool.query('select id, sample_name from public.dev_cases where case_no = $1', [NOM])).rows[0];
+    const rows = (await pool.query('select item_no, sample_name, file_name from public.dev_revisions where case_id = $1 order by item_no', [cm.id])).rows;
+    ok(rows.length === 2 && rows[1].sample_name === '示範插銷座 B 型' && rows[1].file_name === 'dev-web-title.pdf', 'two items saved, each with its own drawing');
+    ok(cm.sample_name === '示範插銷座 A 型（多品項）、示範插銷座 B 型', 'case title lists both items');
+    ok((await pd.locator('.dev-meta').innerText()).includes('2 個品項'), 'case header shows item count');
+    await pd.waitForSelector('.dev-preview img', { timeout: 15000 });
+    ok(await pd.locator('.dev-preview').count() === 2 && await pd.locator('.dev-preview-cap').count() === 2, 'drawing tab shows both drawings with captions');
+    // 業務看到品項（唯讀）
+    const p = await login('sales', '#dev/c/' + NOM);
+    await p.waitForSelector('.ack-backdrop'); await p.click('.ack-check:not(.ack-cancel)'); await p.click('#ack-go');
+    await p.waitForSelector('#s-sign');
+    ok(await p.locator('.dev-item-list li').count() === 2 && await p.locator('#s-name').count() === 0, 'sales sees the item list read-only');
+    await p.fill('#s-customer', '多品項營造（示範）'); await p.fill('#s-func', 'A、B 兩型插銷座。'); await p.fill('#s-use', '2027-03-31'); await p.check('#s-ok');
+    await p.click('#s-sign'); await sign(p);
+    await p.waitForSelector('#q-sup'); await p.selectOption('#q-sup', U.sup); await p.click('[data-face="1"]');
+    await p.waitForSelector('#m-sign');
+    ok((await p.locator('#dev-act .detail').innerText()).includes('2. 示範插銷座 B 型'), 'supervisor sees both items');
+    await p.check('input[name="m-dec"][value="同意開發"]'); await p.check('#m-ok'); await p.click('#m-sign'); await sign(p);
+    ok(await waitStatus(NOM, '已簽認'), 'one sales and one supervisor signature close the multi-item case');
+    let row = null;
+    for (let i = 0; i < 80 && !row; i++) { row = (await pool.query("select file_path from public.dev_files where case_id = $1 and kind = 'signed_pdf'", [cm.id])).rows[0]; if (!row) await new Promise(r => setTimeout(r, 150)); }
+    const pdf = row && files.get(row.file_path).buf;
+    ok(!!pdf && (pdf.toString('latin1').match(/\/Type \/Page /g) || []).length === 4, 'multi-item PDF has 4 pages (form, 2 drawings, signature log)');
+    await p.waitForSelector('#d-pdf');
+    ok((await p.locator('.dev-act').innerText()).includes('PDF 共 4 頁'), 'status panel says the PDF has 4 pages');
+    if (SHOT) { await p.click('[data-sub="form"]'); await p.waitForSelector('.dev-preview img'); await p.screenshot({ path: SHOT + '/dev-multi-form.png', fullPage: true }); }
+    await p.context().close();
+  }
+
   // ---------- 版面：7 種寬度沒有橫向捲動、觸控點擊目標至少 44px（同申請頁的檢查） ----------
   {
     const issues = () => {
@@ -433,7 +511,8 @@ async function api(route) {
       await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
       await ctx.route(SB + '/**', api);
       const p = await ctx.newPage();
-      for (const [label, url, sel] of [['list', '#dev/all', '#view-dev .request-item'], ['case', '#dev/c/' + NO, '.dev-preview img'], ['form', '#dev/c/' + NO2, '#s-sign, #m-sign, .dev-act']]) {
+      for (const [label, url, sel] of [['list', '#dev/all', '#view-dev .request-item'], ['case', '#dev/c/' + NO, '.dev-preview img'], ['form', '#dev/c/' + NO2, '#s-sign, #m-sign, .dev-act'],
+        ['multi', '#dev/c/' + NOM, '.dev-preview-cap']]) {
         await p.goto(PAGE + url); await p.waitForSelector(sel, { timeout: 15000 }).catch(() => {});
         await p.waitForTimeout(300);
         (await p.evaluate(issues)).forEach(x => bad.push(w + 'px ' + label + ': ' + x));

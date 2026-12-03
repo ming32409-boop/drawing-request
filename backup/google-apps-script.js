@@ -113,15 +113,23 @@ function archiveDevFiles_(token, root) {
   var base = getOrCreateFolder_(root, DEV_ARCHIVE_FOLDER);
   (list.items || []).forEach(function (it) {
     var year = getOrCreateFolder_(base, String(it.closed_at).slice(0, 4));
+    // 每個品項一張圖（舊版回應只有 drawing_url，當作一個品項）
+    var drawings = it.drawings && it.drawings.length ? it.drawings
+      : [{ item_no: 1, url: it.drawing_url, name: it.drawing_name, sha256: it.drawing_sha256 }];
     var pdf = UrlFetchApp.fetch(it.pdf_url).getBlob();
-    var drw = UrlFetchApp.fetch(it.drawing_url).getBlob();
-    var pdfSha = sha256Hex(pdf.getBytes()), drwSha = sha256Hex(drw.getBytes());
-    if (pdfSha !== it.pdf_sha256 || drwSha !== it.drawing_sha256) { console.log(it.case_no + '：下載的檔案指紋不符，跳過'); return; }
-    var names = devArchiveNames(it);
+    var blobs = drawings.map(function (d) { return UrlFetchApp.fetch(d.url).getBlob(); });
+    var pdfSha = sha256Hex(pdf.getBytes());
+    var shas = blobs.map(function (b) { return sha256Hex(b.getBytes()); });
+    if (pdfSha !== it.pdf_sha256 || shas.some(function (h, i) { return h !== drawings[i].sha256; })) {
+      console.log(it.case_no + '：下載的檔案指紋不符，跳過'); return;
+    }
+    var names = devArchiveNames(it, drawings);
     var f1 = year.createFile(pdf.setName(names.pdf));
-    var f2 = year.createFile(drw.setName(names.drawing));
-    var r = devArchive_({ action: 'done', token: token, case_id: it.case_id, pdf_sha256: pdfSha, pdf_drive_id: f1.getId(),
-      drawing_sha256: drwSha, drawing_drive_id: f2.getId() });
+    var done = drawings.map(function (d, i) {
+      var f = year.createFile(blobs[i].setName(names.drawings[i]));
+      return { item_no: d.item_no, sha256: shas[i], drive_id: f.getId() };
+    });
+    var r = devArchive_({ action: 'done', token: token, case_id: it.case_id, pdf_sha256: pdfSha, pdf_drive_id: f1.getId(), drawings: done });
     console.log('已封存 ' + it.case_no + '（刪除 Supabase 檔案 ' + r.deleted + ' 個）');
   });
 }
@@ -373,14 +381,18 @@ function sha256Hex(bytes) {
   return d.map(function (b) { var v = (b + 256) % 256; return (v < 16 ? '0' : '') + v.toString(16); }).join('');
 }
 
-/** 封存檔名：DEV-20261101-001_已簽認_示範輔助桿.pdf、DEV-20261101-001_圖面_版次1.pdf（去掉檔名不能用的字元） */
-function devArchiveNames(it) {
+/** 封存檔名：DEV-20261101-001_已簽認_示範輔助桿.pdf、DEV-20261101-001_圖面_版次1.pdf
+ *  多個品項：DEV-20261101-001_圖面2_示範插銷座B_版次1.pdf（去掉檔名不能用的字元） */
+function devArchiveNames(it, drawings) {
   var clean = function (s) { return String(s || '').replace(/[\\/:*?"<>|\r\n]+/g, '_').slice(0, 60); };
-  var ext = (/\.(pdf|png|jpe?g)$/i.exec(it.drawing_name || '') || ['', 'pdf'])[1].toLowerCase();
-  return {
-    pdf: it.case_no + '_' + clean(it.status) + '_' + clean(it.sample_name) + '.pdf',
-    drawing: it.case_no + '_圖面_版次' + it.rev + '.' + ext,
-  };
+  var extOf = function (n) { return (/\.(pdf|png|jpe?g)$/i.exec(n || '') || ['', 'pdf'])[1].toLowerCase(); };
+  drawings = drawings || [{ item_no: 1, name: it.drawing_name }];
+  var names = drawings.map(function (d) {
+    return drawings.length > 1
+      ? it.case_no + '_圖面' + d.item_no + '_' + clean(d.sample_name) + '_版次' + it.rev + '.' + extOf(d.name)
+      : it.case_no + '_圖面_版次' + it.rev + '.' + extOf(d.name);
+  });
+  return { pdf: it.case_no + '_' + clean(it.status) + '_' + clean(it.sample_name) + '.pdf', drawing: names[0], drawings: names };
 }
 
 /** 要刪除的備份資料夾：超過 keepDays 天、而且不是「每月 1 號且在 keepMonths 個月內」的 */

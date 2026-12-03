@@ -2,7 +2,7 @@
 // 執行：LINE_NOTIFY_TEST=1 deno test --allow-env --allow-net=127.0.0.1 supabase/functions/line-notify/
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { buildMessage, handle, itemsLine, type Deps, type Notice } from "./index.ts";
+import { buildDevMessage, buildMessage, devLink, handle, itemsLine, type Deps, type DevNotice, type Notice } from "./index.ts";
 
 const URL_ = "https://example-project.supabase.co";
 const ORIGIN = "https://ming32409-boop.github.io";
@@ -16,9 +16,10 @@ function notice(over: Partial<Notice> = {}): Notice {
   };
 }
 
-function makeDeps(opts: { notices?: Notice[]; lineStatus?: number; token?: string | null } = {}) {
+function makeDeps(opts: { notices?: Notice[]; devNotices?: DevNotice[] | "missing"; lineStatus?: number; token?: string | null } = {}) {
   const pushes: { to: string; text: string; auth: string }[] = [];
   const finished: { p_id: number; p_ok: boolean; p_error: string | null }[] = [];
+  const devFinished: { p_id: number; p_ok: boolean; p_error: string | null }[] = [];
   const env: Record<string, string> = { SUPABASE_URL: URL_, SUPABASE_SERVICE_ROLE_KEY: "svc" };
   if (opts.token !== null) env.LINE_CHANNEL_ACCESS_TOKEN = opts.token ?? "line-token";
   const fakeFetch: typeof fetch = async (input, init) => {
@@ -28,6 +29,10 @@ function makeDeps(opts: { notices?: Notice[]; lineStatus?: number; token?: strin
       new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
     if (req.url === `${URL_}/rest/v1/rpc/claim_notifications`) return j(opts.notices ?? [notice()]);
     if (req.url === `${URL_}/rest/v1/rpc/finish_notification`) { finished.push(JSON.parse(body)); return new Response(null, { status: 204 }); }
+    if (req.url === `${URL_}/rest/v1/rpc/claim_dev_notifications`) {
+      return opts.devNotices === "missing" ? j({ message: "function claim_dev_notifications does not exist" }, 404) : j(opts.devNotices ?? []);
+    }
+    if (req.url === `${URL_}/rest/v1/rpc/finish_dev_notification`) { devFinished.push(JSON.parse(body)); return new Response(null, { status: 204 }); }
     if (req.url === "https://api.line.me/v2/bot/message/push") {
       const b = JSON.parse(body);
       pushes.push({ to: b.to, text: b.messages[0].text, auth: req.headers.get("authorization") ?? "" });
@@ -37,7 +42,7 @@ function makeDeps(opts: { notices?: Notice[]; lineStatus?: number; token?: strin
     return j({ message: "unexpected " + req.url }, 500);
   };
   const deps: Deps = { env: (n) => env[n], fetch: fakeFetch, createClient };
-  return { deps, pushes, finished };
+  return { deps, pushes, finished, devFinished };
 }
 
 const post = (origin = ORIGIN) => new Request("https://fn.local/line-notify", { method: "POST", headers: { Origin: origin } });
@@ -206,4 +211,55 @@ Deno.test("text_only_requests_use_application_content_wording", () => {
     department: "開發部", data_types: ["材質證明"], items: "材質證明/平面調整座材質證明", purpose: "設計參考", is_external: false,
     stage1_reason: null, stage2_reason: null, delivery_method: null, formats: ["2D PDF"] });
   assert(m.includes("申請內容：材質證明：平面調整座材質證明") && !m.includes("品號："), "notice wording for material-only request");
+});
+
+// ---------- 開發確認 ----------
+function devNotice(over: Partial<DevNotice> = {}): DevNotice {
+  return { id: 91, kind: "待業務確認", line_user_id: "U" + "b".repeat(32), case_no: "DEV-20261203-001",
+    sample_name: "示範輔助桿 0.25m", sales_name: "示範業務", reason: null, ...over };
+}
+
+Deno.test("dev_sends_dev_notifications_after_request_notifications", async () => {
+  const { deps, pushes, finished, devFinished } = makeDeps({ devNotices: [devNotice(), devNotice({ id: 92, kind: "已簽認" })] });
+  const res = await handle(post(), deps);
+  assertEquals(await res.json(), { sent: 3, failed: 0 });
+  assertEquals(pushes.length, 3);
+  assertEquals(finished.length, 1);
+  assertEquals(devFinished, [{ p_id: 91, p_ok: true, p_error: null }, { p_id: 92, p_ok: true, p_error: null }]);
+  assertStringIncludes(pushes[1].text, "【待確認】");
+  assertEquals(pushes[1].to, "U" + "b".repeat(32));
+});
+
+Deno.test("dev_missing_dev_function_does_not_break_request_notifications", async () => {
+  const { deps, pushes, finished } = makeDeps({ devNotices: "missing" });
+  const res = await handle(post(), deps);
+  assertEquals(res.status, 200);
+  assertEquals(await res.json(), { sent: 1, failed: 0 });
+  assertEquals(pushes.length, 1);
+  assertEquals(finished.length, 1);
+});
+
+Deno.test("dev_records_line_errors_for_retry", async () => {
+  const { deps, devFinished } = makeDeps({ notices: [], devNotices: [devNotice()], lineStatus: 400 });
+  const res = await handle(post(), deps);
+  assertEquals(await res.json(), { sent: 0, failed: 1 });
+  assertEquals(devFinished[0].p_ok, false);
+  assertStringIncludes(devFinished[0].p_error!, "LINE 400");
+});
+
+Deno.test("dev_message_texts_and_links", () => {
+  assertEquals(devLink("DEV-20261203-001"), "https://liff.line.me/2012594772-22NJxRHt?tab=dev&case=DEV-20261203-001");
+  const kinds: [string, string][] = [
+    ["待業務確認", "【待確認】"], ["待主管簽核", "【待簽核】業務 示範業務"], ["待董事長批示", "【待批示】"],
+    ["已簽認", "可交工固製作"], ["退回修改", "【退回修改】"], ["主管否決", "【主管否決】"], ["業務取消", "【業務取消】"], ["提醒", "【提醒】"],
+  ];
+  for (const [kind, want] of kinds) {
+    const m = buildDevMessage(devNotice({ kind, reason: "孔位需要調整" }));
+    assertStringIncludes(m, want);
+    assertStringIncludes(m, "DEV-20261203-001");
+    assertStringIncludes(m, "?tab=dev&case=DEV-20261203-001");
+  }
+  assertStringIncludes(buildDevMessage(devNotice({ kind: "退回修改", reason: "孔位需要調整" })), "原因：孔位需要調整");
+  // 開發取消不發通知，所以沒有「開發取消」的訊息；未知種類也不會出錯
+  assert(buildDevMessage(devNotice({ kind: "其他" })).includes("有新的進度"));
 });

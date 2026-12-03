@@ -1,6 +1,6 @@
 // LINE 通知發送
 //
-// 讀出資料庫的待發通知（notifications），用官方帳號（Messaging API）推播給對象，
+// 讀出資料庫的待發通知（申請單的 notifications、開發確認的 dev_notifications），用官方帳號（Messaging API）推播給對象，
 // 成功後標記已發送。重複呼叫是安全的：每則通知只會成功發送一次。
 //
 // 呼叫時機：網頁在送出申請、簽核、發放後呼叫一次。
@@ -136,6 +136,49 @@ export function buildMessage(n: Notice): string {
   }
 }
 
+// ---------------------------------------------------------------------
+// 開發確認（dev_notifications）：和申請單分開領取、分開組字
+// ---------------------------------------------------------------------
+export type DevNotice = {
+  id: number;
+  kind: string;
+  line_user_id: string;
+  case_no: string;
+  sample_name: string;
+  sales_name: string;
+  reason: string | null;
+};
+
+// 開發確認的連結：打開「開發確認」並直接開到這個開發案（簽名仍要本人在畫面上手寫）
+export function devLink(caseNo: string): string {
+  return `${LIFF_URL}?tab=dev&case=${encodeURIComponent(caseNo)}`;
+}
+
+export function buildDevMessage(n: DevNotice): string {
+  const head = [`單號：${n.case_no}`, `樣品名稱：${n.sample_name}`];
+  const go = devLink(n.case_no);
+  switch (n.kind) {
+    case "待業務確認":
+      return ["【待確認】開發部送來一張圖面，請確認尺寸並簽名", ...head, "", `確認：${go}`].join("\n");
+    case "待主管簽核":
+      return [`【待簽核】業務 ${n.sales_name} 已確認開發圖面，等你簽核`, ...head, "", `簽核：${go}`].join("\n");
+    case "待董事長批示":
+      return ["【待批示】有一個開發案請董事長批示", ...head, `業務：${n.sales_name}`, "", `批示：${go}`].join("\n");
+    case "已簽認":
+      return [`【已簽認】開發案 ${n.case_no} 已簽認，可交工固製作`, `樣品名稱：${n.sample_name}`, `業務：${n.sales_name}`, "", `查看：${go}`].join("\n");
+    case "退回修改":
+      return [`【退回修改】開發案 ${n.case_no} 被退回`, `樣品名稱：${n.sample_name}`, `原因：${n.reason ?? ""}`, "", `查看：${go}`].join("\n");
+    case "主管否決":
+      return [`【主管否決】開發案 ${n.case_no} 主管不同意開發`, `樣品名稱：${n.sample_name}`, `原因：${n.reason ?? ""}`, "", `查看：${go}`].join("\n");
+    case "業務取消":
+      return [`【業務取消】業務 ${n.sales_name} 取消了開發案 ${n.case_no}`, `樣品名稱：${n.sample_name}`, `原因：${n.reason ?? ""}`, "", `查看：${go}`].join("\n");
+    case "提醒":
+      return [`【提醒】開發案 ${n.case_no} 還在等你處理`, `樣品名稱：${n.sample_name}`, "", `處理：${go}`].join("\n");
+    default:
+      return [`開發案 ${n.case_no} 有新的進度`, `查看：${go}`].join("\n");
+  }
+}
+
 async function push(deps: Deps, token: string, to: string, text: string): Promise<string | null> {
   const res = await deps.fetch("https://api.line.me/v2/bot/message/push", {
     method: "POST",
@@ -173,13 +216,17 @@ async function quota(req: Request, deps: Deps, admin: SupabaseClient, token: str
   if (!q.ok || !c.ok) return json({ error: `LINE 回應錯誤（${q.status}／${c.status}）` }, 502, origin);
   const qj = await q.json(), cj = await c.json();
   // 本月發送失敗（重試 3 次仍失敗）的通知數：用量滿了時會開始出現
+  const failedSince = monthStartTaipei();
   const { count } = await admin.from("notifications").select("id", { count: "exact", head: true })
-    .is("sent_at", null).gte("attempts", 3).gte("created_at", monthStartTaipei());
+    .is("sent_at", null).gte("attempts", 3).gte("created_at", failedSince);
+  // 開發確認的通知（還沒執行 025 時這張表不存在，當作 0）
+  const { count: devCount } = await admin.from("dev_notifications").select("id", { count: "exact", head: true })
+    .is("sent_at", null).gte("attempts", 3).gte("created_at", failedSince);
   return json({
     type: qj.type,                                   // limited＝有上限、none＝沒有上限
     limit: qj.type === "limited" ? Number(qj.value) : null,
     used: Number(cj.totalUsage) || 0,
-    failed: count ?? 0,
+    failed: (count ?? 0) + (devCount ?? 0),
   }, 200, origin);
 }
 
@@ -225,6 +272,27 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       sent++;
     }
     await admin.rpc("finish_notification", { p_id: n.id, p_ok: !err, p_error: err });
+  }
+  // 開發確認的通知：讀取失敗（例如還沒執行 025）不影響上面申請單的通知
+  const dev = await admin.rpc("claim_dev_notifications", { p_limit: 20 });
+  if (dev.error) {
+    console.error("claim_dev_notifications failed: " + dev.error.message);
+  } else {
+    for (const n of (dev.data ?? []) as DevNotice[]) {
+      let err: string | null;
+      try {
+        err = await push(deps, token, n.line_user_id, buildDevMessage(n));
+      } catch (e) {
+        err = e instanceof Error ? e.message : String(e);
+      }
+      if (err) {
+        failed++;
+        console.error(`dev notification ${n.id} failed: ${err}`);
+      } else {
+        sent++;
+      }
+      await admin.rpc("finish_dev_notification", { p_id: n.id, p_ok: !err, p_error: err });
+    }
   }
   return json({ sent, failed }, 200, origin);
 }

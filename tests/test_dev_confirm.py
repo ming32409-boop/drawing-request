@@ -201,6 +201,36 @@ nid = val("select id from dev_notifications order by id limit 1", role=None)
 val(f"select finish_dev_notification({nid}, true)", role='service_role')
 ok(val(f"select sent_at is not null from dev_notifications where id={nid}", role=None) == 't', 'backend marks notification sent')
 
+# ---------- 026：檔案存放 ----------
+def up(path, uid, role='authenticated'):
+    return run(f"insert into storage.objects (bucket_id, name) values ('dev-files', '{path}')", U[uid] if uid else None, role)
+ok(val("select public||'|'||file_size_limit from storage.buckets where id='dev-files'", role=None) == 'false|20971520', 'storage: private bucket, 20MB limit')
+NEW = str(uuid.uuid4())
+ok(up(f'dev/{NEW}/drawing-r1-abc123.pdf', 'dev1')[0] == 0, 'storage: dev uploads drawing before the case exists')
+ok(up(f'dev/{NEW}/drawing-r1-zzz999.pdf', 's1')[0] != 0, 'storage: sales cannot upload into a case that does not exist')
+ok(up(f'dev/{C8}/sig-sales-r1-abc123.png', 's1')[0] == 0, 'storage: sales uploads own signature to an open case')
+ok(up(f'dev/{C8}/sig-sales-r1-xyz789.png', 's2')[0] != 0, 'storage: other sales cannot upload to this case')
+ok(up(f'dev/{C1}/sig-sales-r1-late00.png', 's1')[0] != 0, 'storage: no signature upload after the case is closed')
+ok(up(f'dev/../etc/passwd', 'dev1')[0] != 0, 'storage: bad path refused')
+ok(up(f'dev/{C8}/sig-sales-r1-abc123.png', 'dev1')[0] != 0, 'storage: same file name cannot be uploaded twice')
+ok(run(f"update storage.objects set name='x' where bucket_id='dev-files'", U['dev1'])[0] != 0, 'storage: frontend cannot rename/overwrite files')
+ok(run(f"delete from storage.objects where bucket_id='dev-files'", U['dev1'])[0] != 0, 'storage: frontend cannot delete files')
+val(f"insert into storage.objects (bucket_id, name) values ('dev-files','dev/{C7}/sig-devcancel-r1-aaa111.png'),('dev-files','dev/{C7}/drawing-r1-bbb222.pdf'),('dev-files','dev/{C2}/drawing-r1-ccc333.pdf')", role=None)
+ok(val(f"select count(*) from storage.objects where name like 'dev/{C7}/%'", U['s1']) == '1', 'storage: sales reads drawing of a dev-cancelled case but not the cancel signature')
+ok(val(f"select count(*) from storage.objects where name like 'dev/{C7}/%'", U['dev2']) == '2', 'storage: dev reads every file')
+ok(val(f"select count(*) from storage.objects where name like 'dev/{C2}/%'", U['s1']) == '0', 'storage: sales cannot read another sales case')
+
+# ---------- 026：登記已簽認 PDF ----------
+pdf = lambda cid, name='signed-r1-abcdef12.pdf': f"select dev_register_pdf('{cid}', 'dev/{cid}/{name}', '{SHA}', 50000)"
+expect_err(pdf(C8), U['dev1'], '還沒結案', 'pdf: cannot register before the case is closed')
+expect_err(pdf(C1, 'evil.pdf'), U['s1'], '位置不正確', 'pdf: path must be signed-r<rev>-<random>.pdf')
+expect_err(pdf(C1), U['s2'], '沒有權限', 'pdf: unrelated sales cannot register')
+ok(val(pdf(C1), U['m1']) == 't', 'pdf: supervisor registers the signed PDF')
+ok(val(pdf(C1, 'signed-r1-zzzzzz99.pdf'), U['s1']) == 'f', 'pdf: second registration for the same version is ignored')
+expect_err(pdf(C7), U['s1'], '沒有權限', 'pdf: sales cannot register a dev-cancelled case')
+ok(val(pdf(C7), U['dev1']) == 't', 'pdf: dev registers the dev-cancel record PDF')
+ok(val(f"select jsonb_array_length(dev_get('{C7}')->'files')", U['s1']) == '0', 'pdf: sales does not see the dev-cancel PDF')
+
 # ---------- 既有圖面申請不受影響 ----------
 ok(val("select count(*) from notifications where kind like '%開發%'", role=None) == '0', 'drawing-request notifications untouched')
 

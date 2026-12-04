@@ -76,7 +76,7 @@
   // 清空表單（保留上次的部門），並刪掉草稿
   function clearForm() {
     form.reset();
-    ["department", "data_types", "material_note", "test_reports", "items", "purpose", "formats", "need_date"].forEach(function (k) { setError(k, ""); });
+    ["department", "data_types", "material_note", "test_reports", "items", "purpose", "formats", "need_date", "external_note"].forEach(function (k) { setError(k, ""); });
     Items.reset();
     window.TestReportPicker.reset();
     prefillNote.hidden = true;
@@ -126,6 +126,13 @@
     formatOther.hidden = checked("formats").indexOf("其他") === -1;
     externalNote.hidden = EXTERNAL_PURPOSES.indexOf(purposeSelect.value) === -1;
     sourceNote.hidden = checked("formats").indexOf("3D 原始檔") === -1;
+    // 外部用途或 3D 原始檔：「預計外發對象／原因」變必填
+    var needNote = noteRequired();
+    document.getElementById("note-req").hidden = !needNote;
+    document.getElementById("note-hint").hidden = !needNote;
+    document.getElementById("note-label").textContent = needNote ? "預計外發對象／原因" : "預計外發對象／備註說明";
+    document.getElementById("extra-optional").hidden = needNote;
+    form.elements.external_note.setAttribute("aria-required", needNote ? "true" : "false");
     // 測試報告：勾了才出現；只申請測試報告時不用填產品明細
     var types = checked("data_types");
     trField.hidden = types.indexOf("測試報告") === -1;
@@ -135,6 +142,10 @@
   }
 
 
+
+  function noteRequired() {
+    return EXTERNAL_PURPOSES.indexOf(purposeSelect.value) !== -1 || checked("formats").indexOf("3D 原始檔") !== -1;
+  }
 
   function readAndValidate() {
     var d = {
@@ -173,8 +184,9 @@
     if (!d.p_formats.length) e.formats = "請至少選擇一種需求格式。";
     else if (!formatOther.hidden && !d.p_format_other) e.formats = "選「其他」時請說明格式。";
     if (d.p_need_date && d.p_need_date < C.todayTaipei()) e.need_date = "需要日期不能早於今天。";
+    if (noteRequired() && !d.p_external_note) e.external_note = "外部用途或 3D 原始檔，請寫明給誰、為什麼需要。";
 
-    ["department", "data_types", "material_note", "test_reports", "items", "purpose", "formats", "need_date"].forEach(function (k) {
+    ["department", "data_types", "material_note", "test_reports", "items", "purpose", "formats", "need_date", "external_note"].forEach(function (k) {
       setError(k, e[k]);
     });
     return { data: d, errors: e, firstItem: items.first };
@@ -253,7 +265,7 @@
   // 把一張舊申請的內容帶入表單（複製內容重新申請）。送出後會是一張新的申請。
   function prefill(r) {
     form.reset();
-    ["department", "data_types", "material_note", "test_reports", "items", "purpose", "formats", "need_date"].forEach(function (k) { setError(k, ""); });
+    ["department", "data_types", "material_note", "test_reports", "items", "purpose", "formats", "need_date", "external_note"].forEach(function (k) { setError(k, ""); });
     C.hideMessage(msg);
     var deptOk = ctx.departments.some(function (d) { return d.id === r.department_id; });
     deptSelect.value = deptOk ? String(r.department_id) : "";

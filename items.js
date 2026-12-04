@@ -27,6 +27,19 @@
     head.appendChild(remove);
     li.appendChild(head);
 
+    // 從主檔選好之後：收成一行摘要（品號＋品名），按「修改」再展開
+    var pickBox = el("div", "item-pick");
+    var pickText = el("div", "item-pick-text");
+    var pickCode = el("span", "item-pick-code", "");
+    var pickName = el("span", "item-pick-name", "");
+    pickText.appendChild(pickCode);
+    pickText.appendChild(pickName);
+    var editBtn = el("button", "item-edit", "修改");
+    editBtn.type = "button";
+    pickBox.appendChild(pickText);
+    pickBox.appendChild(editBtn);
+    li.appendChild(pickBox);
+
     // 搜尋產品（combobox）
     var combo = el("div", "combo");
     var sLabel = el("label", null, "搜尋產品（品號／品名／規格）");
@@ -51,8 +64,13 @@
     combo.appendChild(search);
     combo.appendChild(lb);
     li.appendChild(combo);
+    var manualBtn = el("button", "item-manual", "找不到？手動輸入");
+    manualBtn.type = "button";
+    li.appendChild(manualBtn);
+    var fields = el("div", "item-fields");
+    li.appendChild(fields);
 
-    function field(cls, label, max, required, value, hint) {
+    function field(box, cls, label, max, required, value, hint) {
       var id = "item-" + cls + "-" + n;
       var l = el("label", null, label + " ");
       l.setAttribute("for", id);
@@ -65,19 +83,45 @@
       input.value = value || "";
       var err = el("p", "field-error item-error");
       err.dataset.item = cls;
-      li.appendChild(l);
-      li.appendChild(input);
-      if (hint) li.appendChild(el("p", "hint-text item-hint", hint));
-      li.appendChild(err);
+      box.appendChild(l);
+      box.appendChild(input);
+      if (hint) box.appendChild(el("p", "hint-text item-hint", hint));
+      box.appendChild(err);
       return input;
     }
-    var code = field("code", "產品編碼", 40, true, item.code, null);
+    var code = field(fields, "code", "產品編碼", 40, true, item.code, null);
     code.setAttribute("autocapitalize", "off");
     code.spellcheck = false;
     code.classList.add("mono-input");
-    var name = field("name", "品名／規格", 100, true, item.name, null);
-    var note = field("note", "產品備註", 200, false, item.note, null);
+    var name = field(fields, "name", "品名／規格", 100, true, item.name, null);
+    var noteBtn = el("button", "item-add-note", "＋ 產品備註（選填）");
+    noteBtn.type = "button";
+    li.appendChild(noteBtn);
+    var noteBox = el("div", "item-note-box");
+    li.appendChild(noteBox);
+    var note = field(noteBox, "note", "產品備註", 200, false, item.note, null);
     note.placeholder = "只跟這一筆有關的補充說明";
+    function showNote(show) { noteBox.hidden = !show; noteBtn.hidden = show; }
+    showNote(Boolean(item.note));
+    noteBtn.addEventListener("click", function () { showNote(true); note.focus(); });
+
+    // 卡片狀態：search＝只有搜尋框；pick＝主檔摘要；manual＝搜尋＋編碼／品名欄位
+    function setMode(m) {
+      li.mode = m;
+      pickBox.hidden = m !== "pick";
+      combo.hidden = m === "pick";
+      manualBtn.hidden = m !== "search";
+      fields.hidden = m !== "manual";
+      if (m === "pick") {
+        pickCode.textContent = code.value.trim();
+        pickName.textContent = name.value.trim();
+        editBtn.setAttribute("aria-label", "修改產品：" + code.value.trim());
+      }
+    }
+    li.setMode = setMode;
+    manualBtn.addEventListener("click", function () { setMode("manual"); code.focus(); });
+    editBtn.addEventListener("click", function () { setMode("manual"); search.focus(); });
+    setMode(item.fromMaster && item.code ? "pick" : (item.code || item.name ? "manual" : "search"));
 
     function updateSource() {
       var v = code.value.trim();
@@ -168,7 +212,8 @@
       clearErr(li, "name");
       search.value = "";
       close();
-      note.focus();
+      li.setMode("pick");
+      (li.querySelector(".item-add-note:not([hidden])") || note).focus();
       changed();
     }
     function message(text) {
@@ -179,7 +224,15 @@
     function render(q) {
       lb.replaceChildren();
       if (!results.length) {
-        lb.appendChild(el("li", "combo-empty", "找不到「" + q + "」，可以換個關鍵字，或直接在下方手動輸入產品編碼與品名。"));
+        var empty = el("li", "combo-empty", "找不到「" + q + "」，可以換個關鍵字，或手動輸入產品編碼與品名。");
+        if (li.mode === "search") {
+          var go = el("button", "combo-manual", "手動輸入");
+          go.type = "button";
+          go.addEventListener("mousedown", function (e) { e.preventDefault(); });
+          go.addEventListener("click", function () { close(); li.setMode("manual"); code.focus(); });
+          empty.appendChild(go);
+        }
+        lb.appendChild(empty);
       } else if (results[0].fuzzy) {
         lb.appendChild(el("li", "combo-note", "沒有完全符合的，以下是相近的產品："));
       }
@@ -317,6 +370,7 @@
     // 整筆都空白、而且不是唯一一筆：略過
     var filled = all.filter(function (li, k) { return !isEmpty(li) || all.length === 1; });
     function fail(li, which, text) {
+      if (li.mode !== "manual") li.setMode("manual");   // 有錯的欄位要看得到
       var p = li.querySelector('.item-error[data-item="' + which + '"]');
       p.textContent = text;
       var input = li.querySelector(".item-" + which);

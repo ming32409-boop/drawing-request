@@ -239,6 +239,7 @@ async function api(route) {
   await pd.setInputFiles('#f-file-0', drawingPng);
   await pd.waitForSelector('[data-place="0"]:not([hidden])');
   ok(await pd.locator('#f-name-0').inputValue() === 'dev-web-drawing', 'image drawing: no title block text, file name used as sample name');
+  ok(await pd.locator('[data-msg="0"]').innerText().then(t => t.startsWith('已載入：dev-web-drawing.png') && !t.includes('指紋')), 'loaded line shows the file name only (no fingerprint)');
   await pd.selectOption('#f-sales', U.sales);
   await pd.fill('#f-name-0', '示範輔助桿 0.25m（網頁測試）');
   await pd.fill('#f-func', '輕型輔助桿，要插銷孔。');
@@ -282,6 +283,13 @@ async function api(route) {
   await ps.click('#ack-go');
   await ps.waitForSelector('#s-sign');
   ok((await pool.query("select count(*)::int n from public.dev_events where case_id = $1 and action = '同意機密聲明'", [CID])).rows[0].n === 1, 'ack recorded in database');
+  ok(await ps.evaluate(() => {
+    const at = id => document.getElementById(id).compareDocumentPosition(document.getElementById('s-more'));
+    return ['s-customer', 's-func', 's-use'].every(id => at(id) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }) && !(await ps.locator('#s-more').evaluate(e => e.open)) && await ps.locator('#s-contact').isHidden(),
+    'sales: required fields come first, optional customer data is collapsed');
+  await ps.click('#s-more summary');
+  ok(await ps.locator('#s-contact').isVisible() && await ps.locator('#s-quote').isVisible(), 'sales: 更多客戶資料 opens the optional fields');
   await ps.click('#s-sign');
   ok(await errs(ps) === 3, 'sales: customer, use date and confirmation required');
   await ps.fill('#s-customer', '大明營造（示範）');

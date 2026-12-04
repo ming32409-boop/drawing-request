@@ -73,16 +73,58 @@
         var vp = page.getViewport({ scale: MAXPX / Math.max(v.width, v.height) });
         var c = mkCanvas(Math.round(vp.width), Math.round(vp.height)), x = c.getContext("2d");
         x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
-        var title = page.getTextContent().then(function (tc) {
-          return titleFromItems(tc.items.map(function (it) {
+        var text = page.getTextContent().then(function (tc) {
+          var items = tc.items.map(function (it) {
             var t = it.transform || [1, 0, 0, 1, 0, 0];
             return { str: it.str || "", x: t[4], y: t[5], w: it.width || 0, h: it.height || Math.hypot(t[2], t[3]) || 10 };
-          }));
-        }).catch(function () { return ""; });
-        return Promise.all([page.render({ canvasContext: x, viewport: vp }).promise, title]).then(function (r) { return { canvas: c, title: r[1] }; });
+          });
+          var off = v.viewBox || [0, 0, v.width, v.height];
+          return { title: titleFromItems(items), stamp: stampFromItems(items, v.width, v.height, off[0], off[1]) };
+        }).catch(function () { return { title: "", stamp: null }; });
+        return Promise.all([page.render({ canvasContext: x, viewport: vp }).promise, text]).then(function (r) { return { canvas: c, title: r[1].title, stamp: r[1].stamp }; });
       });
     }
-    return renderImage(blob).then(function (c) { return { canvas: c, title: "" }; });
+    return renderImage(blob).then(function (c) { return { canvas: c, title: "", stamp: null }; });
+  }
+
+  // ---------- 從圖框找章格 ----------
+  // 找同一行、由左到右、間距差不多的「業務」「設計」「主管」三個字，推算章格位置（0～1 的比例，左上為原點）。
+  // 只處理沒有旋轉的頁面；找不到回傳 null，讓開發自己拖。
+  function stampFromItems(items, W, H, ox, oy) {
+    ox = ox || 0; oy = oy || 0;
+    var found = { sales: [], design: [], supervisor: [] }, RE = { sales: /業\s*務/g, design: /設\s*計/g, supervisor: /主\s*管/g };
+    (items || []).forEach(function (it) {
+      var str = String(it.str || ""); if (!str.trim()) return;
+      Object.keys(RE).forEach(function (k) {
+        var re = RE[k], m; re.lastIndex = 0;
+        while ((m = re.exec(str))) {
+          var per = (it.w || 0) / Math.max(str.length, 1);
+          found[k].push({ cx: it.x + per * (m.index + m[0].length / 2), y: it.y, h: Math.max(it.h || 0, 4) });
+        }
+      });
+    });
+    var best = null;
+    found.sales.forEach(function (a) {
+      found.design.forEach(function (b) {
+        if (Math.abs(b.y - a.y) > a.h * 0.6 || b.cx <= a.cx) return;
+        found.supervisor.forEach(function (c) {
+          if (Math.abs(c.y - a.y) > a.h * 0.6 || c.cx <= b.cx) return;
+          var s1 = b.cx - a.cx, s2 = c.cx - b.cx;
+          if (Math.abs(s1 - s2) > Math.max(s1, s2) * 0.25 || s1 > a.h * 20) return;   // 間距要差不多、不能隔太遠
+          var score = Math.abs(s1 - s2) + (c.cx - a.cx) * 0.01;
+          if (!best || score < best.score) best = { score: score, a: a, c: c, s: (s1 + s2) / 2 };
+        });
+      });
+    });
+    if (!best) return null;
+    var cw = best.s, h = best.a.h, x0 = best.a.cx - cw / 2;
+    var head = h * 2.2, bh = Math.max(head / HEAD_RATIO, cw * 0.9);
+    var top = (H + oy) - (best.a.y + h * 1.6);       // PDF 的 y 往上，換成往下
+    var box = { x: (x0 - ox) / W, y: top / H, w: (cw * 3) / W, h: bh / H, grid: false };
+    if (box.x < -0.02 || box.y < -0.02 || box.x + box.w > 1.02 || box.y + box.h > 1.02) return null;
+    box.x = Math.max(0, box.x); box.y = Math.max(0, box.y);
+    box.w = Math.min(box.w, 1 - box.x); box.h = Math.min(box.h, 1 - box.y);
+    return box;
   }
 
   // ---------- 從圖框讀圖名 ----------
@@ -498,7 +540,7 @@
 
   window.DevPdf = {
     sha256: sha256, loadPdfJs: loadPdfJs, loadImage: loadImage, renderFile: renderFile, readDrawing: readDrawing,
-    titleFromItems: titleFromItems, currentItems: currentItems, currentSigs: currentSigs, drawingCanvas: drawingCanvas, formCanvas: formCanvas, auditCanvas: auditCanvas,
+    titleFromItems: titleFromItems, stampFromItems: stampFromItems, currentItems: currentItems, currentSigs: currentSigs, drawingCanvas: drawingCanvas, formCanvas: formCanvas, auditCanvas: auditCanvas,
     buildPdf: buildPdf, fmtDay: fmtDay, fmtFull: fmtFull, CELLS: CELLS, HEAD_RATIO: HEAD_RATIO,
   };
 })();

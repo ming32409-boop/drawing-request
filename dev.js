@@ -538,7 +538,13 @@
 
     if (!isRev) people().then(function (p) {
       var sel = $("#f-sales", view); if (!sel) return;
-      p.users.forEach(function (u) { var o = document.createElement("option"); o.value = u.id; o.textContent = u.name; sel.appendChild(o); });
+      // 最近送過的業務放最上面，少滑一點也比較不會選錯同名的人
+      var recent = (C.store.get("dev-recent-sales") || []).map(function (id) { return p.users.filter(function (u) { return u.id === id; })[0]; }).filter(Boolean);
+      function addTo(parent, u) { var o = document.createElement("option"); o.value = u.id; o.textContent = u.name; parent.appendChild(o); }
+      if (recent.length) {
+        var g1 = document.createElement("optgroup"); g1.label = "最近送過"; recent.forEach(function (u) { addTo(g1, u); }); sel.appendChild(g1);
+        var g2 = document.createElement("optgroup"); g2.label = "全部同仁"; p.users.forEach(function (u) { if (recent.indexOf(u) < 0) addTo(g2, u); }); sel.appendChild(g2);
+      } else p.users.forEach(function (u) { addTo(sel, u); });
       if (restoreCreateDraft()) flash("info", "已帶入上次沒送出的內容；圖面要重新選擇。");
       var t = null;
       $(".dev-form", view).addEventListener("input", function () { clearTimeout(t); t = setTimeout(saveCreateDraft, 400); });
@@ -559,12 +565,21 @@
         '<p class="field-error" data-for="f-file-' + i + '"></p></div>' +
         field("f-name-" + i, "樣品名稱", input("f-name-" + i, it.name, "text", ' maxlength="100" data-name="' + i + '" placeholder="選好圖面會自動帶入圖名"'), { req: true }) +
         '<div class="dev-item-place" data-place="' + i + '"' + (it.file ? "" : " hidden") + '>' +
-        '<p class="hint-text dev-hint dev-place-hint"><b>對準章格：</b>拖藍框到圖上「業務｜設計｜主管」的位置，拖右下角圓點調整大小（「設計」格留白）。</p>' +
+        '<p class="hint-text dev-hint dev-place-hint" data-placemsg="' + i + '">' + placeMsg(it) + '</p>' +
         '<div class="dev-place"><canvas aria-label="品項 ' + (i + 1) + ' 圖面預覽"></canvas><div class="dev-box">' +
         '<div class="dev-box-head"><span>業務</span><span>設計</span><span>主管</span></div><div class="dev-box-cells"><span></span><span></span><span></span></div>' +
         '<div class="dev-box-handle" aria-hidden="true"></div></div></div>' +
-        '<div class="field"><div class="choices"><label class="chip"><input type="checkbox" data-grid="' + i + '"' + (it.box.grid ? " checked" : "") + '><span>圖面上沒有章，幫我畫出簽名框</span></label></div></div></div>' +
+        '<div class="dev-zoom"><canvas aria-label="品項 ' + (i + 1) + ' 簽名框放大"></canvas><span class="dev-zoom-cap">放大確認：簽名會寫在藍框的三格裡</span></div>' +
+        '<div class="field"><div class="choices"><label class="chip"><input type="checkbox" data-grid="' + i + '"' + (it.box.grid ? " checked" : "") + '><span>圖面上沒有章，幫我畫出簽名框</span></label>' +
+        '<label class="chip"><input type="checkbox" id="f-boxok-' + i + '" data-boxok="' + i + '"' + (it.boxOk ? " checked" : "") + '><span>簽名框已對準章格</span></label></div>' +
+        '<p class="field-error" data-for="f-boxok-' + i + '"></p></div></div>' +
         '</div>';
+    }
+    function placeMsg(it) {
+      if (it.boxFrom === "auto") return "<b>已自動對準章格。</b>看下面的放大圖，三格要對到圖上的「業務｜設計｜主管」；不對就拖藍框調整。";
+      if (/moved|hand/.test(it.boxFrom || "")) return "<b>已調整藍框。</b>看下面的放大圖，三格要對到圖上的「業務｜設計｜主管」。";
+      if (it.boxFrom === "old") return "<b>沿用上一版的章格位置。</b>看放大圖確認；圖框有移動就拖藍框調整。";
+      return "<b>對準章格：</b>圖上找不到「業務｜設計｜主管」，請拖藍框到章格的位置，拖右下角圓點調整大小（「設計」格留白）。圖上沒有章就勾「幫我畫出簽名框」。";
     }
     function paint() {
       listEl.innerHTML = d.items.map(itemHtml).join("");
@@ -575,9 +590,11 @@
       var it = d.items[i], wrap = $('[data-place="' + i + '"]', view), cv = $("canvas", wrap), boxEl = $(".dev-box", wrap);
       cv.width = it.canvas.width; cv.height = it.canvas.height; cv.getContext("2d").drawImage(it.canvas, 0, 0);
       wrap.hidden = false;
+      var zc = $(".dev-zoom canvas", wrap), zq = 0;
       function showBox() {
         boxEl.style.left = it.box.x * 100 + "%"; boxEl.style.top = it.box.y * 100 + "%";
         boxEl.style.width = it.box.w * 100 + "%"; boxEl.style.height = it.box.h * 100 + "%";
+        if (!zq) zq = requestAnimationFrame(function () { zq = 0; drawZoom(zc, it); });
       }
       showBox();
       var dragging = null;
@@ -593,8 +610,30 @@
         else { it.box.w = clamp(b.w + dx, 0.06, 1 - b.x); it.box.h = clamp(b.h + dy, 0.04, 1 - b.y); }
         showBox();
       });
-      function endDrag() { dragging = null; }
+      function endDrag() {
+        if (dragging) { it.boxFrom = "hand"; var pm = $('[data-placemsg="' + i + '"]', view); if (pm) pm.innerHTML = placeMsg(it); }
+        dragging = null;
+      }
       boxEl.addEventListener("pointerup", endDrag); boxEl.addEventListener("pointercancel", endDrag);
+    }
+    // 放大圖：藍框四周多留一點，畫出三格，讓開發確認簽名會落在哪裡
+    function drawZoom(zc, it) {
+      if (!zc || !it.canvas) return;
+      var W = it.canvas.width, H = it.canvas.height, b = it.box;
+      var mx = b.w * 0.25, my = b.h * 0.35;
+      var sx = Math.max(0, (b.x - mx) * W), sy = Math.max(0, (b.y - my) * H);
+      var sw = Math.min(W - sx, (b.w + mx * 2) * W), sh = Math.min(H - sy, (b.h + my * 2) * H);
+      var out = 640, scale = out / Math.max(sw, 1);
+      zc.width = out; zc.height = Math.max(1, Math.round(sh * scale));
+      var x = zc.getContext("2d");
+      x.fillStyle = "#fff"; x.fillRect(0, 0, zc.width, zc.height);
+      x.drawImage(it.canvas, sx, sy, sw, sh, 0, 0, zc.width, zc.height);
+      var bx = (b.x * W - sx) * scale, by = (b.y * H - sy) * scale, bw = b.w * W * scale, bh = b.h * H * scale, cw = bw / 3;
+      x.strokeStyle = "#1f3a60"; x.lineWidth = 3; x.setLineDash([]);
+      x.strokeRect(bx, by, bw, bh);
+      x.lineWidth = 2; x.setLineDash([6, 4]); x.beginPath();
+      x.moveTo(bx + cw, by); x.lineTo(bx + cw, by + bh); x.moveTo(bx + cw * 2, by); x.lineTo(bx + cw * 2, by + bh);
+      x.moveTo(bx, by + bh * 0.32); x.lineTo(bx + bw, by + bh * 0.32); x.stroke(); x.setLineDash([]);
     }
     function loadFile(i, f) {
       var it = d.items[i], msg = $('[data-msg="' + i + '"]', view);
@@ -606,7 +645,9 @@
         if (dup) { msg.textContent = "這張圖和其他品項相同，每個品項要上傳自己的圖面。"; return; }
         if (it.old && it.old.sha256 === r[0]) { msg.textContent = "這張圖和原圖一模一樣，請選修改後的圖面。"; return; }
         var nameEl = $("#f-name-" + i, view), cur = nameEl ? nameEl.value.trim() : it.name;
-        it.file = f; it.sha = r[0]; it.canvas = r[1].canvas;
+        it.file = f; it.sha = r[0]; it.canvas = r[1].canvas; it.boxOk = false;
+        if (r[1].stamp) { it.box = Object.assign({}, r[1].stamp, { grid: false }); it.boxFrom = "auto"; }
+        else it.boxFrom = it.old ? "old" : "none";
         var from = "";
         if (!cur || it.auto) {
           if (r[1].title) { it.name = r[1].title; from = "已從圖面的「圖名」帶入樣品名稱，請確認。"; }
@@ -625,6 +666,7 @@
       var t = e.target;
       if (t.hasAttribute("data-file") && t.files[0]) loadFile(+t.getAttribute("data-file"), t.files[0]);
       if (t.hasAttribute("data-grid")) d.items[+t.getAttribute("data-grid")].box.grid = t.checked;
+      if (t.hasAttribute("data-boxok")) d.items[+t.getAttribute("data-boxok")].boxOk = t.checked;
     });
     listEl.addEventListener("input", function (e) {
       var t = e.target; if (!t.hasAttribute("data-name")) return;
@@ -645,18 +687,25 @@
     paint();
     listEl.addEventListener("dev-repaint", paint);
 
-    $("#f-go", view).onclick = function () {
+    $("#f-go", view).onclick = async function () {
       clearErrors();
       var bad = [];
       d.items.forEach(function (it, i) {
         if (!isRev && !it.file) bad.push(["f-file-" + i, "請選擇品項 " + (i + 1) + " 的圖面。"]);
         if (!it.name.trim()) bad.push(["f-name-" + i, "請填寫樣品名稱。"]);
+        if (it.file && !it.boxOk) bad.push(["f-boxok-" + i, "請看放大圖確認簽名框對準章格，再打勾。"]);
       });
       if (isRev) {
         if (!d.items.some(function (it) { return it.file; })) bad.push(["f-file-0", "請至少換一張修改後的圖面。"]);
         if (!$("#f-revnote", view).value.trim()) bad.push(["f-revnote", "請填寫修改說明。"]);
       } else if (!$("#f-sales", view).value) bad.push(["f-sales", "請選擇業務。"]);
       if (bad.length) { showErrors(bad); return; }
+      if (!isRev) {
+        // 送出前再確認一次收件人：選錯人，圖面就給了不該看的人
+        var ss = $("#f-sales", view), salesName = ss.options[ss.selectedIndex].textContent;
+        var ok = await C.confirm({ title: "送給 " + salesName + " 確認？", body: salesName + " 會收到 LINE 通知，確認 " + d.items.length + " 張圖面並簽名。送出後不能改業務。", ok: "送給 " + salesName });
+        if (!ok) return;
+      }
       var btn = $("#f-go", view), done = busyBtn(btn, "送出中…");
       var roundBox = function (b) { return { x: +b.x.toFixed(4), y: +b.y.toFixed(4), w: +b.w.toFixed(4), h: +b.h.toFixed(4), grid: !!b.grid }; };
       var firstNew = d.items.filter(function (it) { return it.file; })[0];
@@ -693,6 +742,7 @@
         ui.flash = { type: "success", no: no, text: isRev ? "已改版，業務會收到 LINE 通知重新確認。" : "已送出，業務會收到 LINE 通知。" };
         ui.sub = "drawing";
         C.store.remove(createDraftKey());
+        if (!isRev) { var sid = $("#f-sales", view).value; C.store.set("dev-recent-sales", [sid].concat((C.store.get("dev-recent-sales") || []).filter(function (x) { return x !== sid; })).slice(0, 5)); }
         seenOne(no, "待業務確認");
         btn.textContent = "已送出";
         btn.classList.add("is-sent");
@@ -794,6 +844,7 @@
     }
     renderPreview(d);
     bindPanels(d, face);
+    gateViewed(d);
   }
 
   function renderPreview(d) {
@@ -811,11 +862,42 @@
         });
       v.innerHTML = pages.map(function (pg, i) {
         pg.url = pg.cv.toDataURL("image/jpeg", 0.85);
-        return (pg.caption ? '<p class="dev-preview-cap"><span class="dev-item-no">品項 ' + (i + 1) + ' / ' + pages.length + '</span>' + esc(a.drawings[i].item.sample_name) + '</p>' : "") +
+        return (pg.caption ? '<p class="dev-preview-cap" data-cap="' + i + '"><span class="dev-item-no">品項 ' + (i + 1) + ' / ' + pages.length + '</span>' + esc(a.drawings[i].item.sample_name) + '</p>' : "") +
           '<button type="button" class="dev-preview" data-pg="' + i + '" aria-label="放大看' + esc(pg.title) + '"><img src="' + pg.url + '" alt="' + esc(pg.title) + '"><span class="dev-zoom-hint">點圖放大</span></button>';
       }).join("");
-      $$(".dev-preview", v).forEach(function (b) { var pg = pages[+b.getAttribute("data-pg")]; b.onclick = function () { openViewer(pg.url, pg.title); }; });
+      $$(".dev-preview", v).forEach(function (b) { var pg = pages[+b.getAttribute("data-pg")]; b.onclick = function () { markViewed(d, +b.getAttribute("data-pg")); openViewer(pg.url, pg.title); }; });
+      if (multi && ui.sub !== "form") watchViewed(d, v);
     }).catch(function (e) { if (document.contains(v)) C.showMessage(v.firstChild || v, "error", "圖面讀取失敗：" + errText(e)); });
+  }
+
+  // ---------- 多個品項：記錄業務看過哪幾張圖（每張都看過才能勾「已確認」） ----------
+  function viewKey(d) { return d.case.id + ":" + d.case.rev; }
+  function viewSet(d) { ui.viewed = ui.viewed || {}; return (ui.viewed[viewKey(d)] = ui.viewed[viewKey(d)] || {}); }
+  function markViewed(d, i) {
+    var set = viewSet(d); if (set[i]) return;
+    set[i] = true;
+    var cap = $('.dev-preview-cap[data-cap="' + i + '"]', view);
+    if (cap && !$(".dev-seen", cap)) cap.appendChild(C.el("span", "dev-seen", "已看"));
+    gateViewed(d);
+  }
+  function watchViewed(d, v) {
+    var set = viewSet(d);
+    $$(".dev-preview", v).forEach(function (b) { var i = +b.getAttribute("data-pg"); if (set[i]) { set[i] = false; markViewed(d, i); } });
+    if (!("IntersectionObserver" in window)) { $$(".dev-preview", v).forEach(function (b) { markViewed(d, +b.getAttribute("data-pg")); }); return; }
+    // 圖面有一半以上出現在畫面上就算看過
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) { markViewed(d, +e.target.getAttribute("data-pg")); io.unobserve(e.target); } });
+    }, { threshold: 0.5 });
+    $$(".dev-preview", v).forEach(function (b) { io.observe(b); });
+  }
+  function gateViewed(d) {
+    var ok = $("#s-ok", view), note = $("#s-seen", view); if (!ok || !note) return;
+    var total = P.currentItems(d).length; if (total < 2) return;
+    var set = viewSet(d), n = Object.keys(set).filter(function (k) { return set[k]; }).length, left = total - n;
+    ok.disabled = left > 0;
+    if (left > 0) ok.checked = false;
+    note.hidden = left <= 0;
+    note.textContent = "還有 " + left + " 張圖面沒看。請在上方「圖面」往下滑，每一張都看過才能勾選。";
   }
 
   // 結案超過 30 天的開發案：PDF 與圖面已封存到 Google 雲端硬碟，Supabase 上的檔案已刪除（省空間）
@@ -863,24 +945,19 @@
       '<div class="ack-icon">' + SHIELD + '</div>' +
       '<h3 class="ack-title" id="ack-title">' + esc(ACK_TITLE) + '</h3>' +
       '<p class="ack-body">' + esc(ACK_BODY) + '</p>' +
-      '<div class="ack-choices" role="radiogroup" aria-label="請選擇">' +
-      '<label class="ack-check"><input type="radio" name="ack-choice" value="agree" id="ack-ok"><span>' + esc(ACK_CHECK) + '</span></label>' +
-      '<label class="ack-check ack-cancel"><input type="radio" name="ack-choice" value="cancel" id="ack-cancel"><span>取消此開發<small>客戶不需要了，不用看圖，直接取消（要寫原因並簽名）</small></span></label>' +
-      '</div>' +
+      '<label class="ack-check"><input type="checkbox" id="ack-ok"><span>' + esc(ACK_CHECK) + '</span></label>' +
       '<button type="button" class="primary ack-go" id="ack-go" disabled>確認並繼續</button>' +
-      '<a class="ack-back" href="#dev">返回清單</a></div>';
+      // 取消是另一件事，不跟同意放在同一組選項裡
+      '<div class="ack-alt"><button type="button" class="dev-text-btn dev-danger-text" id="ack-cancel">客戶不需要了？取消此開發</button>' +
+      '<a class="ack-back" href="#dev">返回清單</a></div></div>';
     document.body.appendChild(bd); document.documentElement.classList.add("sheet-open");
     var cb = $("#ack-ok", bd), cc = $("#ack-cancel", bd), btn = $("#ack-go", bd);
     function close() { document.documentElement.classList.remove("sheet-open"); bd.remove(); }
-    function sync() {
-      btn.disabled = !cb.checked && !cc.checked;
-      btn.textContent = cc.checked ? "取消此開發" : "確認並繼續";
-      btn.className = (cc.checked ? "danger-solid" : "primary") + " ack-go";
-    }
-    cb.onchange = sync; cc.onchange = sync;
+    cb.onchange = function () { btn.disabled = !cb.checked; };
     $(".ack-back", bd).onclick = close;
+    // 取消：不用看圖，直接到取消原因（要寫原因並簽名）
+    cc.onclick = function () { close(); ui.cancelOpen = d.case.id; drawCase(d); var t = $("#x", view); if (t) { t.scrollIntoView({ block: "center" }); t.focus(); } };
     btn.onclick = function () {
-      if (cc.checked) { close(); ui.cancelOpen = d.case.id; drawCase(d); var t = $("#x", view); if (t) { t.scrollIntoView({ block: "center" }); t.focus(); } return; }
       if (!cb.checked) return;
       btn.disabled = true;
       rpc("dev_ack", { p_case: d.case.id, p_statement: ACK_CHECK }).then(function () {
@@ -924,6 +1001,7 @@
         '</div></details>') +
       section("02", "確認並簽名",
         '<div class="field"><label class="dev-confirm"><input type="checkbox" id="s-ok"><span>我已確認本圖面（版次 ' + c.rev + '）的尺寸與規格，同意依此圖製作。</span></label>' +
+        '<p class="hint-text dev-hint" id="s-seen" hidden></p>' +
         '<p class="field-error" data-for="s-ok"></p></div>' +
         '<div class="review-actions"><button type="button" class="danger" id="s-return">需要修改</button>' +
         '<button type="button" class="primary" id="s-sign">簽名確認</button></div>' +
@@ -1228,9 +1306,10 @@
       bd.className = "sheet-backdrop";
       bd.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="q-title"><h3 class="sheet-title" id="q-title">已簽名，接下來請主管簽</h3>' +
         '<p class="sheet-body">主管在旁邊就直接在你的手機上簽；不在的話用 LINE 傳給他。</p>' +
-        '<label for="q-sup" class="dev-sheet-label">主管</label><select id="q-sup">' + p.approvers.map(function (a) {
-          return '<option value="' + esc(a.id) + '"' + (a.id === last ? " selected" : "") + '>' + esc(a.name) + '</option>';
+        '<label for="q-sup" class="dev-sheet-label">主管</label><select id="q-sup"><option value="">請選擇主管</option>' + p.approvers.map(function (a) {
+          return '<option value="' + esc(a.id) + '">' + esc(a.name) + (a.id === last ? "（上次選的）" : "") + '</option>';
         }).join("") + '</select>' +
+        '<p class="hint-text dev-hint">外銷案件請選總經理。</p>' +
         '<div class="sheet-actions dev-sheet-actions"><button type="button" class="secondary" data-face="0">傳 LINE 給主管</button>' +
         '<button type="button" class="primary" data-face="1">主管在旁邊，當面簽</button></div>' +
         '<p class="message error dev-sheet-err" role="alert" hidden></p>' +
@@ -1256,7 +1335,8 @@
         b.onclick = function () {
           var faceMode = b.getAttribute("data-face") === "1", sup = $("#q-sup", bd).value;
           var label = b.textContent, err = $(".dev-sheet-err", bd);
-          err.hidden = true;
+          err.hidden = true; $("#q-sup", bd).classList.remove("invalid");
+          if (!sup) { err.textContent = "請先選擇主管。"; err.hidden = false; $("#q-sup", bd).classList.add("invalid"); $("#q-sup", bd).focus(); return; }
           $$("button", bd).forEach(function (x) { x.disabled = true; });
           b.textContent = "送出中…";
           C.store.set("dev-last-sup", sup);

@@ -16,7 +16,8 @@
   var view = "req";            // req＝圖面申請、dev＝開發確認
   var canReq = false, canDev = false;
 
-  var STAGE_LABEL = { stage1: "第一關（部門主管）", stage2: "第二關（核發主管）", issue: "文管發放" };
+  // 關卡用和申請頁進度條一樣的名稱（匯出的欄位名稱不變）
+  var STAGE_LABEL = { stage1: "部門主管", stage2: "核發主管", issue: "文管發放" };
 
   // ---------- 格式 ----------
   function fmtHours(h) {
@@ -139,9 +140,9 @@
     var k = d.kpi, box = document.getElementById("tiles");
     box.replaceChildren();
     box.appendChild(tile("申請總數", String(k.total), "期間內送出的申請"));
-    box.appendChild(tile("簽核中", String(k.in_review), "第一關或第二關"));
-    box.appendChild(tile("待文管發放", String(k.to_issue)));
-    box.appendChild(tile("已發放結案", String(k.issued)));
+    box.appendChild(tile("簽核中", String(k.in_review), "等部門主管或核發主管"));
+    box.appendChild(tile("待文管發放", String(k.to_issue), "核發主管已核准"));
+    box.appendChild(tile("已發放結案", String(k.issued), "文管已發放"));
     box.appendChild(tile("駁回率", pct(k.rejected, k.decided), k.rejected + " / " + k.decided + " 件已有結果"));
     box.appendChild(tile("外部用途比例", pct(k.external, k.total), k.external + " 件提供給公司外部"));
     var total = d.speed.total;
@@ -199,7 +200,7 @@
   function renderReject(d) {
     var k = d.kpi, box = document.getElementById("reject-summary");
     box.replaceChildren();
-    [["駁回率", pct(k.rejected, k.decided)], ["第一關駁回", k.rejected_stage1 + " 件"], ["第二關駁回", k.rejected_stage2 + " 件"]]
+    [["駁回率", pct(k.rejected, k.decided)], ["部門主管駁回", k.rejected_stage1 + " 件"], ["核發主管駁回", k.rejected_stage2 + " 件"]]
       .forEach(function (p) { var c = el("div"); c.appendChild(el("div", "k", p[0])); c.appendChild(el("div", "v", p[1])); box.appendChild(c); });
     hbars(document.getElementById("reject-reasons"), d.reject_reasons.map(function (r) { return { label: r.label, n: r.n, text: r.n + " 件" }; }),
       { empty: "期間內沒有駁回。" });
@@ -268,9 +269,10 @@
     var h = Math.max(0, (Date.now() - new Date(since).getTime()) / 3600000);
     return h < 24 ? Math.floor(h) + " 小時" : Math.floor(h / 24) + " 天";
   }
-  async function loadDev(range) {
+  async function loadDev(range, my) {
     var res = await client.rpc("dev_dashboard", { p_from: range[0] || null, p_to: range[1] || null });
-    if (res.error) { C.showMessage(msgEl, "error", "無法載入開發確認看板：" + C.describeError(res.error)); return; }
+    if (my !== loadSeq) return;   // 已經換了條件，忽略舊的結果
+    if (res.error) { loadFailed(res.error, "無法載入開發確認看板："); return; }
     var d = res.data, k = d.counts, box = document.getElementById("dev-tiles");
     document.getElementById("range-text").textContent =
       range[0] || range[1] ? (range[0] || "最早") + " 至 " + (range[1] || "今天") + " 建立的開發案" : "全部期間的開發案";
@@ -306,21 +308,34 @@
   }
 
   // ---------- 讀資料 ----------
+  // 第一次讀取時空的數字區與圖表先放灰色區塊（.first-load）；之後換期間或看板時，舊圖表先變淡（aria-busy），讀到再換掉。
+  // 連按好幾次時只採用最後一次的結果。
+  var loadSeq = 0;
   async function load() {
-    if (view === "dev") {
-      var r = rangeFor(preset);
-      fromIn.value = r[0]; toIn.value = r[1];
-      C.hideMessage(msgEl);
-      return loadDev(r);
-    }
-    var range = rangeFor(preset);
+    var my = ++loadSeq, range = rangeFor(preset), dash = document.getElementById("dash");
     fromIn.value = range[0];
     toIn.value = range[1];
     C.hideMessage(msgEl);
+    dash.setAttribute("aria-busy", "true");
+    try {
+      if (view === "dev") await loadDev(range, my);
+      else await loadReq(range, my);
+    } catch (err) {
+      if (my === loadSeq) loadFailed(err);
+    } finally {
+      if (my === loadSeq) { dash.removeAttribute("aria-busy"); dash.classList.remove("first-load"); }
+    }
+  }
+  function loadFailed(err, prefix) {
+    C.showRetry(msgEl, (prefix || "無法載入看板：") + C.describeError(err), load);
+  }
+
+  async function loadReq(range, my) {
     var args = { p_from: range[0] || null, p_to: range[1] || null };
     var both = await Promise.all([client.rpc("dashboard_data", args), client.rpc("dashboard_categories", args)]);
+    if (my !== loadSeq) return;   // 已經換了條件，忽略舊的結果
     var res = both[0];
-    if (res.error) { C.showMessage(msgEl, "error", "無法載入看板：" + C.describeError(res.error)); return; }
+    if (res.error) { loadFailed(res.error); return; }
     var d = res.data;
     document.getElementById("range-text").textContent =
       range[0] || range[1] ? (range[0] || "最早") + " 至 " + (range[1] || "今天") + " 送出的申請" : "全部期間的申請";

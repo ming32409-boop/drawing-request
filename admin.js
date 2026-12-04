@@ -419,13 +419,14 @@
         ctx.client.from("departments").select("id, name, sort_order, active, manager_id").order("sort_order").order("id"),
       ]);
       var failed = r[0].error || r[1].error;
-      if (failed) { show("error", "無法載入：" + errText(failed)); return; }
+      if (failed) { C.showRetry(msgEl, "無法載入：" + errText(failed), load); return; }
       users = r[0].data;
       depts = r[1].data;
+      C.clearLoadMessage(msgEl);
       renderAll();
       refreshProductCount();
     } catch (err) {
-      show("error", "無法載入：" + errText(err));
+      C.showRetry(msgEl, "無法載入：" + errText(err), load);
     } finally {
       refreshBtn.disabled = false;
     }

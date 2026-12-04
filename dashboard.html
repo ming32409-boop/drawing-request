@@ -17,8 +17,8 @@
   <meta name="apple-mobile-web-app-title" content="圖面申請">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <script>try{var t=localStorage.getItem("app-theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.content=t==="dark"?"#16181b":"#ffffff";});}}catch(e){}</script>
-  <link rel="stylesheet" href="theme.css?v=55">
-  <link rel="stylesheet" href="dashboard.css?v=55">
+  <link rel="stylesheet" href="theme.css?v=56">
+  <link rel="stylesheet" href="dashboard.css?v=56">
 </head>
 <body>
   <div class="viz-root">
@@ -46,10 +46,9 @@
     <main class="dash-main">
       <div id="status" class="message info loading" role="status" aria-live="polite">登入中…</div>
 
-      <div id="dash" hidden>
+      <div id="dash" class="first-load" hidden>
         <div class="dash-head">
           <div class="page-head">
-            <span class="eyebrow">數據總覽</span>
             <h2 id="dash-title">申請概況</h2>
             <p class="lead" id="range-text"></p>
           </div>
@@ -201,11 +200,11 @@
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
-  <script src="config.js?v=55"></script>
-  <script src="auth.js?v=55"></script>
-  <script src="common.js?v=55"></script>
-  <script src="support.js?v=55"></script>
-  <script src="dashboard.js?v=55"></script>
-  <script src="pwa.js?v=55"></script>
+  <script src="config.js?v=56"></script>
+  <script src="auth.js?v=56"></script>
+  <script src="common.js?v=56"></script>
+  <script src="support.js?v=56"></script>
+  <script src="dashboard.js?v=56"></script>
+  <script src="pwa.js?v=56"></script>
 </body>
 </html>

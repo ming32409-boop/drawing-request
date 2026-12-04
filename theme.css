@@ -265,6 +265,8 @@ input[type="text"]:focus, input[type="date"]:focus, select:focus, textarea:focus
   outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--ring);
 }
 .invalid, .invalid:hover { border-color: var(--danger) !important; box-shadow: 0 0 0 3px var(--danger-ring) !important; }
+/* 欄位有錯時仍要看得出焦點在哪：錯誤用紅框，焦點另外加一圈主色外框 */
+.invalid:focus, .invalid:focus-visible, .invalid:focus-within { outline: 2px solid var(--primary) !important; outline-offset: 3px; }
 
 /* ---------- 訊息（圖示＋文字，顏色只表示狀態） ---------- */
 .message {

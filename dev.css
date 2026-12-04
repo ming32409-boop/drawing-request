@@ -204,7 +204,7 @@ form.dev-form { padding: 4px 20px; }
 /* ---------- 機密圖面管制通知 ---------- */
 .ack { text-align: center; padding-top: 26px; }
 .ack-icon { display: flex; justify-content: center; color: var(--warn); }
-.ack-title { margin-top: 10px; font-size: 1.1875rem; font-weight: 700; letter-spacing: 0.02em; }
+.ack-title { margin-top: 10px; font-size: 1.1875rem; font-weight: 600; letter-spacing: 0.02em; }
 .ack-body {
   margin-top: 12px; padding-bottom: 18px; border-bottom: 1px solid var(--line);
   text-align: left; color: var(--ink); font-size: var(--fs-body); line-height: 1.8;

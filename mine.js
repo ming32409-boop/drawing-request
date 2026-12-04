@@ -56,6 +56,12 @@
     return other ? value + "（" + other + "）" : value;
   }
 
+  // 核發主管欄：還沒輪到時寫「等部門主管核准」；部門主管駁回或已撤回時不顯示這一欄
+  function stage2Text(r) {
+    if (r.stage2_result !== "待第一關簽核") return r.stage2_result + (r.stage2_reason ? "：" + r.stage2_reason : "");
+    return r.status === "已駁回" || r.status === "已撤回" ? "" : "等部門主管核准";
+  }
+
   function formatsText(r) {
     return r.formats.map(function (f) { return f === "其他" && r.format_other ? "其他（" + r.format_other + "）" : f; }).join("、");
   }
@@ -72,7 +78,8 @@
     }
     var ol = C.el("ol", "timeline");
     res.data.forEach(function (ev) {
-      var stage = ev.stage === 1 ? "第一關" : ev.stage === 2 ? "第二關" : ev.stage === 3 ? "文管" : "";
+      // 關卡用和進度條一樣的名稱
+      var stage = ev.stage === 1 ? "部門主管" : ev.stage === 2 ? "核發主管" : ev.stage === 3 ? "文管" : "";
       var li = C.el("li");
       li.appendChild(C.el("span", "t-time", C.formatTime(ev.created_at)));
       var who = ev.actor ? ev.actor.display_name : "";
@@ -169,8 +176,8 @@
     row(dl, "需求格式", formatsText(r));
     row(dl, "需要日期", r.need_date ? String(r.need_date).slice(0, 10) : "");
     row(dl, "外發對象／備註", r.external_note);
-    row(dl, "第一關", r.stage1_result + (r.stage1_reason ? "：" + r.stage1_reason : ""));
-    row(dl, "第二關", r.stage2_result + (r.stage2_reason ? "：" + r.stage2_reason : ""));
+    row(dl, "部門主管", r.stage1_result + (r.stage1_reason ? "：" + r.stage1_reason : ""));
+    row(dl, "核發主管", stage2Text(r));
     if (r.delivered_at) {
       row(dl, "發放方式", withOther(r.delivery_method, r.delivery_method_other));
       if (r.delivery_note) {
@@ -217,23 +224,28 @@
 
   async function load() {
     refreshBtn.disabled = true;
-    if (!listEl.children.length) C.showMessage(msgEl, "info loading", "載入中…");
+    // 第一次載入（清單是空的）：先放骨架；上次的空狀態或錯誤先收起來
+    if (!listEl.children.length) {
+      if (msgEl.classList.contains("empty-state") || msgEl.classList.contains("error")) C.hideMessage(msgEl);
+      C.listLoading(listEl, true);
+    }
     try {
       var res = await ctx.client.from("requests").select(REQUEST_FIELDS)
         .eq("applicant_id", ctx.profile.id)
         .order("created_at", { ascending: false }).limit(LIMIT);
-      if (res.error) { C.showMessage(msgEl, "error", "無法載入：" + C.describeError(res.error)); return; }
+      if (res.error) { C.showRetry(msgEl, "無法載入：" + C.describeError(res.error), load); return; }
       listEl.replaceChildren();
       var updated = updatedDocs(res.data);
       markSeen(res.data);
       C.setTabCount("mine", 0);
-      if (!res.data.length) { C.showEmpty(msgEl, "還沒有申請紀錄", "到「新增申請」填寫第一張，進度會顯示在這裡。"); return; }
-      if (msgEl.classList.contains("info") || msgEl.classList.contains("empty-state")) C.hideMessage(msgEl);
+      if (!res.data.length) { C.showEmpty(msgEl, "還沒有申請紀錄", "送出申請後，簽核進度會顯示在這裡。", { text: "填寫申請", href: "#new" }); return; }
+      if (["info", "empty-state", "error"].some(function (c) { return msgEl.classList.contains(c); })) C.hideMessage(msgEl);
       res.data.forEach(function (r) { listEl.appendChild(renderItem(r, { updated: updated[r.doc_no] })); });
       C.revealDoc("mine", listEl, msgEl);
     } catch (err) {
-      C.showMessage(msgEl, "error", "無法載入：" + C.describeError(err));
+      C.showRetry(msgEl, "無法載入：" + C.describeError(err), load);
     } finally {
+      C.listLoading(listEl, false);
       refreshBtn.disabled = false;
     }
   }

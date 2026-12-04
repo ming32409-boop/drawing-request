@@ -23,7 +23,8 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(file).pipe(res);
 }).listen(PORT);
 // 截圖時關閉動畫，畫面才不會停在動畫中途
-const RM = { reducedMotion: process.env.SHOT_DIR ? 'reduce' : 'no-preference' };
+// 截圖用：SHOT_SCHEME=dark 時用深色模式開頁面（只影響外觀）
+const RM = { reducedMotion: process.env.SHOT_DIR ? 'reduce' : 'no-preference', ...(process.env.SHOT_SCHEME === 'dark' ? { colorScheme: 'dark' } : {}) };
 const shot = async (pg, name) => { if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/' + name + '.png', fullPage: true }); };
 // 頁內確認面板：測試時預設自動按「確定」並記下內容（和原本自動接受瀏覽器確認視窗一樣）；
 // 要測面板本身時，在頁面上設定 window.__autoSheet = false。
@@ -186,6 +187,8 @@ async function api(route) {
         [p.get('status').slice(3), ids]));
     }
     if (u.pathname === '/rest/v1/requests') {
+      if (global.MINE_DELAY) await new Promise(r => setTimeout(r, global.MINE_DELAY));
+      if (global.MINE_FAIL) { global.MINE_FAIL = 0; return reply({ message: 'simulated failure', code: 'XX000' }, 500); }
       return reply(await asUser(uid, `select ${REQ_COLS}, case when d.id is null then null else json_build_object('name', d.name) end as department,
           r.claimed_at, case when cp.id is null then null else json_build_object('display_name', cp.display_name) end as claimed_by_profile,
           (select json_agg(json_build_object('seq', ri.seq, 'code', ri.code, 'name', ri.name, 'note', ri.note, 'from_master', ri.from_master) order by ri.seq)
@@ -646,9 +649,15 @@ function runAppsScript(token) {
   ok((await pool.query('select items from public.requests where doc_no = $1', [doc2])).rows[0].items === 'X-1/<img src=x onerror="window.__xss=1">\nx-1/小寫的品號',
      'items text kept as 品號/名稱 lines (case-sensitive codes)');
 
-  // 我的申請
+  // 我的申請：第一次載入先出現骨架，資料到了就換掉
+  global.MINE_DELAY = 800;
   await p.click('a[data-tab=mine]');
+  await p.waitForSelector('#view-mine .skel-list');
+  ok(await p.locator('#view-mine .skel-list .visually-hidden').textContent() === '讀取中…' && await p.locator('#mine-message').isHidden(),
+     'mine: first load shows a skeleton (no spinner message)');
   await p.waitForSelector('.request-item');
+  global.MINE_DELAY = 0;
+  ok(await p.locator('#view-mine .skel-list').count() === 0, 'mine: skeleton removed once the list is in');
   ok(await p.locator('.request-item').count() === 2, 'mine lists 2 requests');
   const first = p.locator('.request-item').first();
   ok((await first.textContent()).includes(doc2), 'newest first');
@@ -659,7 +668,9 @@ function runAppsScript(token) {
   await second.locator('.item-head').click();
   await second.locator('.timeline li').first().waitFor();
   ok((await second.locator('.timeline').textContent()).includes('送出'), 'events timeline shows 送出');
-  { const t = await second.locator('.detail').textContent(); ok(t.includes('品管課') && t.includes(tomorrow) && !t.includes('T00:00'), 'detail shows department and need date'); }
+  { const t = await second.locator('.detail').textContent(); ok(t.includes('品管課') && t.includes(tomorrow) && !t.includes('T00:00'), 'detail shows department and need date');
+    ok(t.includes('部門主管待簽核') && t.includes('核發主管等部門主管核准') && !t.includes('第一關') && !t.includes('第二關'),
+       'detail uses the same stage names as the progress bar'); }
   await shot(p, 'd-mine');
   await p.evaluate(() => { window.__autoSheet = false; });
   await second.locator('button.danger').click();
@@ -712,10 +723,19 @@ function runAppsScript(token) {
   ok(await p.locator('#mine-count').isHidden() && await p.evaluate(() => window.__badge) === 0, 'mine: opening 我的申請 marks it seen');
   await it2.locator('.item-head').click();
   await it2.locator('.timeline li').nth(1).waitFor();
-  ok((await it2.locator('.timeline').textContent()).includes('第一關 核准｜示範主管'), 'timeline shows stage1 approval with name');
+  ok((await it2.locator('.timeline').textContent()).includes('部門主管 核准｜示範主管'), 'timeline shows stage1 approval with name');
   ok(await it2.locator('button.danger').count() === 0, 'no withdraw after stage1');
   const resX = await p.evaluate(async id => { const c = window.DrawingAuth.client; const r = await c.rpc('withdraw_request', { p_request_id: id }); return r.error && r.error.message; }, id2);
   ok(resX && resX.includes('不能撤回'), 'server refuses withdraw after stage1');
+  // 讀取失敗：錯誤訊息旁有「再試一次」，按了重新讀取
+  global.MINE_FAIL = 1;
+  await p.click('#mine-refresh');
+  await p.waitForSelector('#mine-message.error .message-link');
+  ok((await p.textContent('#mine-message .message-text')).startsWith('無法載入') && await p.textContent('#mine-message .message-link') === '再試一次',
+     'mine: a load error offers 再試一次');
+  await p.click('#mine-message .message-link');
+  await p.waitForSelector('#mine-message', { state: 'hidden' });
+  ok(await p.locator('#mine-list .request-item').count() === 2, 'mine: 再試一次 reloads the list');
   await b.close();
 
   // 待啟用帳號
@@ -916,6 +936,8 @@ function runAppsScript(token) {
   pg = await openAs(DCC, PAGE + '?tab=mine');
   await pg.waitForSelector('#mine-message.empty-state');
   ok((await pg.textContent('#mine-message .empty-title')) === '還沒有申請紀錄', 'empty state for 我的申請');
+  ok(await pg.getAttribute('#mine-message .empty-action', 'href') === '#new' && await pg.textContent('#mine-message .empty-action') === '填寫申請',
+     'empty state offers 填寫申請');
   if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/e-empty.png' });
   await pg.context().close();
   // 非文管看不到分頁，?tab=issue 退回新增申請
@@ -1175,8 +1197,10 @@ function runAppsScript(token) {
   }
   // 外觀：頁尾「跟著手機／淺色／深色」，記在這支手機，重新開啟也一樣；管理看板共用
   pg = await openAs(U.app, PAGE);
+  await pg.emulateMedia({ colorScheme: 'light' });   // 截圖用的深色模式下也從淺色開始
   await pg.waitForSelector('#view-new:not([hidden])');
-  const bg = () => pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  // 減少動態效果時，背景色在下一格畫面才換好：讀之前先等兩格
+  const bg = () => pg.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(getComputedStyle(document.body).backgroundColor)))));
   const lightBg = await bg();
   ok(await pg.locator('[data-theme-opt="auto"]').getAttribute('aria-checked') === 'true', 'theme: defaults to 跟著手機 (light background kept)');
   await pg.click('[data-theme-opt="dark"]');
@@ -1682,6 +1706,10 @@ function runAppsScript(token) {
       }   // 顯示「套用」鍵，篩選列最寬的情況
       const issues = await p.evaluate(layoutIssues);
       ok(!issues.length, `rwd ${w}px ${view}` + (issues.length ? '：' + issues.join('；') : ''));
+      if (view === 'new' && w >= 360) {   // 需要日期的快速選排成一列
+        ok(await p.evaluate(() => new Set([...document.querySelectorAll('#need-date-chips button')].map(x => Math.round(x.getBoundingClientRect().top))).size === 1),
+           `rwd ${w}px: need-date chips fit on one row`);
+      }
       if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/rwd-${view}-${w}.png`, fullPage: true });
       await p.context().close();
     }

@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var C = window.Common;
-  var METHODS = ["Email", "雲端連結", "紙本或實體", "其他"];
+  var METHODS = ["LINE", "紙本或實體", "其他"];
   var ctx, listEl, msgEl, refreshBtn;
 
   var FIELDS = [
@@ -149,7 +149,7 @@
     other.maxLength = 100;
     other.placeholder = "請說明發放方式";
     other.hidden = true;
-    // 連結／備註：選「雲端連結」時必填，會一起用 LINE 通知申請人
+    // 連結／備註：選填，會一起用 LINE 通知申請人
     var noteId = "note-" + r.id;
     var noteLabel = C.el("label", "note-label");
     noteLabel.setAttribute("for", noteId);
@@ -159,15 +159,10 @@
     noteInput.maxLength = 500;
     noteInput.autocomplete = "off";
     var noteHint = C.el("p", "hint-text note-hint");
-    function updateNote() {
-      var cloud = sel.value === "雲端連結";
-      noteLabel.replaceChildren(document.createTextNode(cloud ? "雲端連結 " : "連結／備註 "));
-      noteLabel.appendChild(cloud ? C.el("span", "req", "*") : C.el("span", "sub", "選填"));
-      noteInput.inputMode = cloud ? "url" : "text";
-      noteInput.placeholder = cloud ? "貼上雲端資料夾或檔案的連結" : "例如：已寄到申請人信箱、放在開發部櫃台";
-      noteHint.textContent = cloud ? "連結會一起用 LINE 傳給申請人，也會顯示在「我的申請」。" : "會一起通知申請人。";
-    }
-    updateNote();
+    noteLabel.appendChild(document.createTextNode("連結／備註 "));
+    noteLabel.appendChild(C.el("span", "sub", "選填"));
+    noteInput.placeholder = "例如：已用 LINE 傳給申請人、放在開發部櫃台";
+    noteHint.textContent = "會一起用 LINE 通知申請人，也會顯示在「我的申請」。";
     var err = C.el("p", "field-error");
     var btn = C.el("button", "primary deliver", "確認已發放");
     btn.type = "button";
@@ -183,7 +178,6 @@
 
     sel.addEventListener("change", function () {
       other.hidden = sel.value !== "其他";
-      updateNote();
       err.textContent = "";
     });
     other.addEventListener("input", function () { err.textContent = ""; });
@@ -193,12 +187,6 @@
       var note = other.value.trim();
       if (sel.value === "其他" && !note) { err.textContent = "選「其他」時請說明發放方式。"; other.focus(); return; }
       var link = noteInput.value.trim();
-      if (sel.value === "雲端連結" && !link) {
-        err.textContent = "請貼上雲端連結，申請人才拿得到檔案。";
-        noteInput.classList.add("invalid");
-        noteInput.focus();
-        return;
-      }
       var byOther = r.claimed_by && r.claimed_by !== ctx.profile.id;
       var claimer = r.claimed_by_profile ? r.claimed_by_profile.display_name : "其他文管";
       if (!(await C.confirm({ title: byOther ? claimer + " 正在處理 " + r.doc_no + "，確定由你發放？" : "確認 " + r.doc_no + " 已發放？", body: "發放方式：" + (sel.value === "其他" ? note : sel.value) +

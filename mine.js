@@ -226,7 +226,7 @@
     refreshBtn.disabled = true;
     // 第一次載入（清單是空的）：先放骨架；上次的空狀態或錯誤先收起來
     if (!listEl.children.length) {
-      if (msgEl.classList.contains("empty-state") || msgEl.classList.contains("error")) C.hideMessage(msgEl);
+      C.clearLoadMessage(msgEl);
       C.listLoading(listEl, true);
     }
     try {
@@ -239,7 +239,7 @@
       markSeen(res.data);
       C.setTabCount("mine", 0);
       if (!res.data.length) { C.showEmpty(msgEl, "還沒有申請紀錄", "送出申請後，簽核進度會顯示在這裡。", { text: "填寫申請", href: "#new" }); return; }
-      if (["info", "empty-state", "error"].some(function (c) { return msgEl.classList.contains(c); })) C.hideMessage(msgEl);
+      C.clearLoadMessage(msgEl);
       res.data.forEach(function (r) { listEl.appendChild(renderItem(r, { updated: updated[r.doc_no] })); });
       C.revealDoc("mine", listEl, msgEl);
     } catch (err) {

@@ -226,6 +226,12 @@ async function api(route) {
   await pd.click('#tabs a[data-tab="dev"]');
   await pd.waitForSelector('.dev-subtabs');
   ok((await pd.locator('.dev-subtabs a').allInnerTexts()).join('|').includes('建立開發案'), 'dev sub tabs include 建立開發案');
+  // 怎麼用？：各角色的簡短步驟，Esc 關閉
+  await pd.click('[data-help]');
+  await pd.waitForSelector('#help-title');
+  ok((await pd.locator('.dev-help').innerText()).includes('主管') && (await pd.locator('.dev-help').innerText()).includes('分享'), 'help sheet lists steps for each role and the PDF tip');
+  await pd.keyboard.press('Escape');
+  ok(await pd.locator('.dev-help').count() === 0, 'help sheet closes with Escape');
   await pd.click('.dev-subtabs a[href="#dev/new"]');
   await pd.waitForSelector('#f-go');
   await pd.waitForFunction(() => document.querySelectorAll('#f-sales option').length > 1);
@@ -308,6 +314,11 @@ async function api(route) {
   await ps.fill('#s-use', '2027-01-31');
   await ps.check('#s-ok');
   if (SHOT) await ps.screenshot({ path: SHOT + '/dev-sales.png', fullPage: true });
+  // 簽名板：Esc 等於「不簽了，返回」
+  await ps.click('#s-sign');
+  await ps.waitForSelector('.sig-ov');
+  await ps.keyboard.press('Escape');
+  ok(await ps.locator('.sig-ov').count() === 0 && await ps.locator('#q-sup').count() === 0, 'sign pad: Escape closes without signing');
   await ps.click('#s-sign');
   await sign(ps);
   await ps.waitForSelector('#q-sup');
@@ -343,6 +354,13 @@ async function api(route) {
   ok(await pm.locator('#view-dev .request-item').count() === 1, 'supervisor todo lists the case');
   await pm.click('#view-dev .request-item a');
   await pm.waitForSelector('input[name="m-dec"]');
+  // 看圖畫面：Esc 關閉，焦點回到原本的圖
+  await pm.waitForSelector('.dev-preview img', { timeout: 15000 });
+  await pm.focus('.dev-preview'); await pm.keyboard.press('Enter');
+  await pm.waitForSelector('.vw-ov');
+  ok(await pm.waitForFunction(() => document.querySelector('.vw-ov').contains(document.activeElement), null, { timeout: 2000 }).then(() => true, () => false), 'viewer: focus moves into the viewer');
+  await pm.keyboard.press('Escape');
+  ok(await pm.locator('.vw-ov').count() === 0 && await pm.evaluate(() => document.activeElement.classList.contains('dev-preview')), 'viewer: Escape closes and focus returns to the drawing');
   ok(await pm.locator('#m-sign').isHidden() && await pm.locator('.dev-decide-opt').count() === 3, 'supervisor: decide first (同意開發／退回修改／否決), sign step hidden');
   await pm.check('input[name="m-dec"][value="退回修改"]');
   ok(await pm.locator('#r-box').isVisible() && await pm.locator('#m-sign').isHidden(), 'supervisor: 退回修改 shows only the reason box (no signature)');

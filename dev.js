@@ -119,15 +119,34 @@
   // =====================================================================
   // 手寫簽名板、全螢幕看圖（和原型相同）
   // =====================================================================
+  // 全螢幕面板：打開時把焦點移進去、Tab 不會跑到後面的頁面、Esc 關閉，關掉後焦點回到原本的按鈕
+  function trapFocus(ov, onEsc) {
+    var before = document.activeElement;
+    function items() { return $$('button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])', ov).filter(function (el) { return el.offsetParent !== null; }); }
+    function key(e) {
+      if (e.key === "Escape") { e.preventDefault(); onEsc(); return; }
+      if (e.key !== "Tab") return;
+      var f = items(); if (!f.length) return;
+      var first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+    // 掛在 document：焦點還沒移進來（或點過背景）時 Esc 也有效；只處理最上層的面板
+    function onDoc(e) { var top = $$(".sig-ov, .vw-ov, .sheet-backdrop:not([hidden])").pop(); if (top === ov) key(e); }
+    document.addEventListener("keydown", onDoc);
+    setTimeout(function () { var f = items(); if (f[0]) f[0].focus(); }, 30);
+    return function release() { document.removeEventListener("keydown", onDoc); if (before && before.focus && document.contains(before)) before.focus(); };
+  }
   function signPad(title, sub) {
     return new Promise(function (resolve) {
       var ov = document.createElement("div");
       ov.className = "sig-ov"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true");
+      ov.setAttribute("aria-labelledby", "sig-title"); ov.setAttribute("aria-describedby", "sig-sub");
       ov.innerHTML =
-        '<div class="sig-head"><div class="sig-head-text"><div class="sig-title">' + esc(title) + '</div>' +
-        '<div class="sig-sub">' + esc(sub || "") + '</div></div>' +
+        '<div class="sig-head"><div class="sig-head-text"><div class="sig-title" id="sig-title">' + esc(title) + '</div>' +
+        '<div class="sig-sub" id="sig-sub">' + esc(sub || "") + '</div></div>' +
         '<button type="button" class="secondary small" data-x>不簽了，返回</button></div>' +
-        '<div class="sig-area"><canvas aria-label="簽名區"></canvas><div class="sig-base"></div><div class="sig-ph">請在這裡手寫簽名</div></div>' +
+        '<div class="sig-area"><canvas role="img" aria-label="簽名區：用手指或觸控筆在這裡手寫簽名"></canvas><div class="sig-base"></div><div class="sig-ph">請在這裡手寫簽名</div></div>' +
         '<div class="sig-foot"><p class="sig-hint">手機轉橫向，簽名空間比較大</p>' +
         '<div class="sig-actions"><button type="button" class="secondary" data-clear>清除重簽</button>' +
         '<button type="button" class="primary" data-ok disabled>完成簽名</button></div></div>';
@@ -204,10 +223,11 @@
       window.addEventListener("resize", onResize);
       requestAnimationFrame(function () { lastW = area.getBoundingClientRect().width; layout(); });
 
+      var release = trapFocus(ov, function () { close(null); });
       function close(val) {
         window.removeEventListener("resize", onResize);
         document.documentElement.classList.remove("sheet-open");
-        ov.remove(); resolve(val);
+        release(); ov.remove(); resolve(val);
       }
       $("[data-x]", ov).onclick = function () { close(null); };
       $("[data-clear]", ov).onclick = function () { strokes = []; redraw(); ph.hidden = false; okBtn.disabled = true; };
@@ -231,13 +251,13 @@
   // =====================================================================
   function openViewer(src, title) {
     var ov = document.createElement("div");
-    ov.className = "vw-ov"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true");
-    ov.innerHTML = '<div class="vw-head"><div class="vw-title">' + esc(title) + '</div>' +
+    ov.className = "vw-ov"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-labelledby", "vw-title");
+    ov.innerHTML = '<div class="vw-head"><div class="vw-title" id="vw-title">' + esc(title) + '</div>' +
       '<button type="button" class="secondary small" data-x>關閉</button></div>' +
       '<div class="vw-stage"><img alt="' + esc(title) + '" draggable="false"></div>' +
-      '<div class="vw-tools"><button type="button" class="secondary small" data-z="-">－</button>' +
+      '<div class="vw-tools"><button type="button" class="secondary small" data-z="-" aria-label="縮小">－</button>' +
       '<button type="button" class="secondary small" data-z="fit">整張</button>' +
-      '<button type="button" class="secondary small" data-z="+">＋</button></div>';
+      '<button type="button" class="secondary small" data-z="+" aria-label="放大">＋</button></div>';
     document.body.appendChild(ov); document.documentElement.classList.add("sheet-open");
     var stage = $(".vw-stage", ov), img = $("img", ov);
     var s = 1, tx = 0, ty = 0, fit = 1, ptrs = {}, pinch = null, drag = null, lastTap = 0;
@@ -288,9 +308,8 @@
         if (z === "fit") toFit(); else zoomAt(s * (z === "+" ? 1.6 : 1 / 1.6), r.width / 2, r.height / 2);
       };
     });
-    function close() { document.documentElement.classList.remove("sheet-open"); window.removeEventListener("keydown", key); ov.remove(); }
-    function key(e) { if (e.key === "Escape") close(); }
-    window.addEventListener("keydown", key);
+    var release = trapFocus(ov, function () { close(); });
+    function close() { document.documentElement.classList.remove("sheet-open"); release(); ov.remove(); }
     $("[data-x]", ov).onclick = close;
   }
 
@@ -355,11 +374,33 @@
     var tabs = [["todo", "待我處理"], ["all", isDev() ? "開發案" : "我的開發案"]];
     if (isDev()) tabs.push(["new", "建立開發案"]);
     var n = (cache.list || []).filter(function (c) { c.signed_sales = (c.signed || []).indexOf("sales") >= 0; return isMine(c); }).length;
-    return '<div class="subtabs dev-subtabs" role="tablist" aria-label="開發確認">' + tabs.map(function (t) {
+    return '<div class="dev-subtabs-row"><div class="subtabs dev-subtabs" role="tablist" aria-label="開發確認">' + tabs.map(function (t) {
       return '<a role="tab" href="#dev' + (t[0] === "todo" ? "" : "/" + t[0]) + '" aria-selected="' + (t[0] === active) + '">' + t[1] +
         (t[0] === "todo" && n ? ' <span class="count">' + n + '</span>' : "") + '</a>';
-    }).join("") + '</div>';
+    }).join("") + '</div><button type="button" class="dev-text-btn dev-help-btn" data-help>怎麼用？</button></div>';
   }
+
+  // ---------- 怎麼用？（各角色三、四步；完整說明在 文件/開發確認操作說明.md） ----------
+  var HELP = [
+    ["開發部", ["「建立開發案」選圖面（PDF 會自動帶入圖名、對準章格），看放大圖確認簽名框，打勾。", "選業務 →「送給業務」，確認收件人。開發部不用簽名。", "被退回時打開案子 →「上傳修改後的圖面」，只換有改的圖。"]],
+    ["業務", ["點 LINE 通知打開，先同意機密圖面管制。", "看每一張圖（多個品項要每張都看過），填客戶與預計使用時間。", "勾確認 →「簽名確認」→ 選主管：在旁邊就當面簽，不在就傳 LINE。", "圖不對按「退回修改」；客戶不要了按「取消此開發」。"]],
+    ["主管", ["先選「同意開發／退回修改／否決」。", "同意或否決要勾確認並簽名；退回修改只要寫原因。", "偶爾需要董事長看時，同意時勾「需董事長批示」。"]],
+    ["董事長", ["收到 LINE 後打開，寫批示（可不填）→「簽名批示」。"]]
+  ];
+  function openHelp() {
+    var bd = document.createElement("div");
+    bd.className = "sheet-backdrop";
+    bd.innerHTML = '<div class="sheet dev-help" role="dialog" aria-modal="true" aria-labelledby="help-title"><h3 class="sheet-title" id="help-title">開發確認怎麼用</h3>' +
+      HELP.map(function (h) { return '<h4 class="dev-help-role">' + h[0] + '</h4><ol class="dev-help-steps">' + h[1].map(function (x) { return '<li>' + esc(x) + '</li>'; }).join("") + '</ol>'; }).join("") +
+      '<h4 class="dev-help-role">結案 PDF</h4><p class="dev-help-p">「下載 PDF」或「分享」直接用 LINE 傳給工固。在 LINE 裡下載不了時，改按「分享」，或用手機瀏覽器開啟。</p>' +
+      '<div class="sheet-actions"><button type="button" class="primary" data-x>知道了</button></div></div>';
+    document.body.appendChild(bd); document.documentElement.classList.add("sheet-open");
+    var release = trapFocus(bd, close);
+    function close() { document.documentElement.classList.remove("sheet-open"); release(); bd.remove(); }
+    $("[data-x]", bd).onclick = close;
+    bd.addEventListener("click", function (e) { if (e.target === bd) close(); });
+  }
+  document.addEventListener("click", function (e) { var h = e.target.closest && e.target.closest("[data-help]"); if (h && view && view.contains(h)) openHelp(); });
 
   function seenKey() { return "dev-seen:" + me.id; }
   function updatedSet(rows) {
@@ -1138,7 +1179,8 @@
     var pdfBtns = function (shareLabel) {
       if (c.archived_at) return '<p class="hint-text">PDF 已封存到 Google 雲端硬碟（' + esc(fmtDay(c.archived_at)) + '），需要時請向開發部索取。</p>';
       return '<div class="review-actions"><button type="button" class="secondary" id="d-share">' + shareLabel + '</button>' +
-        '<button type="button" class="primary" id="d-pdf">下載 PDF</button></div>';
+        '<button type="button" class="primary" id="d-pdf">下載 PDF</button></div>' +
+        '<p class="hint-text dev-hint">在 LINE 裡下載不了時，改按「' + shareLabel.replace(/（.*）/, "") + '」，或用手機瀏覽器開啟。</p>';
     };
     var s = P.currentSigs(d);
     if (c.status === "已結案") {

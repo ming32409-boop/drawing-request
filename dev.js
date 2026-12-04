@@ -555,11 +555,11 @@
         '<div class="field"><div class="dev-upload"><label class="secondary dev-file">' + (isRev ? "換成修改後的圖面" : it.file ? "換一張圖面" : "選擇 PDF 或圖片") +
         '<input type="file" id="f-file-' + i + '" data-file="' + i + '" accept="application/pdf,image/png,image/jpeg"></label>' +
         (isRev && it.file ? '<button type="button" class="dev-text-btn" data-undo="' + i + '">沿用原圖</button>' : "") + '</div>' +
-        '<p class="hint-text dev-hint" data-msg="' + i + '">' + (it.file ? esc("已載入：" + it.file.name + "　圖面指紋 " + it.sha.slice(0, 12) + "…") : isRev ? "沒有換圖就沿用原圖。" : "") + '</p>' +
+        '<p class="hint-text dev-hint" data-msg="' + i + '">' + (it.file ? esc("已載入：" + it.file.name) : isRev ? "沒有換圖就沿用原圖。" : "") + '</p>' +
         '<p class="field-error" data-for="f-file-' + i + '"></p></div>' +
         field("f-name-" + i, "樣品名稱", input("f-name-" + i, it.name, "text", ' maxlength="100" data-name="' + i + '" placeholder="選好圖面會自動帶入圖名"'), { req: true }) +
         '<div class="dev-item-place" data-place="' + i + '"' + (it.file ? "" : " hidden") + '>' +
-        '<p class="hint-text dev-hint">把藍框拖到圖上「業務｜設計｜主管」章的位置，拖右下角的圓點調整大小。業務與主管的簽名會蓋進這兩格，「設計」格留白。</p>' +
+        '<p class="hint-text dev-hint dev-place-hint"><b>對準章格：</b>拖藍框到圖上「業務｜設計｜主管」的位置，拖右下角圓點調整大小（「設計」格留白）。</p>' +
         '<div class="dev-place"><canvas aria-label="品項 ' + (i + 1) + ' 圖面預覽"></canvas><div class="dev-box">' +
         '<div class="dev-box-head"><span>業務</span><span>設計</span><span>主管</span></div><div class="dev-box-cells"><span></span><span></span><span></span></div>' +
         '<div class="dev-box-handle" aria-hidden="true"></div></div></div>' +
@@ -615,7 +615,7 @@
         } else it.name = cur;
         if (nameEl) nameEl.value = it.name;
         paint();
-        $('[data-msg="' + i + '"]', view).textContent = "已載入：" + f.name + "　圖面指紋 " + r[0].slice(0, 12) + "…" + (from ? "　" + from : "");
+        $('[data-msg="' + i + '"]', view).textContent = "已載入：" + f.name + (from ? "\n" + from : "");
         saveCreateDraftSoon();
       }).catch(function (e) { msg.textContent = "讀不到這個檔案：" + errText(e); });
     }
@@ -903,20 +903,25 @@
   function salesPanel(d) {
     var c = Object.assign({}, d.case), draft = C.store.get(salesDraftKey(c.case_no));
     if (draft) { Object.keys(draft).forEach(function (k) { c[k] = draft[k]; }); ui.draftRestored = true; }
+    // 選填的客戶資料收在「更多客戶資料」；已有內容就先打開
+    var moreOpen = ["contact", "phone", "mobile", "fax", "project", "site", "qty", "quote_date"].some(function (k) { return c[k]; });
     return '<section class="card dev-act dev-form" id="dev-act">' +
       section("01", "資料欄",
         '<p class="hint-text dev-section-hint">先點上面的圖放大看尺寸。有問題按下方「需要修改」退回給開發。</p>' +
+        itemsField(d) +
         '<div class="field" id="s-cust-wrap" hidden><label>帶入以前的客戶</label><div class="reason-chips" id="s-cust"></div></div>' +
         field("s-customer", "客戶名稱", input("s-customer", c.customer, "text", ' maxlength="100"'), { req: true }) +
+        field("s-func", "產品功能描述", '<textarea id="s-func" rows="4" maxlength="1000">' + esc(c.func) + '</textarea>', { req: true, hint: "開發已先寫好，可以補充。" }) +
+        field("s-use", "預計使用（出貨）時間", input("s-use", c.use_date, "date"), { req: true }) +
+        '<details class="dev-more" id="s-more"' + (moreOpen ? " open" : "") + '><summary><span class="dev-more-title">更多客戶資料</span>' +
+        '<span class="dev-more-sub">選填：連絡人、電話、工程、數量</span></summary><div class="dev-more-body">' +
         '<div class="dev-grid2">' + field("s-contact", "連絡人", input("s-contact", c.contact, "text", ' maxlength="50"')) + field("s-phone", "電話", input("s-phone", c.phone, "tel", ' maxlength="30"')) + '</div>' +
         '<div class="dev-grid2">' + field("s-mobile", "手機", input("s-mobile", c.mobile, "tel", ' maxlength="30"')) + field("s-fax", "傳真", input("s-fax", c.fax, "tel", ' maxlength="30"')) + '</div>' +
         field("s-project", "工程名稱", input("s-project", c.project, "text", ' maxlength="100"')) +
         '<div class="dev-grid2">' + field("s-site", "工程地點", input("s-site", c.site, "text", ' maxlength="100"')) + field("s-qty", "預計數量", input("s-qty", c.qty, "text", ' maxlength="50" placeholder="例如：200 支"')) + '</div>' +
+        field("s-quote", "預計報價時間", input("s-quote", c.quote_date, "date")) +
         '<div class="field"><div class="choices"><label class="chip"><input type="checkbox" id="s-sample"' + (c.is_sample ? " checked" : "") + '><span>樣品</span></label></div></div>' +
-        itemsField(d) +
-        field("s-func", "產品功能描述", '<textarea id="s-func" rows="4" maxlength="1000">' + esc(c.func) + '</textarea>', { req: true, hint: "開發已先寫好，可以補充。" }) +
-        field("s-use", "預計使用（出貨）時間", input("s-use", c.use_date, "date"), { req: true }) +
-        field("s-quote", "預計報價時間", input("s-quote", c.quote_date, "date"))) +
+        '</div></details>') +
       section("02", "確認並簽名",
         '<div class="field"><label class="dev-confirm"><input type="checkbox" id="s-ok"><span>我已確認本圖面（版次 ' + c.rev + '）的尺寸與規格，同意依此圖製作。</span></label>' +
         '<p class="field-error" data-for="s-ok"></p></div>' +
@@ -1091,6 +1096,7 @@
         var b = C.el("button", "reason-chip dev-fill-chip", o.customer); b.type = "button";
         b.onclick = function () {
           [["s-customer", "customer"], ["s-contact", "contact"], ["s-phone", "phone"], ["s-mobile", "mobile"], ["s-fax", "fax"]].forEach(function (p) { $("#" + p[0], view).value = o[p[1]] || ""; });
+          if (o.contact || o.phone || o.mobile || o.fax) $("#s-more", view).open = true;   // 帶入了選填欄位：打開給業務看
           $("#s-customer", view).dispatchEvent(new Event("input", { bubbles: true }));
         };
         box.appendChild(b);

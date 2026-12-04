@@ -486,6 +486,22 @@ label, legend {
 @media (pointer: coarse) { .item-remove { min-height: 44px; } }
 .mono-input { font-family: var(--mono) !important; letter-spacing: 0; }
 .item-card .item-error { margin-top: 6px; }
+/* 主檔選好的摘要 */
+.item-pick { display: flex; align-items: center; gap: 10px; margin: 8px 0 6px; padding: 10px 12px;
+  border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); }
+.item-pick-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.item-pick-code { font-family: var(--mono); font-size: var(--fs-small); color: var(--ink-2); word-break: break-all; }
+.item-pick-name { font-weight: 600; color: var(--ink); word-break: break-word; }
+.item-edit, .item-manual, .item-add-note {
+  min-height: 40px; padding: 0 10px; border: 0; border-radius: var(--r-md); background: none;
+  color: var(--primary); font-size: var(--fs-small); font-weight: 600;
+}
+.item-edit { flex: none; }
+.item-manual, .item-add-note { display: block; margin: 4px 0 6px -10px; }
+.item-edit:hover, .item-manual:hover, .item-add-note:hover { background: var(--primary-soft); }
+@media (pointer: coarse) { .item-edit, .item-manual, .item-add-note { min-height: 44px; } }
+.combo-manual { display: block; margin-top: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line-strong);
+  border-radius: var(--r-md); background: var(--surface); color: var(--primary); font-weight: 600; }
 .add-item { width: 100%; margin-top: 10px; border-style: dashed; }
 
 /* 搜尋下拉（combobox） */

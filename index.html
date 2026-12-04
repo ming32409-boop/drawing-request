@@ -17,9 +17,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="圖面申請">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="theme.css?v=44">
-  <link rel="stylesheet" href="style.css?v=44">
-  <link rel="stylesheet" href="dev.css?v=44">
+  <link rel="stylesheet" href="theme.css?v=45">
+  <link rel="stylesheet" href="style.css?v=45">
+  <link rel="stylesheet" href="dev.css?v=45">
 </head>
 <body>
   <header class="app-bar">
@@ -165,13 +165,13 @@
             </div>
             <input id="format_other" name="format_other" type="text" maxlength="100"
                    placeholder="請說明格式" class="other" hidden>
-            <p id="source-note" class="external source-note" hidden>3D 原始檔可直接修改與重製，主管會特別審核。請在「申請用途」或「補充說明」寫清楚為什麼需要原始檔，2D 或 STEP 能用的話建議改選。</p>
+            <p id="source-note" class="external source-note" hidden>3D 原始檔可直接修改與重製，主管會特別審核。請在下方「預計外發對象／原因」寫清楚為什麼需要原始檔，2D 或 STEP 能用的話建議改選。</p>
             <p class="field-error" data-for="formats"></p>
           </fieldset>
         </div>
 
         <div class="form-section">
-          <h3 class="section-title"><span class="step-no">03</span>補充說明<span class="sub">選填</span></h3>
+          <h3 class="section-title"><span class="step-no">03</span>補充說明<span class="sub" id="extra-optional">選填</span></h3>
 
           <div class="field">
             <label for="need_date">需要日期</label>
@@ -180,9 +180,11 @@
           </div>
 
           <div class="field">
-            <label for="external_note">預計外發對象／備註說明</label>
+            <label for="external_note"><span id="note-label">預計外發對象／備註說明</span> <span class="req" id="note-req" aria-hidden="true" hidden>*</span></label>
+            <p class="hint-text" id="note-hint" hidden>外部用途或 3D 原始檔必填：寫明給誰、為什麼需要，主管審核時會看。</p>
             <textarea id="external_note" name="external_note" rows="3" maxlength="1000"
                       placeholder="例如：示範協力廠（虛構）報價用"></textarea>
+            <p class="field-error" data-for="external_note"></p>
           </div>
         </div>
 
@@ -391,22 +393,22 @@
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
-  <script src="config.js?v=44"></script>
-  <script src="auth.js?v=44"></script>
-  <script src="common.js?v=44"></script>
-  <script src="support.js?v=44"></script>
-  <script src="items.js?v=44"></script>
-  <script src="trpicker.js?v=44"></script>
-  <script src="form.js?v=44"></script>
-  <script src="mine.js?v=44"></script>
-  <script src="review.js?v=44"></script>
-  <script src="issue.js?v=44"></script>
-  <script src="search.js?v=44"></script>
-  <script src="testreport-import.js?v=44"></script>
-  <script src="admin.js?v=44"></script>
-  <script src="devpdf.js?v=44"></script>
-  <script src="dev.js?v=44"></script>
-  <script src="app.js?v=44"></script>
-  <script src="pwa.js?v=44"></script>
+  <script src="config.js?v=45"></script>
+  <script src="auth.js?v=45"></script>
+  <script src="common.js?v=45"></script>
+  <script src="support.js?v=45"></script>
+  <script src="items.js?v=45"></script>
+  <script src="trpicker.js?v=45"></script>
+  <script src="form.js?v=45"></script>
+  <script src="mine.js?v=45"></script>
+  <script src="review.js?v=45"></script>
+  <script src="issue.js?v=45"></script>
+  <script src="search.js?v=45"></script>
+  <script src="testreport-import.js?v=45"></script>
+  <script src="admin.js?v=45"></script>
+  <script src="devpdf.js?v=45"></script>
+  <script src="dev.js?v=45"></script>
+  <script src="app.js?v=45"></script>
+  <script src="pwa.js?v=45"></script>
 </body>
 </html>

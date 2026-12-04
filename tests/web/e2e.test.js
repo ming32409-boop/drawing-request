@@ -321,6 +321,9 @@ function runAppsScript(token) {
     for (let k = 0; k < items.length; k++) {
       if (k > 0) await pg.click('#item-add');
       const card = pg.locator('#item-list .item-card').nth(k);
+      if (await card.locator('.item-manual').isVisible()) await card.locator('.item-manual').click();
+      if (await card.locator('.item-edit').isVisible()) await card.locator('.item-edit').click();
+      if (await card.locator('.item-add-note').isVisible()) await card.locator('.item-add-note').click();
       await card.locator('.item-code').fill(items[k][0]);
       await card.locator('.item-name').fill(items[k][1]);
       await card.locator('.item-note').fill(items[k][2] || '');
@@ -384,8 +387,13 @@ function runAppsScript(token) {
   ok(await p.locator('#source-note').isHidden(), '3D source: no notice by default');
   await p.check('input[value="3D 原始檔"]');
   ok(await p.locator('#source-note').isVisible() && (await p.textContent('#source-note')).includes('主管會特別審核'), '3D source: applicant sees a notice when choosing it');
+  ok(await p.locator('#note-req').isVisible() && await p.locator('#note-hint').isVisible() && await p.locator('#extra-optional').isHidden() &&
+     (await p.textContent('#note-label')) === '預計外發對象／原因', '3D source: the note becomes required');
+  await p.click('#submit-btn');
+  ok((await p.textContent('.field-error[data-for="external_note"]')).includes('給誰、為什麼'), '3D source: empty note blocks submit');
   await p.uncheck('input[value="3D 原始檔"]');
   ok(await p.locator('#source-note').isHidden(), '3D source: notice hides when unchecked');
+  ok(await p.locator('#note-req').isHidden() && await p.locator('#extra-optional').isVisible(), 'note optional again when 3D source is unchecked');
   await p.click('#submit-btn');
   await p.waitForSelector('#form-message.error');
   ok((await p.textContent('#form-message')).includes('尚未設定部門主管'), 'server error shown: ' + await p.textContent('#form-message'));
@@ -438,7 +446,10 @@ function runAppsScript(token) {
   ok(await p.locator('#item-list .item-card').count() === 1 && await p.isEnabled('#item-add'), 'removing items re-enables add');
 
   // 從產品主檔搜尋帶入：關鍵字可以是品名＋規格，鍵盤選擇
+  await p.evaluate(() => window.ItemEditor.reset());   // 全新一張空白卡片
   const card0 = p.locator('#item-list .item-card').first();
+  ok(await card0.locator('.item-search').isVisible() && await card0.locator('.item-code').isHidden() && await card0.locator('.item-manual').isVisible() &&
+     await card0.locator('.item-note').isHidden() && await card0.locator('.item-add-note').isVisible(), 'empty product card shows only search (manual entry and note behind buttons)');
   await card0.locator('.item-search').fill('示範固定座 φ20');
   await card0.locator('.combo-option').first().waitFor();
   ok((await card0.locator('.combo-option').count()) === 1 && (await card0.locator('.item-search').getAttribute('aria-expanded')) === 'true', 'product search shows results');
@@ -446,6 +457,11 @@ function runAppsScript(token) {
   await card0.locator('.item-search').press('Enter');
   ok(await card0.locator('.item-code').inputValue() === 'AB-CD-123456-1' && await card0.locator('.item-name').inputValue() === '示範固定座 φ20x40mm' &&
      (await card0.locator('.item-src').textContent()) === '產品主檔', 'picking a product fills code and name');
+  ok(await card0.locator('.item-pick').isVisible() && (await card0.locator('.item-pick-code').textContent()) === 'AB-CD-123456-1' &&
+     await card0.locator('.item-search').isHidden() && await card0.locator('.item-code').isHidden(), 'picked product collapses into a one-line summary');
+  await card0.locator('.item-edit').click();
+  ok(await card0.locator('.item-search').isVisible() && await card0.locator('.item-code').isVisible() &&
+     await card0.locator('.item-search').evaluate(e => e === document.activeElement), '修改 opens the search and fields again');
   // 模糊搜尋＋手機：少打符號也找得到；打錯一個字標「相近」；收起鍵盤列表還在；點外面關閉；
   // 搜尋框在畫面底部時列表會捲到看得到的地方；中文 1 個字就能搜；點一下選取
   const s0 = card0.locator('.item-search'), lb0 = card0.locator('.combo-list');
@@ -470,7 +486,7 @@ function runAppsScript(token) {
   ok(await codes0() === 'AB-CD-123456-1', 'search: one Chinese character is enough');
   await card0.locator('.combo-option').first().tap();
   ok(await card0.locator('.item-code').inputValue() === 'AB-CD-123456-1' && await lb0.isHidden() &&
-     await card0.locator('.item-note').evaluate(e => e === document.activeElement), 'mobile: tapping a result picks it');
+     await card0.locator('.item-add-note').evaluate(e => e === document.activeElement), 'mobile: tapping a result picks it');
 
   // 日期欄：iPhone Safari 的原生外觀會撐出卡片 → 改一般外觀，寬度不超過卡片
   ok(await p.locator('#need_date').evaluate(e => {
@@ -483,6 +499,10 @@ function runAppsScript(token) {
   await card1.locator('.item-search').fill('ZZ-不存在');
   await card1.locator('.combo-empty').waitFor();
   ok((await card1.locator('.combo-empty').textContent()).includes('手動輸入'), 'no match explains manual entry');
+  await card1.locator('.combo-manual').click();
+  ok(await card1.locator('.combo-list').isHidden() && await card1.locator('.item-code').evaluate(e => e === document.activeElement),
+     '手動輸入 in the no-match list shows the fields and focuses 產品編碼');
+  await card1.locator('.item-add-note').click();
   await card1.locator('.item-code').fill('NEW-0001');
   await card1.locator('.item-name').fill('示範新零件（尚未建檔）');
   await card1.locator('.item-note').fill('第一次打樣');
@@ -496,6 +516,7 @@ function runAppsScript(token) {
   await p.fill('#material_note', '示範平面調整座材質證明');
   await p.selectOption('#purpose', '提供給客戶');
   ok(await p.locator('#external-note').isVisible(), 'external purpose warning shown');
+  ok(await p.locator('#note-req').isVisible(), 'external purpose: the note becomes required');
   ok(await p.textContent('#items-count') === '2／10 筆', 'items count shows 2／10');
   const tomorrow = new Date(Date.now() + 86400000 + 8 * 3600000).toISOString().slice(0, 10);
   await p.fill('#need_date', tomorrow);

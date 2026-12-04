@@ -277,3 +277,23 @@ form.dev-form { padding: 4px 20px; }
 .dev-preview-cap { display: flex; align-items: center; gap: 8px; margin: 14px 0 8px; font-weight: 600; }
 .dev-preview-cap:first-child { margin-top: 0; }
 .dev-act .detail dd { white-space: pre-line; }
+
+/* 建案：載入訊息分兩行；拖框說明緊貼在圖上方 */
+.dev-hint[data-msg] { white-space: pre-line; }
+.dev-place-hint { margin: 14px 0 8px; }
+.dev-place-hint b { color: var(--ink); font-weight: 600; }
+
+/* 業務資料欄：選填的客戶資料收合 */
+.dev-more { margin: 6px 0 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface-2); }
+.dev-more > summary { list-style: none; cursor: pointer; display: flex; flex-direction: column; gap: 2px;
+  min-height: 56px; padding: 10px 44px 10px 16px; position: relative; justify-content: center; border-radius: var(--r-lg); }
+.dev-more > summary::-webkit-details-marker { display: none; }
+.dev-more > summary::after { content: ""; position: absolute; right: 16px; top: 50%; width: 16px; height: 16px; margin-top: -8px;
+  background: var(--chevron) center / 16px no-repeat; transition: transform 0.2s var(--ease); }
+.dev-more[open] > summary::after { transform: rotate(180deg); }
+.dev-more > summary:hover { background: var(--surface-3, var(--surface-2)); }
+.dev-more > summary:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); }
+.dev-more-title { font-weight: 600; color: var(--ink); }
+.dev-more-sub { font-size: var(--fs-small); color: var(--ink-3); }
+.dev-more-body { padding: 10px 16px 6px; border-top: 1px solid var(--line); }
+@media (prefers-reduced-motion: reduce) { .dev-more > summary::after { transition: none; } }

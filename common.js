@@ -221,8 +221,10 @@
       if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return "無法連線到伺服器，請檢查網路後再試。";
       if (error.code === "42501" && !/[一-鿿]/.test(msg)) return "沒有權限執行這個動作。";
       if (error.code === "PGRST301" || /JWT/i.test(msg)) return "登入已過期，請重新開啟頁面。";
-      // 資料庫函式回傳的中文訊息直接顯示
-      return msg || "操作失敗，請稍後再試。";
+      // 資料庫函式回傳的中文訊息直接顯示；英文或技術訊息不給使用者看（記在主控台）
+      if (msg && /[一-鿿]/.test(msg)) return msg;
+      if (msg) console.warn("未對應的錯誤訊息", error);
+      return "操作沒有完成，請再試一次；一直失敗請按頁尾「回報問題」。";
     },
     // 請後端發送待發的 LINE 通知（失敗不影響畫面，下次動作時會再補發）
     triggerNotify: function () {
@@ -291,6 +293,7 @@
       okBtn.className = (opts.danger ? "danger-solid" : "primary") + " sheet-ok";
       cancelBtn.textContent = opts.cancel || "取消";
       var before = document.activeElement;
+      document.body.appendChild(sheet);   // 移到最後：疊在其他面板（例如選主管）上面
       sheet.hidden = false;
       document.documentElement.classList.add("sheet-open");
       // 危險動作預設停在「取消」，避免手滑

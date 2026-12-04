@@ -297,3 +297,8 @@ form.dev-form { padding: 4px 20px; }
 .dev-more-sub { font-size: var(--fs-small); color: var(--ink-3); }
 .dev-more-body { padding: 10px 16px 6px; border-top: 1px solid var(--line); }
 @media (prefers-reduced-motion: reduce) { .dev-more > summary::after { transition: none; } }
+
+/* 動作失敗：錯誤直接寫在按鈕下方，附「重試（不用重簽）」 */
+.dev-act-err { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.dev-act-err .dev-retry { flex: none; }
+.dev-sheet-err { margin: 12px 0 0; }

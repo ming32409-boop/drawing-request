@@ -1103,6 +1103,25 @@ function runAppsScript(token) {
     pd = await darkPage(U.app, PAGE, '#view-new:not([hidden])');
     await pd.screenshot({ path: process.env.SHOT_DIR + '/dark-form.png' }); await pd.context().close();
   }
+  // 外觀：頁尾「跟著手機／淺色／深色」，記在這支手機，重新開啟也一樣；管理看板共用
+  pg = await openAs(U.app, PAGE);
+  await pg.waitForSelector('#view-new:not([hidden])');
+  const bg = () => pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const lightBg = await bg();
+  ok(await pg.locator('[data-theme-opt="auto"]').getAttribute('aria-checked') === 'true', 'theme: defaults to 跟著手機 (light background kept)');
+  await pg.click('[data-theme-opt="dark"]');
+  ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'dark' && await bg() !== lightBg, 'theme: 深色 switches the page to dark');
+  ok(await pg.evaluate(() => document.querySelector('meta[name="theme-color"]').content) === '#16181b', 'theme: browser bar colour follows the choice');
+  await pg.reload(); await pg.waitForSelector('#view-new:not([hidden])');
+  ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'dark' && await pg.locator('[data-theme-opt="dark"]').getAttribute('aria-checked') === 'true', 'theme: choice is remembered after reopening');
+  await pg.goto(PAGE + 'dashboard.html'); await pg.waitForSelector('[data-theme-pick]', { state: 'attached' });
+  ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'theme: dashboard uses the same choice');
+  await pg.goto(PAGE); await pg.waitForSelector('#view-new:not([hidden])');
+  await pg.click('[data-theme-opt="light"]');
+  ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'light' && await bg() === lightBg, 'theme: 淺色 restores the original light background');
+  await pg.click('[data-theme-opt="auto"]');
+  ok(await pg.evaluate(() => !document.documentElement.hasAttribute('data-theme') && localStorage.getItem('app-theme') === null), 'theme: 跟著手機 clears the choice');
+  await pg.context().close();
   // 申請頁：有權限的人看到「管理看板」連結
   pg = await openAs(ISS, PAGE);
   ok(await pg.locator('#dash-link').isVisible(), 'issuer sees 管理看板 link');

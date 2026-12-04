@@ -16,8 +16,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="圖面申請">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="theme.css?v=47">
-  <link rel="stylesheet" href="dashboard.css?v=47">
+  <script>try{var t=localStorage.getItem("app-theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.content=t==="dark"?"#16181b":"#ffffff";});}}catch(e){}</script>
+  <link rel="stylesheet" href="theme.css?v=48">
+  <link rel="stylesheet" href="dashboard.css?v=48">
 </head>
 <body>
   <div class="viz-root">
@@ -187,6 +188,12 @@
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H7l-3 2.5v-2.5h-.5a1 1 0 0 1-1-1z"/><path d="M8 5v2.6M8 9.3v.01"/></svg>
         回報問題
       </button>
+      <div class="theme-pick" role="radiogroup" aria-label="外觀" data-theme-pick>
+        <span class="theme-pick-label" aria-hidden="true">外觀</span>
+        <button type="button" role="radio" data-theme-opt="auto">跟著手機</button>
+        <button type="button" role="radio" data-theme-opt="light">淺色</button>
+        <button type="button" role="radio" data-theme-opt="dark">深色</button>
+      </div>
       <p class="app-version" data-app-version></p>
     </div>
     <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
@@ -194,11 +201,11 @@
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
-  <script src="config.js?v=47"></script>
-  <script src="auth.js?v=47"></script>
-  <script src="common.js?v=47"></script>
-  <script src="support.js?v=47"></script>
-  <script src="dashboard.js?v=47"></script>
-  <script src="pwa.js?v=47"></script>
+  <script src="config.js?v=48"></script>
+  <script src="auth.js?v=48"></script>
+  <script src="common.js?v=48"></script>
+  <script src="support.js?v=48"></script>
+  <script src="dashboard.js?v=48"></script>
+  <script src="pwa.js?v=48"></script>
 </body>
 </html>

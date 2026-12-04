@@ -794,3 +794,32 @@ label, legend {
 .error-jump:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
 .error-why { font-size: var(--fs-small); opacity: 0.9; }
 @media (pointer: coarse) { .error-jump { min-height: 44px; } }
+
+/* 需要日期：快速選 */
+.date-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.date-chips button {
+  min-height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface);
+  color: var(--ink-2); font: inherit; font-size: var(--fs-small); cursor: pointer;
+}
+.date-chips button:hover { border-color: var(--primary); color: var(--primary); }
+.date-chips button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+@media (pointer: coarse) { .date-chips button { min-height: 44px; } }
+
+/* 還有幾項必填：貼在畫面下方，捲到底時停在送出鍵上面 */
+.req-bar {
+  position: sticky; bottom: 0; z-index: 15; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 0 -20px; padding: 8px 20px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line);
+  background: var(--surface); box-shadow: 0 -4px 12px rgba(16, 24, 40, 0.06);
+  font-size: var(--fs-small); color: var(--ink-2);
+}
+.req-bar[hidden] { display: none; }
+.req-bar-text { font-weight: 600; color: var(--ink); }
+.req-bar-go {
+  min-height: 40px; padding: 0 12px; border: 0; border-radius: var(--r-md); background: var(--primary-soft);
+  color: var(--primary); font: inherit; font-size: var(--fs-small); font-weight: 600; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.req-bar-go:hover { background: color-mix(in srgb, var(--primary) 14%, var(--surface)); }
+@media (pointer: coarse) { .req-bar-go { min-height: 44px; } form.is-typing .req-bar { display: none; } }
+/* 提示條出現時：捲動、跳到欄位都留出它的高度，不會被它蓋住 */
+html:has(.req-bar:not([hidden])) { scroll-padding-bottom: 72px; }

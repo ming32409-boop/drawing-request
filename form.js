@@ -36,6 +36,48 @@
     d.saved_at = new Date().toISOString();
     C.store.set(draftKey(), d);
   }
+  // ---------- 需要日期：快速選（明天／3 天後／1 週後／2 週後／不指定） ----------
+  function plusDays(n) {
+    var t = C.todayTaipei().split("-").map(Number);
+    return new Date(Date.UTC(t[0], t[1] - 1, t[2] + n)).toISOString().slice(0, 10);
+  }
+  function markDateChips() {
+    Array.prototype.forEach.call(document.querySelectorAll("#need-date-chips [data-days]"), function (b) {
+      var d = b.getAttribute("data-days");
+      b.setAttribute("aria-pressed", String(d === "" ? !needDate.value : needDate.value === plusDays(Number(d))));
+    });
+  }
+
+  // ---------- 還有幾項必填（貼在畫面下方，送出鍵出現時就停在它上面） ----------
+  function missingRequired() {
+    var m = [];
+    if (!deptSelect.value || (!deptOther.hidden && !deptOther.value.trim())) m.push("department");
+    if (!checked("data_types").length) m.push("data_types");
+    if (!itemsField.hidden && !Items.getItems().some(function (x) { return x.code && x.name; })) m.push("items");
+    if (!materialField.hidden && !materialNote.value.trim()) m.push("material_note");
+    if (!trField.hidden && !window.TestReportPicker.getIds().length && !trOther.value.trim()) m.push("test_reports");
+    if (!purposeSelect.value || (!purposeOther.hidden && !purposeOther.value.trim())) m.push("purpose");
+    var f = checked("formats");
+    if (!f.length || (!formatOther.hidden && !formatOther.value.trim())) m.push("formats");
+    if (noteRequired() && !form.elements.external_note.value.trim()) m.push("external_note");
+    // 依畫面上的順序
+    return m.sort(function (a, b) {
+      var ea = form.querySelector('.field-error[data-for="' + a + '"]'), eb = form.querySelector('.field-error[data-for="' + b + '"]');
+      return ea && eb && (ea.compareDocumentPosition(eb) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1;
+    });
+  }
+  function updateReqBar() {
+    var bar = document.getElementById("req-bar");
+    if (!bar) return;
+    var m = missingRequired();
+    bar.hidden = !m.length;
+    if (!m.length) return;
+    document.getElementById("req-bar-text").textContent = "還有 " + m.length + " 項必填";
+    var go = document.getElementById("req-bar-go");
+    go.textContent = "下一項：" + FIELD_NAMES[m[0]];
+    go.dataset.for = m[0];
+  }
+
   function scheduleSave() {
     clearTimeout(draftTimer);
     draftTimer = setTimeout(saveDraft, 400);
@@ -139,6 +181,8 @@
     materialField.hidden = types.indexOf("材質證明") === -1;
     // 圖面、樣品要填產品明細；只申請材質證明、測試報告時用文字說明，不用填產品
     itemsField.hidden = types.length > 0 && !types.some(function (t) { return t === "圖面" || t === "樣品"; });
+    markDateChips();
+    updateReqBar();
   }
 
 
@@ -170,6 +214,10 @@
   // 送出失敗時：列出每個要修正的欄位，點了直接跳過去
   function fieldTarget(key, firstItem) {
     if (key === "items" && firstItem) return firstItem;
+    if (key === "items") {
+      var vis = Array.prototype.find.call(form.querySelectorAll("#item-list .item-search, #item-list .item-code"), function (i) { return i.offsetParent; });
+      if (vis) return vis;
+    }
     var el = form.elements[key];
     if (el && el.length !== undefined && !el.tagName) el = el[0];   // 一組勾選框：跳到第一個
     if (key === "test_reports" && !(el && el.offsetParent)) el = form.querySelector("#test-report-field input, #test_report_other");
@@ -436,12 +484,30 @@
     form.addEventListener("submit", onSubmit);
     Items.init(document.getElementById("item-list"), document.getElementById("item-add"), document.getElementById("items-count"), {
       client: ctx.client,
-      onChange: scheduleSave,   // 新增、刪除、從主檔帶入時也要存草稿
+      onChange: function () { scheduleSave(); updateReqBar(); },   // 新增、刪除、從主檔帶入時也要存草稿
     });
     // 每次修改都自動暫存草稿（停手 0.4 秒後存）
     form.addEventListener("input", scheduleSave);
     form.addEventListener("change", scheduleSave);
-    window.TestReportPicker.init(trList, ctx.client, function () { setError("test_reports", ""); scheduleSave(); });   // 先建好選擇器，草稿才能帶回已選的報告
+    window.TestReportPicker.init(trList, ctx.client, function () { setError("test_reports", ""); scheduleSave(); updateReqBar(); });
+    form.addEventListener("input", function () { markDateChips(); updateReqBar(); });
+    document.getElementById("need-date-chips").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-days]");
+      if (!b) return;
+      var d = b.getAttribute("data-days");
+      needDate.value = d === "" ? "" : plusDays(Number(d));
+      needDate.dispatchEvent(new Event("input", { bubbles: true }));
+      needDate.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    document.getElementById("req-bar-go").addEventListener("click", function () {
+      var t = fieldTarget(this.dataset.for);
+      if (t) jumpTo(t);
+    });
+    // 手機打字時鍵盤已經佔掉下半部：先把提示條藏起來，免得擋住正在填的欄位
+    form.addEventListener("focusin", function (e) {
+      if (e.target.matches('input[type="text"], input:not([type]), textarea')) form.classList.add("is-typing");
+    });
+    form.addEventListener("focusout", function () { form.classList.remove("is-typing"); });   // 先建好選擇器，草稿才能帶回已選的報告
     updateOthers();
     restoreDraft();
     loadRecent();

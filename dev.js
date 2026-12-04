@@ -81,17 +81,19 @@
     if (!cache.logo) cache.logo = P.loadImage("icons/dev-watermark.png").catch(function () { return null; });
     return cache.logo;
   }
-  // 目前版次的圖面與所有簽名圖片
+  // 目前版次每個品項的圖面與所有簽名圖片
   function assets(d) {
-    var rev = d.revisions[d.revisions.length - 1];
+    var items = P.currentItems(d);
     var sigs = d.signatures.filter(function (s) { return !s.void && s.rev === d.case.rev; });
     return Promise.all([
-      download(rev.file_path).then(function (b) { return P.renderFile(b, rev.file_name); }),
+      Promise.all(items.map(function (it) {
+        return download(it.file_path).then(function (b) { return P.renderFile(b, it.file_name); }).then(function (cv) { return { item: it, canvas: cv }; });
+      })),
       Promise.all(sigs.map(function (s) { return blobImage(s.image_path).then(function (im) { return [s.id, im]; }, function () { return [s.id, null]; }); })),
       logo(),
     ]).then(function (r) {
       var imgs = {}; r[1].forEach(function (p) { imgs[p[0]] = p[1]; });
-      return { drawing: r[0], imgs: imgs, logo: r[2] };
+      return { drawings: r[0], imgs: imgs, logo: r[2] };
     });
   }
 
@@ -306,7 +308,7 @@
   function progressSteps(c, signed) {
     var has = function (r) { return (signed || []).indexOf(r) >= 0; };
     var st = c.status;
-    var steps = [["設計", has("design") ? "done" : "current"]];
+    var steps = [["開發", "done"]];
     steps.push([st === "業務取消" ? "業務取消" : st === "退回修改" ? "退回修改" : "業務",
       st === "業務取消" ? "rejected" : has("sales") ? "done" : (st === "待業務確認" || st === "退回修改") ? "current" : "todo"]);
     steps.push([st === "主管否決" ? "主管否決" : "主管", st === "主管否決" ? "rejected" : has("supervisor") ? "done" : st === "待主管簽核" ? "current" : "todo"]);
@@ -500,38 +502,38 @@
     if (!isDev()) { go("#dev"); return; }
     var isRev = !!base;
     if (isRev && base.case.status !== "退回修改") { go("#dev/c/" + base.case.case_no); return; }
-    var d = ui.draft = { id: isRev ? base.case.id : null, file: null, sha: null, canvas: null,
-      box: Object.assign({}, isRev ? base.case.stamp_box : (C.store.get("dev-last-box") || SAMPLE_BOX)) };
+    var lastBox = C.store.get("dev-last-box") || SAMPLE_BOX;
+    // 每個品項：{ name, auto（名稱是系統帶入的）, file, sha, canvas, box, old（改版時上一版的圖面） }
+    var newItem = function () { return { name: "", auto: true, file: null, sha: null, canvas: null, box: Object.assign({}, lastBox), old: null }; };
+    var d = ui.draft = { id: isRev ? base.case.id : null,
+      items: isRev ? P.currentItems(base).map(function (r) { return { name: r.sample_name, auto: false, file: null, sha: null, canvas: null, box: Object.assign({}, r.stamp_box), old: r }; })
+        : [newItem()] };
     var lastReturn = isRev ? base.events.filter(function (e) { return e.action === "退回修改"; }).pop() : null;
     view.innerHTML = (isRev ? '<a class="dev-back" href="#dev/c/' + esc(base.case.case_no) + '">返回</a>' : subtabs("new")) +
       head(isRev ? base.case.case_no + "・改版" : "開發建案", isRev ? "上傳修改後的圖面" : "建立開發案",
-        isRev ? "改成版次 " + (base.case.rev + 1) + "。舊版的簽名會作廢，業務與主管要重新簽名；業務填過的資料會保留。"
-          : "圖面內部審核 OK 後建案。系統會用 LINE 通知業務確認並簽名。") +
+        isRev ? "改成版次 " + (base.case.rev + 1) + "。只要換有修改的圖，其他品項沿用原圖。舊版的簽名會作廢，業務與主管要重新簽名；業務填過的資料會保留。"
+          : "圖面內部審核 OK 後建案。一張紀錄表可以有多個品項，每個品項一張圖。系統會用 LINE 通知業務確認並簽名。") +
       (lastReturn ? '<div class="external dev-return-note">' + esc(lastReturn.actor_name) + ' 退回：' + esc(lastReturn.note) + '</div>' : "") +
       flashBox() +
       '<form class="card dev-form" novalidate>' +
-      section("01", isRev ? "修改後的圖面" : "圖面",
-        '<div class="field"><div class="dev-upload"><label class="secondary dev-file">選擇 PDF 或圖片<input type="file" id="f-file" accept="application/pdf,image/png,image/jpeg"></label></div>' +
-        '<p class="hint-text dev-hint" id="f-filemsg">一個開發案一張圖，PDF 只取第 1 頁。檔案最大 20MB。</p><p class="field-error" data-for="f-file"></p></div>') +
-      '<div id="f-place" hidden>' + section("02", "簽名位置",
-        '<div class="field"><p class="hint-text dev-hint">把藍框拖到圖上「業務｜設計｜主管」章的位置，拖右下角的圓點調整大小。三個人的簽名會蓋進這三格。</p>' +
-        '<div class="dev-place"><canvas id="f-img" aria-label="圖面預覽"></canvas><div class="dev-box" id="f-box">' +
-        '<div class="dev-box-head"><span>業務</span><span>設計</span><span>主管</span></div><div class="dev-box-cells"><span></span><span></span><span></span></div>' +
-        '<div class="dev-box-handle" aria-hidden="true"></div></div></div></div>' +
-        '<div class="field"><div class="choices"><label class="chip"><input type="checkbox" id="f-grid"><span>圖面上沒有章，幫我畫出簽名框</span></label></div></div>') + '</div>' +
+      section("01", isRev ? "品項與圖面" : "品項與圖面",
+        '<p class="hint-text dev-section-hint">' + (isRev ? "有修改的品項按「換成修改後的圖面」。" :
+          "選好圖面會自動讀出圖框上的「圖名」當作樣品名稱，可以修改。PDF 只取第 1 頁，檔案最大 20MB。") + '</p>' +
+        '<div class="dev-items" id="f-items"></div>' +
+        (isRev ? "" : '<button type="button" class="secondary dev-add-item" id="f-add">＋ 再加一個品項</button>') +
+        '<p class="field-error" data-for="f-items"></p>') +
       (isRev
-        ? section("03", "修改說明", field("f-revnote", "修改了什麼", '<textarea id="f-revnote" rows="3" maxlength="500" placeholder="例如：插銷孔位置下移 10mm"></textarea>', { req: true, hint: "會寫進簽核紀錄，業務重新確認時看得到。" }) +
+        ? section("02", "修改說明", field("f-revnote", "修改了什麼", '<textarea id="f-revnote" rows="3" maxlength="500" placeholder="例如：插銷孔位置下移 10mm"></textarea>', { req: true, hint: "會寫進簽核紀錄，業務重新確認時看得到。" }) +
             field("f-dno", "圖號", input("f-dno", base.case.drawing_no, "text", ' maxlength="60"')))
-        : section("03", "案件資料",
+        : section("02", "案件資料",
             field("f-sales", "業務", '<select id="f-sales"><option value="">請選擇</option></select>', { req: true, hint: "誰提出這個開發。系統會用 LINE 通知他確認。" }) +
-            field("f-name", "樣品名稱", input("f-name", "", "text", ' maxlength="100" placeholder="例如：(輕)輔助桿 φ48.6×2.5×0.25m"'), { req: true }) +
             field("f-func", "產品功能描述", '<textarea id="f-func" rows="3" maxlength="1000" placeholder="業務口頭說的需求，先幫他寫下來"></textarea>', { hint: "業務簽名時可以補充。" })) +
-          section("04", "開發欄",
+          section("03", "開發欄",
             field("f-dno", "圖號", input("f-dno", "", "text", ' maxlength="60"')) +
             field("f-init", "初估（原始）圖面", input("f-init", "", "text", ' maxlength="100" placeholder="例如：版次 1 初估圖"')) +
             field("f-quote", "報價完成時間", input("f-quote", "", "date")) +
-            field("f-notes", "開發備註", '<textarea id="f-notes" rows="2" maxlength="500" placeholder="會寫進紀錄表的「開發課進度紀錄」"></textarea>'), "選填")) +
-      '<div class="form-actions"><button type="button" class="primary" id="f-go">設計簽名並送給業務</button></div></form>';
+            field("f-notes", "開發備註", '<textarea id="f-notes" rows="2" maxlength="500" placeholder="會寫進紀錄表的「開發部進度紀錄」"></textarea>'), "選填")) +
+      '<div class="form-actions"><button type="button" class="primary" id="f-go">' + (isRev ? "送給業務重新確認" : "送給業務") + '</button></div></form>';
     showFlash();
 
     if (!isRev) people().then(function (p) {
@@ -543,106 +545,181 @@
       $(".dev-form", view).addEventListener("change", function () { clearTimeout(t); t = setTimeout(saveCreateDraft, 400); });
     }).catch(function (e) { flash("error", errText(e)); });
 
-    var cv = $("#f-img", view), boxEl = $("#f-box", view), place = $("#f-place", view);
-    $("#f-grid", view).checked = !!d.box.grid;
-    $("#f-grid", view).onchange = function () { d.box.grid = this.checked; };
-    function showBox() {
-      boxEl.style.left = d.box.x * 100 + "%"; boxEl.style.top = d.box.y * 100 + "%";
-      boxEl.style.width = d.box.w * 100 + "%"; boxEl.style.height = d.box.h * 100 + "%";
+    var listEl = $("#f-items", view);
+    function itemHtml(it, i) {
+      var n = d.items.length;
+      return '<div class="dev-item" data-i="' + i + '">' +
+        '<div class="dev-item-head"><span class="dev-item-no">品項 ' + (i + 1) + (n > 1 ? " / " + n : "") + '</span>' +
+        (!isRev && n > 1 ? '<button type="button" class="dev-text-btn dev-danger-text dev-item-del" data-del="' + i + '">移除</button>' : "") + '</div>' +
+        (it.old ? '<p class="hint-text dev-hint dev-item-old">目前圖面：' + esc(it.old.file_name) + '</p>' : "") +
+        '<div class="field"><div class="dev-upload"><label class="secondary dev-file">' + (isRev ? "換成修改後的圖面" : it.file ? "換一張圖面" : "選擇 PDF 或圖片") +
+        '<input type="file" id="f-file-' + i + '" data-file="' + i + '" accept="application/pdf,image/png,image/jpeg"></label>' +
+        (isRev && it.file ? '<button type="button" class="dev-text-btn" data-undo="' + i + '">沿用原圖</button>' : "") + '</div>' +
+        '<p class="hint-text dev-hint" data-msg="' + i + '">' + (it.file ? esc("已載入：" + it.file.name + "　圖面指紋 " + it.sha.slice(0, 12) + "…") : isRev ? "沒有換圖就沿用原圖。" : "") + '</p>' +
+        '<p class="field-error" data-for="f-file-' + i + '"></p></div>' +
+        field("f-name-" + i, "樣品名稱", input("f-name-" + i, it.name, "text", ' maxlength="100" data-name="' + i + '" placeholder="選好圖面會自動帶入圖名"'), { req: true }) +
+        '<div class="dev-item-place" data-place="' + i + '"' + (it.file ? "" : " hidden") + '>' +
+        '<p class="hint-text dev-hint">把藍框拖到圖上「業務｜設計｜主管」章的位置，拖右下角的圓點調整大小。業務與主管的簽名會蓋進這兩格，「設計」格留白。</p>' +
+        '<div class="dev-place"><canvas aria-label="品項 ' + (i + 1) + ' 圖面預覽"></canvas><div class="dev-box">' +
+        '<div class="dev-box-head"><span>業務</span><span>設計</span><span>主管</span></div><div class="dev-box-cells"><span></span><span></span><span></span></div>' +
+        '<div class="dev-box-handle" aria-hidden="true"></div></div></div>' +
+        '<div class="field"><div class="choices"><label class="chip"><input type="checkbox" data-grid="' + i + '"' + (it.box.grid ? " checked" : "") + '><span>圖面上沒有章，幫我畫出簽名框</span></label></div></div></div>' +
+        '</div>';
     }
-    $("#f-file", view).onchange = function () {
-      var f = this.files[0]; if (!f) return;
-      var msg = $("#f-filemsg", view);
+    function paint() {
+      listEl.innerHTML = d.items.map(itemHtml).join("");
+      d.items.forEach(function (it, i) { if (it.canvas) bindPlace(i); });
+      var add = $("#f-add", view); if (add) add.hidden = d.items.length >= 10;
+    }
+    function bindPlace(i) {
+      var it = d.items[i], wrap = $('[data-place="' + i + '"]', view), cv = $("canvas", wrap), boxEl = $(".dev-box", wrap);
+      cv.width = it.canvas.width; cv.height = it.canvas.height; cv.getContext("2d").drawImage(it.canvas, 0, 0);
+      wrap.hidden = false;
+      function showBox() {
+        boxEl.style.left = it.box.x * 100 + "%"; boxEl.style.top = it.box.y * 100 + "%";
+        boxEl.style.width = it.box.w * 100 + "%"; boxEl.style.height = it.box.h * 100 + "%";
+      }
+      showBox();
+      var dragging = null;
+      boxEl.addEventListener("pointerdown", function (e) {
+        e.preventDefault(); boxEl.setPointerCapture(e.pointerId);
+        var r = cv.getBoundingClientRect();
+        dragging = { mode: e.target.classList.contains("dev-box-handle") ? "size" : "move", sx: e.clientX, sy: e.clientY, b: Object.assign({}, it.box), W: r.width, H: r.height };
+      });
+      boxEl.addEventListener("pointermove", function (e) {
+        if (!dragging) return;
+        var dx = (e.clientX - dragging.sx) / dragging.W, dy = (e.clientY - dragging.sy) / dragging.H, b = dragging.b;
+        if (dragging.mode === "move") { it.box.x = clamp(b.x + dx, 0, 1 - b.w); it.box.y = clamp(b.y + dy, 0, 1 - b.h); }
+        else { it.box.w = clamp(b.w + dx, 0.06, 1 - b.x); it.box.h = clamp(b.h + dy, 0.04, 1 - b.y); }
+        showBox();
+      });
+      function endDrag() { dragging = null; }
+      boxEl.addEventListener("pointerup", endDrag); boxEl.addEventListener("pointercancel", endDrag);
+    }
+    function loadFile(i, f) {
+      var it = d.items[i], msg = $('[data-msg="' + i + '"]', view);
       if (f.size > 20971520) { msg.textContent = "檔案超過 20MB，請壓縮後再上傳。"; return; }
       if (!/^(application\/pdf|image\/png|image\/jpeg)$/.test(f.type) && !/\.(pdf|png|jpe?g)$/i.test(f.name)) { msg.textContent = "只能上傳 PDF、PNG 或 JPG。"; return; }
       msg.textContent = "讀取中…";
-      Promise.all([f.arrayBuffer().then(P.sha256), P.renderFile(f, f.name)]).then(function (r) {
-        d.file = f; d.sha = r[0]; d.canvas = r[1];
-        cv.width = r[1].width; cv.height = r[1].height; cv.getContext("2d").drawImage(r[1], 0, 0);
-        place.hidden = false; showBox();
-        $(".dev-file", view).classList.remove("invalid"); $('.field-error[data-for="f-file"]', view).textContent = "";
-        msg.textContent = "已載入：" + f.name + "　圖面指紋 " + r[0].slice(0, 12) + "…";
-        var nm = $("#f-name", view);
-        if (nm && !nm.value) { nm.value = f.name.replace(/\.[^.]+$/, "").slice(0, 100); nm.dispatchEvent(new Event("input", { bubbles: true })); }
+      Promise.all([f.arrayBuffer().then(P.sha256), P.readDrawing(f, f.name)]).then(function (r) {
+        var dup = d.items.some(function (o, j) { return j !== i && o.sha === r[0]; });
+        if (dup) { msg.textContent = "這張圖和其他品項相同，每個品項要上傳自己的圖面。"; return; }
+        if (it.old && it.old.sha256 === r[0]) { msg.textContent = "這張圖和原圖一模一樣，請選修改後的圖面。"; return; }
+        var nameEl = $("#f-name-" + i, view), cur = nameEl ? nameEl.value.trim() : it.name;
+        it.file = f; it.sha = r[0]; it.canvas = r[1].canvas;
+        var from = "";
+        if (!cur || it.auto) {
+          if (r[1].title) { it.name = r[1].title; from = "已從圖面的「圖名」帶入樣品名稱，請確認。"; }
+          else { it.name = f.name.replace(/\.[^.]+$/, "").slice(0, 100); from = "圖面上讀不到圖名，先用檔名當樣品名稱，請確認。"; }
+          it.auto = true;
+        } else it.name = cur;
+        if (nameEl) nameEl.value = it.name;
+        paint();
+        $('[data-msg="' + i + '"]', view).textContent = "已載入：" + f.name + "　圖面指紋 " + r[0].slice(0, 12) + "…" + (from ? "　" + from : "");
+        saveCreateDraftSoon();
       }).catch(function (e) { msg.textContent = "讀不到這個檔案：" + errText(e); });
+    }
+    var draftT = null;
+    function saveCreateDraftSoon() { if (isRev) return; clearTimeout(draftT); draftT = setTimeout(saveCreateDraft, 400); }
+    listEl.addEventListener("change", function (e) {
+      var t = e.target;
+      if (t.hasAttribute("data-file") && t.files[0]) loadFile(+t.getAttribute("data-file"), t.files[0]);
+      if (t.hasAttribute("data-grid")) d.items[+t.getAttribute("data-grid")].box.grid = t.checked;
+    });
+    listEl.addEventListener("input", function (e) {
+      var t = e.target; if (!t.hasAttribute("data-name")) return;
+      var it = d.items[+t.getAttribute("data-name")]; it.name = t.value; it.auto = !t.value.trim();
+    });
+    listEl.addEventListener("click", function (e) {
+      var t = e.target.closest("[data-del],[data-undo]"); if (!t) return;
+      if (t.hasAttribute("data-del")) { d.items.splice(+t.getAttribute("data-del"), 1); paint(); saveCreateDraftSoon(); }
+      else { var it = d.items[+t.getAttribute("data-undo")]; it.file = null; it.sha = null; it.canvas = null; it.box = Object.assign({}, it.old.stamp_box); paint(); }
+    });
+    var addBtn = $("#f-add", view);
+    if (addBtn) addBtn.onclick = function () {
+      if (d.items.length >= 10) return;
+      d.items.push(newItem()); paint();
+      var last = $('[data-i="' + (d.items.length - 1) + '"]', view);
+      if (last) { last.scrollIntoView({ block: "center", behavior: "smooth" }); var fi = $(".dev-file", last); if (fi) fi.focus(); }
     };
-    // 拖曳與縮放簽名框
-    var dragging = null;
-    boxEl.addEventListener("pointerdown", function (e) {
-      e.preventDefault(); boxEl.setPointerCapture(e.pointerId);
-      var r = cv.getBoundingClientRect();
-      dragging = { mode: e.target.classList.contains("dev-box-handle") ? "size" : "move", sx: e.clientX, sy: e.clientY, b: Object.assign({}, d.box), W: r.width, H: r.height };
-    });
-    boxEl.addEventListener("pointermove", function (e) {
-      if (!dragging) return;
-      var dx = (e.clientX - dragging.sx) / dragging.W, dy = (e.clientY - dragging.sy) / dragging.H, b = dragging.b;
-      if (dragging.mode === "move") { d.box.x = clamp(b.x + dx, 0, 1 - b.w); d.box.y = clamp(b.y + dy, 0, 1 - b.h); }
-      else { d.box.w = clamp(b.w + dx, 0.06, 1 - b.x); d.box.h = clamp(b.h + dy, 0.04, 1 - b.y); }
-      showBox();
-    });
-    function endDrag() { dragging = null; }
-    boxEl.addEventListener("pointerup", endDrag); boxEl.addEventListener("pointercancel", endDrag);
+    paint();
+    listEl.addEventListener("dev-repaint", paint);
 
     $("#f-go", view).onclick = function () {
       clearErrors();
       var bad = [];
-      if (!d.file) bad.push(["f-file", "請先選擇圖面。"]);
-      if (isRev) { if (!$("#f-revnote", view).value.trim()) bad.push(["f-revnote", "請填寫修改說明。"]); }
-      else {
-        if (!$("#f-sales", view).value) bad.push(["f-sales", "請選擇業務。"]);
-        if (!$("#f-name", view).value.trim()) bad.push(["f-name", "請填寫樣品名稱。"]);
-      }
-      if (bad.length) { showErrors(bad); return; }
-      signPad("設計簽名：" + me.display_name, "簽名會蓋在圖面「設計」格與紀錄表「開發課」欄").then(function (sig) {
-        if (!sig) return;
-        var btn = $("#f-go", view), done = busyBtn(btn, "送出中…");
-        var box = { x: +d.box.x.toFixed(4), y: +d.box.y.toFixed(4), w: +d.box.w.toFixed(4), h: +d.box.h.toFixed(4), grid: !!d.box.grid };
-        C.store.set("dev-last-box", box);
-        var ext = (d.file.type === "application/pdf" || /\.pdf$/i.test(d.file.name)) ? "pdf" : d.file.type === "image/png" ? "png" : "jpg";
-        var idP = isRev ? Promise.resolve(d.id) : rpc("dev_new_case_id");
-        idP.then(function (id) {
-          d.id = id;
-          var rev = isRev ? base.case.rev + 1 : 1;
-          var path = "dev/" + id + "/drawing-r" + rev + "-" + rand() + "." + ext;
-          return Promise.all([upload(path, d.file), saveSig(id, "design", rev, sig)]).then(function (r) {
-            var s = r[1];
-            if (isRev) {
-              return rpc("dev_revise", { p_case: id, p_note: $("#f-revnote", view).value.trim(), p_drawing_no: $("#f-dno", view).value.trim(),
-                p_stamp_box: box, p_file_path: path, p_file_name: d.file.name.slice(0, 200), p_sha256: d.sha, p_file_size: d.file.size,
-                p_sig_path: s.path, p_sig_sha256: s.sha, p_user_agent: ua() }).then(function () { return base.case.case_no; });
-            }
-            return rpc("dev_create_case", { p_id: id, p_sales_id: $("#f-sales", view).value, p_sample_name: $("#f-name", view).value.trim(),
-              p_func: $("#f-func", view).value.trim(), p_drawing_no: $("#f-dno", view).value.trim(), p_init_drawing: $("#f-init", view).value.trim(),
-              p_quote_done: $("#f-quote", view).value || null, p_dev_note: $("#f-notes", view).value.trim(), p_stamp_box: box,
-              p_file_path: path, p_file_name: d.file.name.slice(0, 200), p_sha256: d.sha, p_file_size: d.file.size,
-              p_sig_path: s.path, p_sig_sha256: s.sha, p_user_agent: ua() });
-          });
-        }).then(function (no) {
-          C.triggerNotify();
-          ui.flash = { type: "success", no: no, text: isRev ? "已改版，業務會收到 LINE 通知重新確認。" : "已送出，業務會收到 LINE 通知。" };
-          ui.sub = "drawing";
-          C.store.remove(createDraftKey());
-          seenOne(no, "待業務確認");
-          btn.textContent = "已送出";
-          btn.classList.add("is-sent");
-          var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-          setTimeout(function () { go("#dev/c/" + no); }, reduce ? 0 : 650);
-        }).catch(function (e) { done(); flash("error", errText(e)); });
+      d.items.forEach(function (it, i) {
+        if (!isRev && !it.file) bad.push(["f-file-" + i, "請選擇品項 " + (i + 1) + " 的圖面。"]);
+        if (!it.name.trim()) bad.push(["f-name-" + i, "請填寫樣品名稱。"]);
       });
+      if (isRev) {
+        if (!d.items.some(function (it) { return it.file; })) bad.push(["f-file-0", "請至少換一張修改後的圖面。"]);
+        if (!$("#f-revnote", view).value.trim()) bad.push(["f-revnote", "請填寫修改說明。"]);
+      } else if (!$("#f-sales", view).value) bad.push(["f-sales", "請選擇業務。"]);
+      if (bad.length) { showErrors(bad); return; }
+      var btn = $("#f-go", view), done = busyBtn(btn, "送出中…");
+      var roundBox = function (b) { return { x: +b.x.toFixed(4), y: +b.y.toFixed(4), w: +b.w.toFixed(4), h: +b.h.toFixed(4), grid: !!b.grid }; };
+      var firstNew = d.items.filter(function (it) { return it.file; })[0];
+      if (firstNew) C.store.set("dev-last-box", roundBox(firstNew.box));
+      var idP = isRev ? Promise.resolve(d.id) : rpc("dev_new_case_id");
+      idP.then(function (id) {
+        d.id = id;
+        var rev = isRev ? base.case.rev + 1 : 1;
+        // 圖面依序上傳（手機網路比較穩）
+        var payload = [], chain = Promise.resolve();
+        d.items.forEach(function (it, i) {
+          chain = chain.then(function () {
+            if (!it.file) { payload[i] = { sample_name: it.name.trim(), stamp_box: roundBox(it.box) }; return; }
+            var ext = (it.file.type === "application/pdf" || /\.pdf$/i.test(it.file.name)) ? "pdf" : it.file.type === "image/png" ? "png" : "jpg";
+            var path = "dev/" + id + "/drawing-r" + rev + "-i" + (i + 1) + "-" + rand() + "." + ext;
+            btn.textContent = d.items.length > 1 ? "上傳圖面 " + (i + 1) + "/" + d.items.length + "…" : "送出中…";
+            return upload(path, it.file).then(function () {
+              payload[i] = { sample_name: it.name.trim(), file_path: path, file_name: it.file.name.slice(0, 200), sha256: it.sha, file_size: it.file.size, stamp_box: roundBox(it.box) };
+            });
+          });
+        });
+        return chain.then(function () {
+          btn.textContent = "送出中…";
+          if (isRev) {
+            return rpc("dev_revise", { p_case: id, p_note: $("#f-revnote", view).value.trim(), p_drawing_no: $("#f-dno", view).value.trim(), p_items: payload })
+              .then(function () { return base.case.case_no; });
+          }
+          return rpc("dev_create_case", { p_id: id, p_sales_id: $("#f-sales", view).value,
+            p_func: $("#f-func", view).value.trim(), p_drawing_no: $("#f-dno", view).value.trim(), p_init_drawing: $("#f-init", view).value.trim(),
+            p_quote_done: $("#f-quote", view).value || null, p_dev_note: $("#f-notes", view).value.trim(), p_items: payload });
+        });
+      }).then(function (no) {
+        C.triggerNotify();
+        ui.flash = { type: "success", no: no, text: isRev ? "已改版，業務會收到 LINE 通知重新確認。" : "已送出，業務會收到 LINE 通知。" };
+        ui.sub = "drawing";
+        C.store.remove(createDraftKey());
+        seenOne(no, "待業務確認");
+        btn.textContent = "已送出";
+        btn.classList.add("is-sent");
+        var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+        setTimeout(function () { go("#dev/c/" + no); }, reduce ? 0 : 650);
+      }).catch(function (e) { done(); flash("error", errText(e)); });
     };
   }
 
   function createDraftKey() { return "dev-create-draft:" + me.id; }
-  var DRAFT_FIELDS = ["f-sales", "f-name", "f-func", "f-dno", "f-init", "f-quote", "f-notes"];
+  var DRAFT_FIELDS = ["f-sales", "f-func", "f-dno", "f-init", "f-quote", "f-notes"];
   function saveCreateDraft() {
     var d = {}, any = false;
     DRAFT_FIELDS.forEach(function (id) { var el = $("#" + id, view); if (el && el.value) { d[id] = el.value; any = true; } });
+    var names = (ui.draft && ui.draft.items || []).map(function (it) { return it.name || ""; });
+    if (names.some(Boolean)) { d.items = names; any = true; }
     if (any) C.store.set(createDraftKey(), d); else C.store.remove(createDraftKey());
   }
   function restoreCreateDraft() {
     var d = C.store.get(createDraftKey()); if (!d) return false;
     var used = false;
     DRAFT_FIELDS.forEach(function (id) { var el = $("#" + id, view); if (el && d[id] && !el.value) { el.value = d[id]; used = true; } });
+    if (d.items && d.items.some(Boolean) && ui.draft && ui.draft.items.length === 1 && !ui.draft.items[0].file) {
+      ui.draft.items = d.items.map(function (n) { return { name: n, auto: !n, file: null, sha: null, canvas: null, box: Object.assign({}, C.store.get("dev-last-box") || SAMPLE_BOX), old: null }; });
+      var el = $("#f-items", view); if (el) el.dispatchEvent(new CustomEvent("dev-repaint"));
+      used = true;
+    }
     return used;
   }
 
@@ -687,13 +764,14 @@
     else if (c.status === "待主管簽核" && c.supervisor_id === me.id) act = supPanel(d, false);
     else if (c.status === "待董事長批示" && me.is_chairman) act = chairPanel(d);
     else act = statusPanel(d);
-    var rev = d.revisions[d.revisions.length - 1];
+    var items = P.currentItems(d), rev = items[0] || {};
     view.innerHTML =
       '<a class="dev-back" href="#dev' + (ui.tab === "all" ? "/all" : "") + '">返回</a>' +
       '<div class="page-head"><span class="eyebrow mono">' + esc(c.case_no) + '</span><h2 class="dev-title">' + esc(c.sample_name) + '</h2>' +
       '<div class="dev-meta"><span class="badge status ' + (BADGE[c.status] || "") + '">' + esc(c.status) + '</span>' +
       '<span>業務 ' + esc(c.sales_name) + '</span><span>版次 ' + c.rev + '</span>' +
-      '<span class="mono" title="圖面指紋 SHA-256">指紋 ' + esc(rev.sha256.slice(0, 8)) + '</span></div></div>' +
+      (items.length > 1 ? '<span>' + items.length + ' 個品項</span>'
+        : '<span class="mono" title="圖面指紋 SHA-256">指紋 ' + esc(String(rev.sha256 || "").slice(0, 8)) + '</span>') + '</div></div>' +
       '<div class="card dev-progress-card">' + progressSteps(c, d.signatures.filter(function (s) { return !s.void && s.rev === c.rev; }).map(function (s) { return s.role; })) +
       urgencyHtml(c, (d.events.filter(function (e) { return e.action !== "同意機密聲明" && e.action !== "提醒"; }).pop() || {}).at) + '</div>' +
       flashBox() +
@@ -725,11 +803,18 @@
     if (c.archived_at) { v.innerHTML = archivedNote(c); return; }
     assets(d).then(function (a) {
       if (!document.contains(v) || ui.d !== d) return;
-      var cv = ui.sub === "form" ? P.formCanvas(d, a.imgs) : P.drawingCanvas(d, a.drawing, a.imgs, a.logo);
-      var url = cv.toDataURL("image/jpeg", 0.85);
-      var title = ui.sub === "form" ? "紀錄表" : "圖面（版次 " + c.rev + "）";
-      v.innerHTML = '<button type="button" class="dev-preview" aria-label="放大看' + esc(title) + '"><img src="' + url + '" alt="' + esc(title) + '"><span class="dev-zoom-hint">點圖放大</span></button>';
-      $(".dev-preview", v).onclick = function () { openViewer(url, title); };
+      var multi = a.drawings.length > 1;
+      var pages = ui.sub === "form" ? [{ cv: P.formCanvas(d, a.imgs), title: "紀錄表" }]
+        : a.drawings.map(function (g) {
+          return { cv: P.drawingCanvas(d, g.canvas, a.imgs, a.logo, g.item),
+            title: multi ? "品項 " + g.item.item_no + "：" + g.item.sample_name : "圖面（版次 " + c.rev + "）", caption: multi };
+        });
+      v.innerHTML = pages.map(function (pg, i) {
+        pg.url = pg.cv.toDataURL("image/jpeg", 0.85);
+        return (pg.caption ? '<p class="dev-preview-cap"><span class="dev-item-no">品項 ' + (i + 1) + ' / ' + pages.length + '</span>' + esc(a.drawings[i].item.sample_name) + '</p>' : "") +
+          '<button type="button" class="dev-preview" data-pg="' + i + '" aria-label="放大看' + esc(pg.title) + '"><img src="' + pg.url + '" alt="' + esc(pg.title) + '"><span class="dev-zoom-hint">點圖放大</span></button>';
+      }).join("");
+      $$(".dev-preview", v).forEach(function (b) { var pg = pages[+b.getAttribute("data-pg")]; b.onclick = function () { openViewer(pg.url, pg.title); }; });
     }).catch(function (e) { if (document.contains(v)) C.showMessage(v.firstChild || v, "error", "圖面讀取失敗：" + errText(e)); });
   }
 
@@ -748,9 +833,15 @@
         '<span class="t-what">' + esc(e.action) + '・' + esc(e.actor_name) + '</span>' +
         (e.note ? '<span class="t-note' + (bad ? " reject" : "") + '">' + esc(e.note) + '</span>' : "") + '</li>';
     }).join("");
-    var revs = d.revisions.slice().reverse().map(function (r) {
-      return '<dt>版次 ' + r.rev + '</dt><dd>' + esc(fmtFull(r.created_at)) + '・' + esc(r.by_name) + '・' + esc(r.note || "") +
-        '<br><span class="dev-hash mono">' + esc(r.file_name) + '<br>SHA-256 ' + esc(r.sha256) + '</span></dd>';
+    var byRev = {};
+    d.revisions.forEach(function (r) { (byRev[r.rev] = byRev[r.rev] || []).push(r); });
+    var revs = Object.keys(byRev).map(Number).sort(function (a, b) { return b - a; }).map(function (rv) {
+      var rows = byRev[rv], r0 = rows[0], multi = rows.length > 1;
+      return '<dt>版次 ' + rv + '</dt><dd>' + esc(fmtFull(r0.created_at)) + '・' + esc(r0.by_name) + '・' + esc(r0.note || "") +
+        rows.map(function (r) {
+          return '<br><span class="dev-hash mono">' + (multi ? esc("品項 " + (r.item_no || 1) + "：" + (r.sample_name || "")) + '<br>' : "") +
+            esc(r.file_name) + '<br>SHA-256 ' + esc(r.sha256) + '</span>';
+        }).join("") + '</dd>';
     }).join("");
     var voided = d.signatures.filter(function (s) { return s.void; });
     var vHtml = voided.length ? '<h3 class="dev-block-title">已作廢的簽名</h3><ul class="timeline">' + voided.map(function (s) {
@@ -808,7 +899,7 @@
   // ---------- 業務：確認圖面、填資料欄、簽名 ----------
   function salesDraftKey(no) { return "dev-sales-draft:" + me.id + ":" + no; }
   var SALES_FIELDS = { "s-customer": "customer", "s-contact": "contact", "s-phone": "phone", "s-mobile": "mobile", "s-fax": "fax",
-    "s-project": "project", "s-site": "site", "s-qty": "qty", "s-name": "sample_name", "s-func": "func", "s-use": "use_date", "s-quote": "quote_date" };
+    "s-project": "project", "s-site": "site", "s-qty": "qty", "s-func": "func", "s-use": "use_date", "s-quote": "quote_date" };
   function salesPanel(d) {
     var c = Object.assign({}, d.case), draft = C.store.get(salesDraftKey(c.case_no));
     if (draft) { Object.keys(draft).forEach(function (k) { c[k] = draft[k]; }); ui.draftRestored = true; }
@@ -822,7 +913,7 @@
         field("s-project", "工程名稱", input("s-project", c.project, "text", ' maxlength="100"')) +
         '<div class="dev-grid2">' + field("s-site", "工程地點", input("s-site", c.site, "text", ' maxlength="100"')) + field("s-qty", "預計數量", input("s-qty", c.qty, "text", ' maxlength="50" placeholder="例如：200 支"')) + '</div>' +
         '<div class="field"><div class="choices"><label class="chip"><input type="checkbox" id="s-sample"' + (c.is_sample ? " checked" : "") + '><span>樣品</span></label></div></div>' +
-        field("s-name", "樣品名稱", input("s-name", c.sample_name, "text", ' maxlength="100"'), { req: true }) +
+        itemsField(d) +
         field("s-func", "產品功能描述", '<textarea id="s-func" rows="4" maxlength="1000">' + esc(c.func) + '</textarea>', { req: true, hint: "開發已先寫好，可以補充。" }) +
         field("s-use", "預計使用（出貨）時間", input("s-use", c.use_date, "date"), { req: true }) +
         field("s-quote", "預計報價時間", input("s-quote", c.quote_date, "date"))) +
@@ -837,9 +928,16 @@
       '</section>';
   }
 
+  // 品項（樣品名稱由開發部決定；不對請按「需要修改」）
+  function itemsField(d) {
+    var items = P.currentItems(d);
+    return '<div class="field"><label>樣品名稱' + (items.length > 1 ? "（" + items.length + " 個品項）" : "") + '</label>' +
+      '<ol class="dev-item-list">' + items.map(function (it) { return '<li>' + esc(it.sample_name) + '</li>'; }).join("") + '</ol>' +
+      '<p class="hint-text dev-hint">樣品名稱由開發部依圖面填寫；名稱或圖面不對請按下方「需要修改」。</p></div>';
+  }
   function supPanel(d, face) {
     var c = d.case, ss = sigOf(d, "sales");
-    var rows = [["客戶", c.customer], ["工程", [c.project, c.site].filter(Boolean).join("・")], ["數量", c.qty + (c.is_sample ? "（樣品）" : "")],
+    var rows = [["品項", P.currentItems(d).map(function (it, i, a) { return (a.length > 1 ? (i + 1) + ". " : "") + it.sample_name; }).join("\n")], ["客戶", c.customer], ["工程", [c.project, c.site].filter(Boolean).join("・")], ["數量", c.qty + (c.is_sample ? "（樣品）" : "")],
       ["預計使用", String(c.use_date || "").replace(/-/g, "/")], ["產品功能", c.func], ["業務簽名", ss ? c.sales_name + "・" + fmtFull(ss.signed_at) : ""]]
       .filter(function (r) { return r[1]; });
     return '<section class="card dev-act dev-form" id="dev-act">' +
@@ -893,7 +991,9 @@
       body = '<h3 class="dev-act-title">業務取消此開發</h3>' + (s.sales_cancel ? reason(s.sales_cancel.signer_name, s.sales_cancel.reason) : "") +
         '<p class="hint-text">PDF 會蓋「業務取消此開發」章，留存備查。</p>' + pdfBtns("分享");
     } else if (c.status === "已簽認") {
-      body = '<h3 class="dev-act-title">已簽認，可交工固製作</h3><p class="hint-text">PDF 共 3 頁：紀錄表、圖面（含簽名）、簽核紀錄。</p>' + pdfBtns("分享（傳給工固）");
+      var nItems = P.currentItems(d).length;
+      body = '<h3 class="dev-act-title">已簽認，可交工固製作</h3><p class="hint-text">PDF 共 ' + (nItems + 2) + ' 頁：紀錄表、' +
+        (nItems > 1 ? nItems + " 張圖面" : "圖面") + '（含簽名）、簽核紀錄。</p>' + pdfBtns("分享（傳給工固）");
     } else if (c.status === "主管否決") {
       body = '<h3 class="dev-act-title">主管否決，本案不開發</h3>' + (s.supervisor ? reason(s.supervisor.signer_name, s.supervisor.reason) : "") + pdfBtns("分享");
     } else if (c.status === "退回修改") {
@@ -983,7 +1083,7 @@
       var v = function (id) { return $("#" + id, view).value.trim(); };
       return { customer: v("s-customer"), contact: v("s-contact"), phone: v("s-phone"), mobile: v("s-mobile"), fax: v("s-fax"),
         project: v("s-project"), site: v("s-site"), qty: v("s-qty"), is_sample: $("#s-sample", view).checked,
-        sample_name: v("s-name"), func: v("s-func"), use_date: v("s-use"), quote_date: v("s-quote") };
+        func: v("s-func"), use_date: v("s-use"), quote_date: v("s-quote") };
     }
     if ($("#s-cust", view)) rpc("dev_my_customers").then(function (list) {
       var box = $("#s-cust", view); if (!box || !list.length) return;
@@ -1002,12 +1102,11 @@
       clearErrors();
       var f = readForm(), bad = [];
       if (!f.customer) bad.push(["s-customer", "請填寫客戶名稱。"]);
-      if (!f.sample_name) bad.push(["s-name", "請填寫樣品名稱。"]);
       if (!f.func) bad.push(["s-func", "請填寫產品功能描述。"]);
       if (!f.use_date) bad.push(["s-use", "請選擇預計使用（出貨）時間。"]);
       if (!$("#s-ok", view).checked) bad.push(["s-ok", "請勾選確認圖面。"]);
       if (bad.length) { showErrors(bad); return; }
-      signPad("業務簽名：" + me.display_name, "會蓋在圖面「業務」格與紀錄表「業務確認」").then(function (sig) {
+      signPad("業務簽名：" + me.display_name, "會蓋在" + (P.currentItems(d).length > 1 ? "每張" : "") + "圖面的「業務」格與紀錄表「業務確認」").then(function (sig) {
         if (sig) askSupervisor(d, f, sig);
       });
     };
@@ -1033,7 +1132,7 @@
         if (dec === "否決" && !$("#m-reason", view).value.trim()) bad.push(["m-reason", "請填寫否決原因。"]);
         if (!$("#m-ok", view).checked) bad.push(["m-ok", "請勾選確認。"]);
         if (bad.length) { showErrors(bad); return; }
-        signPad("主管簽名：" + c.supervisor_name, "會蓋在圖面「主管」格與紀錄表「主管簽名」").then(function (sig) {
+        signPad("主管簽名：" + c.supervisor_name, "會蓋在" + (P.currentItems(d).length > 1 ? "每張" : "") + "圖面的「主管」格與紀錄表「主管簽名」").then(function (sig) {
           if (!sig) return;
           var done = busyBtn(mSign, "送出中…");
           saveSig(c.id, "supervisor", c.rev, sig).then(function (s) {
@@ -1139,7 +1238,9 @@
       if (f && f.file_path) return download(f.file_path).then(function (b) { return { blob: b, d: d }; });
       if (f && !f.file_path) throw new Error("這份 PDF 已封存到 Google 雲端硬碟，請向開發部索取。");
       return assets(d).then(function (a) {
-        var blob = P.buildPdf([P.formCanvas(d, a.imgs), P.drawingCanvas(d, a.drawing, a.imgs, a.logo), P.auditCanvas(d, a.imgs)]);
+        var blob = P.buildPdf([P.formCanvas(d, a.imgs)].concat(a.drawings.map(function (g) {
+          return P.drawingCanvas(d, g.canvas, a.imgs, a.logo, g.item);
+        }), [P.auditCanvas(d, a.imgs)]));
         if (CLOSED.indexOf(d.case.status) < 0 || d.case.status === "已結案") return { blob: blob, d: d };
         var path = "dev/" + d.case.id + "/signed-r" + d.case.rev + "-" + rand() + ".pdf";
         return blob.arrayBuffer().then(P.sha256).then(function (sha) {

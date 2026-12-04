@@ -3,7 +3,7 @@
 // - 帶版本號（?v=）的 CSS、JS 與字型：第一次下載後存起來，下次直接用；改版時換版本號就會重新下載
 // - 其他（Supabase、LINE、CDN）一律不經過這裡
 // 每次改版要把 VERSION 改成和網頁的 ?v= 相同，舊的快取會在新版啟用時清掉。
-var VERSION = "43";
+var VERSION = "44";
 var CACHE = "drawing-v" + VERSION;
 var OFFLINE = "offline.html";
 

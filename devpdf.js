@@ -61,7 +61,10 @@
   }
 
   // 圖面檔（PDF 第 1 頁或圖片）→ 畫布（長邊最多 2400px）
-  function renderFile(blob, name) {
+  function renderFile(blob, name) { return readDrawing(blob, name).then(function (r) { return r.canvas; }); }
+
+  // 圖面檔 → { canvas, title }。title：從 PDF 圖框「圖名／品名」欄讀到的名稱（讀不到是空字串）
+  function readDrawing(blob, name) {
     if (isPdf(blob, name)) {
       return Promise.all([loadPdfJs(), blob.arrayBuffer()]).then(function (r) {
         return r[0].getDocument({ data: new Uint8Array(r[1]) }).promise;
@@ -70,9 +73,75 @@
         var vp = page.getViewport({ scale: MAXPX / Math.max(v.width, v.height) });
         var c = mkCanvas(Math.round(vp.width), Math.round(vp.height)), x = c.getContext("2d");
         x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
-        return page.render({ canvasContext: x, viewport: vp }).promise.then(function () { return c; });
+        var title = page.getTextContent().then(function (tc) {
+          return titleFromItems(tc.items.map(function (it) {
+            var t = it.transform || [1, 0, 0, 1, 0, 0];
+            return { str: it.str || "", x: t[4], y: t[5], w: it.width || 0, h: it.height || Math.hypot(t[2], t[3]) || 10 };
+          }));
+        }).catch(function () { return ""; });
+        return Promise.all([page.render({ canvasContext: x, viewport: vp }).promise, title]).then(function (r) { return { canvas: c, title: r[1] }; });
       });
     }
+    return renderImage(blob).then(function (c) { return { canvas: c, title: "" }; });
+  }
+
+  // ---------- 從圖框讀圖名 ----------
+  // items：[{str, x, y, w, h}]（PDF 座標，y 往上）。先把同一行的字併起來，再找「圖名」「品名」「名稱」標籤：
+  // 標籤後面同一行有字就用；沒有就找標籤正下方（或正上方）最近的一行。
+  var TITLE_LABEL = /(圖\s*名|品\s*名|名\s*稱|DRAWING\s*(NAME|TITLE)|TITLE)\s*[:：]?/i;
+  var OTHER_LABEL = /^(圖\s*號|品\s*號|比\s*例|日\s*期|設\s*計|審\s*核|核\s*准|繪\s*圖|單\s*位|材\s*質|數\s*量|版\s*次|業\s*務|主\s*管|DWG|SCALE|DATE|NO\.?)\b|^(圖號|品號|比例|日期|設計|審核|核准|繪圖|單位|材質|數量|版次|業務|主管)/i;
+  function cleanTitle(s) {
+    s = String(s || "").replace(/\s+/g, " ").replace(/^[\s:：\-－]+|[\s:：\-－]+$/g, "");
+    return s.length > 100 ? s.slice(0, 100) : s;
+  }
+  function titleFromItems(items) {
+    var pieces = (items || []).filter(function (it) { return it && String(it.str).trim(); });
+    if (!pieces.length) return "";
+    // 併成一行一行（y 差不到半個字高算同一行）
+    pieces.sort(function (a, b) { return b.y - a.y || a.x - b.x; });
+    var lines = [];
+    pieces.forEach(function (it) {
+      var h = Math.max(it.h, 1), ln = null;
+      for (var i = lines.length - 1; i >= 0 && i >= lines.length - 6; i--) {
+        if (Math.abs(lines[i].y - it.y) < h * 0.5) { ln = lines[i]; break; }
+      }
+      if (!ln) { ln = { y: it.y, h: h, parts: [] }; lines.push(ln); }
+      ln.parts.push(it); ln.h = Math.max(ln.h, h);
+    });
+    lines.forEach(function (ln) {
+      ln.parts.sort(function (a, b) { return a.x - b.x; });
+      // 字距太大（超過 2 個字高）就視為分開的格子，用「｜」隔開
+      var t = "", prev = null;
+      ln.parts.forEach(function (p) {
+        if (prev && p.x - (prev.x + prev.w) > ln.h * 2) t += "｜";
+        else if (prev && p.x - (prev.x + prev.w) > ln.h * 0.3 && /[A-Za-z0-9]$/.test(t) && /^[A-Za-z0-9]/.test(p.str)) t += " ";
+        t += p.str; prev = p;
+      });
+      ln.text = t; ln.x0 = ln.parts[0].x; ln.x1 = prev.x + prev.w;
+    });
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i], m = TITLE_LABEL.exec(ln.text);
+      if (!m) continue;
+      var after = cleanTitle(ln.text.slice(m.index + m[0].length).split("｜").filter(function (s) { return s.trim(); })[0] || "");
+      if (after && !OTHER_LABEL.test(after)) return after;
+      // 標籤的大概位置
+      var lx = ln.x0 + (ln.x1 - ln.x0) * (m.index / Math.max(ln.text.length, 1));
+      var best = null, bestD = Infinity;
+      lines.forEach(function (o, j) {
+        if (j === i) return;
+        var dy = Math.abs(o.y - ln.y);
+        if (dy > ln.h * 4 || o.x1 < lx - ln.h * 2 || o.x0 > lx + ln.h * 30) return;
+        var cand = cleanTitle(o.text.split("｜")[0]);
+        if (!cand || OTHER_LABEL.test(cand) || TITLE_LABEL.test(cand)) return;
+        var dist = dy + Math.abs(o.x0 - lx) * 0.2 + (o.y > ln.y ? ln.h : 0);    // 下方優先
+        if (dist < bestD) { bestD = dist; best = cand; }
+      });
+      if (best) return best;
+    }
+    return "";
+  }
+
+  function renderImage(blob) {
     var url = URL.createObjectURL(blob);
     return loadImage(url).then(function (im) {
       URL.revokeObjectURL(url);
@@ -87,6 +156,13 @@
   }
 
   // ---------- 資料整理 ----------
+  // 目前版次的品項（每個品項一張圖），依品項順序
+  function currentItems(d) {
+    var rev = d.case.rev;
+    return (d.revisions || []).filter(function (r) { return r.rev === rev; })
+      .sort(function (a, b) { return (a.item_no || 1) - (b.item_no || 1); })
+      .map(function (r) { return Object.assign({}, r, { item_no: r.item_no || 1, sample_name: r.sample_name || d.case.sample_name, stamp_box: r.stamp_box || d.case.stamp_box }); });
+  }
   // 目前版次、沒有失效的簽名：{ design, sales, supervisor, chair, sales_cancel, dev_cancel }
   function currentSigs(d) {
     var out = {};
@@ -129,7 +205,9 @@
       }
       lines.push(cur);
     });
-    lines.slice(0, maxLines).forEach(function (l, i) { x.fillText(l, px, py + i * lh); });
+    lines = lines.slice(0, maxLines);
+    lines.forEach(function (l, i) { x.fillText(l, px, py + i * lh); });
+    return lines.length;
   }
   function hline(x, a, b, y, lw) { x.lineWidth = lw || 1.5; x.beginPath(); x.moveTo(a, y); x.lineTo(b, y); x.stroke(); }
   function vline(x, px, a, b, lw) { x.lineWidth = lw || 1.5; x.beginPath(); x.moveTo(px, a); x.lineTo(px, b); x.stroke(); }
@@ -171,9 +249,11 @@
   }
 
   // ---------- 圖面＋章格簽名＋浮水印 ----------
-  // drawing：renderFile 畫好的畫布；imgs：簽名 id → 圖片；logo：浮水印 LOGO
-  function drawingCanvas(d, drawing, imgs, logo) {
-    var c = d.case, sig = currentSigs(d), box = c.stamp_box || {};
+  // drawing：renderFile 畫好的畫布；imgs：簽名 id → 圖片；logo：浮水印 LOGO；item：品項（多個品項時在左上角標示）
+  function drawingCanvas(d, drawing, imgs, logo, item) {
+    var c = d.case, sig = currentSigs(d), items = currentItems(d);
+    item = item || items[0] || {};
+    var box = item.stamp_box || c.stamp_box || {};
     var cv = mkCanvas(drawing.width, drawing.height), x = cv.getContext("2d");
     x.drawImage(drawing, 0, 0);
     drawWatermark(x, cv.width, cv.height, logo);
@@ -195,6 +275,14 @@
       x.fillText(fmtDay(s.signed_at), cx + cw / 2, cy + ch * 0.95);
     });
     drawStamp(x, closedStamp(d), cv.width / 2, cv.height * 0.12, Math.round(cv.width / 26));
+    if (items.length > 1) {
+      var fs = Math.max(14, Math.round(cv.width / 70)), label = "品項 " + item.item_no + "/" + items.length + "：" + (item.sample_name || "");
+      x.font = "600 " + fs + "px " + SANS; x.textAlign = "left"; x.textBaseline = "middle";
+      var lw = Math.min(x.measureText(label).width, cv.width * 0.6);
+      x.fillStyle = "rgba(255,255,255,0.92)"; x.fillRect(fs * 0.6, fs * 0.6, lw + fs * 1.2, fs * 2);
+      x.strokeStyle = INK; x.lineWidth = Math.max(1.5, fs / 12); x.strokeRect(fs * 0.6, fs * 0.6, lw + fs * 1.2, fs * 2);
+      text(x, label, fs * 1.2, fs * 1.6, { size: fs, font: SANS, weight: 600, color: INK, max: lw });
+    }
     return cv;
   }
 
@@ -237,8 +325,16 @@
     checkbox(x, 1050, 405, !!c.is_sample, "樣品");
     hline(x, 210, R, 490); hline(x, L, R, 750); vline(x, 210, 440, 750); vline(x, 330, 440, 490);
     text(x, "產品功能", 135, 570, { size: 23, align: "center" }); text(x, "描述", 135, 620, { size: 23, align: "center" });
-    text(x, "樣品名稱:", 270, 465, { size: 20, align: "center" }); val(x, c.sample_name, 342, 465, { max: 830 });
-    wrapText(x, c.func, 224, 504, 940, 32, 7);
+    var items = currentItems(d);
+    text(x, "樣品名稱:", 270, 465, { size: 20, align: "center" });
+    if (items.length > 1) {
+      val(x, "共 " + items.length + " 個品項（每個品項一張圖面）", 342, 465, { max: 830 });
+      var used = wrapText(x, items.map(function (it, i) { return (i + 1) + ". " + it.sample_name; }).join("　"), 224, 504, 940, 32, 3);
+      wrapText(x, c.func, 224, 504 + used * 32 + 6, 940, 32, 7 - used);
+    } else {
+      val(x, items[0] ? items[0].sample_name : c.sample_name, 342, 465, { max: 830 });
+      wrapText(x, c.func, 224, 504, 940, 32, 7);
+    }
     hline(x, L, R, 820); [210, 640, 800].forEach(function (px) { vline(x, px, 750, 820); });
     text(x, "預計報價", 135, 772, { size: 20, align: "center" }); text(x, "時間", 135, 800, { size: 20, align: "center" });
     val(x, slashDay(c.quote_date), 222, 785);
@@ -270,9 +366,9 @@
       drawFit(x, im("chair"), 900, 1016, 260, 70); val(x, fmtDay(s.chair.signed_at), 1030, 1096, { size: 15, align: "center" });
     }
     // 開發欄
-    header(1112, 1182, "開發欄(開發課填寫)", 26);
+    header(1112, 1182, "開發欄(開發部填寫)", 26);
     vline(x, 110, 1182, 1642);
-    "開發課進度紀錄".split("").forEach(function (ch, i) { text(x, ch, 85, 1240 + i * 52, { size: 23, align: "center" }); });
+    "開發部進度紀錄".split("").forEach(function (ch, i) { text(x, ch, 85, 1240 + i * 52, { size: 23, align: "center" }); });
     hline(x, 110, R, 1228); vline(x, 680, 1182, 1228); vline(x, 760, 1182, 1228);
     text(x, "初估(原始)圖面:", 122, 1205, { size: 20 }); val(x, c.init_drawing, 290, 1205, { max: 380, size: 19 });
     text(x, "圖號", 720, 1205, { size: 20, align: "center" }); val(x, c.drawing_no, 772, 1205, { max: 400, size: 19 });
@@ -296,7 +392,7 @@
     text(x, "結案時間:", L, cy, { size: 22 });
     if (c.closed_at) { var cd = tw(c.closed_at); val(x, cd.getUTCFullYear() + "　年　" + pad(cd.getUTCMonth() + 1) + "　月　" + pad(cd.getUTCDate()) + "　日", 170, cy, { size: 21 }); }
     else text(x, "　　年　　月　　日", 170, cy, { size: 21 });
-    text(x, "開發課:", 560, cy, { size: 22 }); drawFit(x, im("design"), 640, cy - 36, 200, 70);
+    text(x, "開發部:", 560, cy, { size: 22 }); drawFit(x, im("design"), 640, cy - 36, 200, 70);
     text(x, "業務確認:", 880, cy, { size: 22 }); drawFit(x, im("sales"), 985, cy - 36, 195, 70);
     drawStamp(x, closedStamp(d), 236, 72, 30);
     var cancel = s.sales_cancel || s.dev_cancel;
@@ -305,8 +401,8 @@
   }
 
   // ---------- 簽核紀錄（含 SHA-256） ----------
-  var ROLE_LABEL = { design: "設計／開發課", sales: "業務", supervisor: "業務主管", chair: "董事長",
-    sales_cancel: "業務（取消此開發）", dev_cancel: "開發課（取消此開發）" };
+  var ROLE_LABEL = { design: "設計／開發部", sales: "業務", supervisor: "業務主管", chair: "董事長",
+    sales_cancel: "業務（取消此開發）", dev_cancel: "開發部（取消此開發）" };
   function auditCanvas(d, imgs) {
     var c = d.case;
     var W = 1240, H = 1754, cv = mkCanvas(W, H), x = cv.getContext("2d");
@@ -320,10 +416,14 @@
       text(x, m[0], L, y, { size: 21, font: SANS, color: "#555" }); text(x, m[1], L + 190, y, { size: 21, font: SANS, max: 900 }); y += 34;
     });
     y += 16; text(x, "圖面版本與指紋（SHA-256）", L, y, { size: 24, weight: 700, font: SANS }); y += 38;
+    var multi = currentItems(d).length > 1, skipped = 0;
     (d.revisions || []).forEach(function (r) {
-      text(x, "版次 " + r.rev + "　" + fmtFull(r.created_at) + "　" + r.by_name + "　" + (r.note || ""), L, y, { size: 19, font: SANS, max: 1100 }); y += 28;
+      if (y > H - 520) { skipped++; return; }
+      text(x, "版次 " + r.rev + (multi ? "　品項 " + (r.item_no || 1) + "：" + (r.sample_name || "") : "") + "　" + fmtFull(r.created_at) + "　" + r.by_name + "　" + (r.note || ""),
+        L, y, { size: 19, font: SANS, max: 1100 }); y += 28;
       text(x, r.file_name + "　" + r.sha256, L + 20, y, { size: 15, font: mono, color: "#444", max: 1080 }); y += 34;
     });
+    if (skipped) { text(x, "（另有 " + skipped + " 張舊版圖面，完整清單請看系統的簽核紀錄）", L, y, { size: 16, font: SANS, color: "#666" }); y += 30; }
     var cur = (d.signatures || []).filter(function (s) { return !s.void && s.rev === c.rev; });
     y += 10; text(x, "簽名（版次 " + c.rev + "）", L, y, { size: 24, weight: 700, font: SANS }); y += 28;
     cur.forEach(function (s) {
@@ -369,7 +469,8 @@
     return { jpeg: jpeg, w: cv.width, h: cv.height, wPt: cv.width * s, hPt: cv.height * s };
   }
   function buildPdf(canvases) {
-    var pages = canvases.map(function (cv, i) { return pageFrom(cv, i === 1); });
+    // 第 1 頁紀錄表、最後一頁簽核紀錄是直的；中間的圖面可以橫放
+    var pages = canvases.map(function (cv, i) { return pageFrom(cv, i > 0 && i < canvases.length - 1); });
     var enc = new TextEncoder(), parts = [], offsets = [], len = 0;
     function push(b) { if (typeof b === "string") b = enc.encode(b); parts.push(b); len += b.length; }
     function obj(i, body) { offsets[i] = len; push(i + " 0 obj\n"); body(); push("\nendobj\n"); }
@@ -396,8 +497,8 @@
   }
 
   window.DevPdf = {
-    sha256: sha256, loadPdfJs: loadPdfJs, loadImage: loadImage, renderFile: renderFile,
-    currentSigs: currentSigs, drawingCanvas: drawingCanvas, formCanvas: formCanvas, auditCanvas: auditCanvas,
+    sha256: sha256, loadPdfJs: loadPdfJs, loadImage: loadImage, renderFile: renderFile, readDrawing: readDrawing,
+    titleFromItems: titleFromItems, currentItems: currentItems, currentSigs: currentSigs, drawingCanvas: drawingCanvas, formCanvas: formCanvas, auditCanvas: auditCanvas,
     buildPdf: buildPdf, fmtDay: fmtDay, fmtFull: fmtFull, CELLS: CELLS, HEAD_RATIO: HEAD_RATIO,
   };
 })();

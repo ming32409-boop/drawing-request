@@ -10,6 +10,10 @@ const ITEM = {
   case_id: CASE, case_no: "DEV-20261101-001", sample_name: "示範輔助桿", status: "已簽認", rev: 1, closed_at: "2026-11-01T00:00:00Z",
   pdf_path: `dev/${CASE}/signed-r1-abc123.pdf`, pdf_sha256: "a".repeat(64),
   drawing_path: `dev/${CASE}/drawing-r1-def456.pdf`, drawing_name: "示範圖面.pdf", drawing_sha256: "b".repeat(64),
+  drawings: [
+    { item_no: 1, sample_name: "示範輔助桿", path: `dev/${CASE}/drawing-r1-def456.pdf`, name: "示範圖面.pdf", sha256: "b".repeat(64) },
+    { item_no: 2, sample_name: "示範插銷座", path: `dev/${CASE}/drawing-r1-i2-ghi789.pdf`, name: "示範圖面2.pdf", sha256: "c".repeat(64) },
+  ],
 };
 
 function makeDeps(opts: { listError?: string; doneError?: string } = {}) {
@@ -53,6 +57,8 @@ Deno.test("list_returns_signed_urls", async () => {
   assertEquals(b.items.length, 1);
   assertStringIncludes(b.items[0].pdf_url, "/storage/v1/object/sign/dev-files/dev/");
   assertStringIncludes(b.items[0].drawing_url, "drawing-r1-def456.pdf");
+  assertEquals(b.items[0].drawings.length, 2);
+  assertStringIncludes(b.items[0].drawings[1].url, "drawing-r1-i2-ghi789.pdf");
   assertEquals(rpcs[0].body, { p_token: "bk_x", p_days: 30 });
 });
 
@@ -80,6 +86,15 @@ Deno.test("done_marks_and_deletes_case_files", async () => {
   assertEquals(rpcs[0].body.p_pdf_drive_id, "drive-1");
   assertEquals(removed[0].length, 3);
   assert(removed[0].every((p) => p.startsWith(`dev/${CASE}/`)));
+});
+
+Deno.test("done_passes_every_drawing", async () => {
+  const { deps, rpcs } = makeDeps();
+  const drawings = [{ item_no: 1, sha256: "b".repeat(64), drive_id: "drive-2" }, { item_no: 2, sha256: "c".repeat(64), drive_id: "drive-3" }];
+  const res = await handle(post({ action: "done", token: "bk_x", case_id: CASE, pdf_sha256: "a".repeat(64), pdf_drive_id: "drive-1", drawings }), deps);
+  assertEquals(res.status, 200);
+  assertEquals(rpcs[0].body.p_drawings, drawings);
+  assertEquals(rpcs[0].body.p_drawing_sha256, undefined);
 });
 
 Deno.test("done_refused_deletes_nothing", async () => {

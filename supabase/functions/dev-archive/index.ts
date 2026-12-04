@@ -1,8 +1,11 @@
 // 開發確認：結案 PDF 封存到 Google 雲端硬碟（由每天的自動備份 Apps Script 呼叫）
 //
 // POST {"action":"list","token":"bk_…"}
-//   → 結案超過 30 天、已有結案 PDF、還沒封存的開發案，附上 10 分鐘有效的下載網址（PDF、最後一版圖面）
-// POST {"action":"done","token":"bk_…","case_id":…,"pdf_sha256":…,"pdf_drive_id":…,"drawing_sha256":…,"drawing_drive_id":…}
+//   → 結案超過 30 天、已有結案 PDF、還沒封存的開發案，附上 10 分鐘有效的下載網址
+//     （PDF、最後一版每個品項的圖面 drawings[].url；drawing_url 是第 1 個品項，給舊版備份程式）
+// POST {"action":"done","token":"bk_…","case_id":…,"pdf_sha256":…,"pdf_drive_id":…,
+//       "drawings":[{"item_no":1,"sha256":…,"drive_id":…}, …]}
+//   （舊版備份程式送 drawing_sha256、drawing_drive_id，只限一個品項的案子）
 //   → 資料庫核對 SHA-256 與備份碼後記下雲端硬碟檔案 ID，再刪掉這個案子在 Supabase Storage 上的所有檔案
 //
 // 權限：要「備份碼」（只存雜湊；在管理設定 → 系統產生）。資料庫函式只開放給後端（service_role）。
@@ -36,9 +39,11 @@ function secretKey(env: Deps["env"]): string | undefined {
   }
 }
 
+type Drawing = { item_no: number; sample_name: string; path: string; name: string; sha256: string };
 type Item = {
   case_id: string; case_no: string; sample_name: string; status: string; rev: number; closed_at: string;
   pdf_path: string; pdf_sha256: string; drawing_path: string; drawing_name: string; drawing_sha256: string;
+  drawings?: Drawing[];
 };
 
 async function list(admin: SupabaseClient, token: string): Promise<Response> {
@@ -47,21 +52,31 @@ async function list(admin: SupabaseClient, token: string): Promise<Response> {
   const out = [];
   for (const it of (data ?? []) as Item[]) {
     const pdf = await admin.storage.from(BUCKET).createSignedUrl(it.pdf_path, 600);
-    const drw = await admin.storage.from(BUCKET).createSignedUrl(it.drawing_path, 600);
-    if (pdf.error || drw.error) {
-      console.error(`signed url failed for ${it.case_no}: ${(pdf.error ?? drw.error)?.message}`);
+    const list = it.drawings?.length ? it.drawings
+      : [{ item_no: 1, sample_name: it.sample_name, path: it.drawing_path, name: it.drawing_name, sha256: it.drawing_sha256 }];
+    const signed = [];
+    let err = pdf.error?.message;
+    for (const d of list) {
+      const r = await admin.storage.from(BUCKET).createSignedUrl(d.path, 600);
+      if (r.error) { err = r.error.message; break; }
+      signed.push({ ...d, url: r.data.signedUrl });
+    }
+    if (err || !pdf.data) {
+      console.error(`signed url failed for ${it.case_no}: ${err}`);
       continue;   // 這件下次再試
     }
-    out.push({ ...it, pdf_url: pdf.data.signedUrl, drawing_url: drw.data.signedUrl });
+    out.push({ ...it, pdf_url: pdf.data.signedUrl, drawing_url: signed[0].url, drawings: signed });
   }
   return json({ items: out });
 }
 
 async function done(admin: SupabaseClient, token: string, b: Record<string, unknown>): Promise<Response> {
-  const { data, error } = await admin.rpc("dev_archive_done", {
+  const args: Record<string, unknown> = {
     p_token: token, p_case: b.case_id, p_pdf_sha256: b.pdf_sha256, p_pdf_drive_id: b.pdf_drive_id,
-    p_drawing_sha256: b.drawing_sha256, p_drawing_drive_id: b.drawing_drive_id,
-  });
+  };
+  if (Array.isArray(b.drawings)) args.p_drawings = b.drawings;
+  else { args.p_drawing_sha256 = b.drawing_sha256; args.p_drawing_drive_id = b.drawing_drive_id; }
+  const { data, error } = await admin.rpc("dev_archive_done", args);
   if (error) return json({ error: error.message }, error.code === "28000" ? 401 : 400);
   const paths = ((data as { paths?: string[] })?.paths ?? []).filter((p) => typeof p === "string" && p.startsWith("dev/"));
   let deleted = 0;

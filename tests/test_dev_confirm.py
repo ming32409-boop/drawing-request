@@ -39,11 +39,15 @@ SHA = 'a' * 64
 
 def new_id(uid='dev1'):
     return val("select dev_new_case_id()", U[uid])
+BOX = {"x": 0.1, "y": 0.6, "w": 0.2, "h": 0.15, "grid": False}
+def item(cid, name, path=None, sha=SHA, size=123456):
+    return {'sample_name': name, 'file_path': path or f'dev/{cid}/drawing-r1-{uuid.uuid4().hex[:8]}.pdf',
+            'file_name': name + '.pdf', 'sha256': sha, 'file_size': size, 'stamp_box': BOX}
+def create_items(cid, items, sales='s1'):
+    return (f"select dev_create_case('{cid}', '{U[sales]}', '口頭需求：要插銷孔', 'DEMO-01', '版次 1 初估圖', null, '', "
+            f"'{json.dumps(items, ensure_ascii=False)}'::jsonb)")
 def create(cid, sales='s1', name='示範輔助桿 0.25m', uid='dev1', path=None):
-    path = path or f'dev/{cid}/drawing-r1.pdf'
-    return (f"select dev_create_case('{cid}', '{U[sales]}', '{name}', '口頭需求：要插銷孔', 'DEMO-01', '版次 1 初估圖', null, '', "
-            f"'{{\"x\":0.1,\"y\":0.6,\"w\":0.2,\"h\":0.15,\"grid\":false}}'::jsonb, '{path}', '示範圖面.pdf', '{SHA}', 123456, "
-            f"'dev/{cid}/sig-design-1.png', '{SHA}', 'test')")
+    return create_items(cid, [item(cid, name, path or f'dev/{cid}/drawing-r1.pdf')], sales)
 FORM = json.dumps({'customer': '大明營造（示範）', 'sample_name': '示範輔助桿 0.25m', 'func': '要插銷孔', 'use_date': '2027-01-31',
                    'qty': '200 支', 'is_sample': True}, ensure_ascii=False)
 def sales_sign(cid, rev=1, sup='m1', face='false', form=FORM, uid='s1'):
@@ -69,13 +73,14 @@ expect_err("select claim_dev_notifications(10)", U['dev1'], 'permission denied',
 expect_err("select dev_new_case_id()", U['s1'], '只有開發部', 'sales cannot start a case')
 expect_err("select dev_new_case_id()", U['off'], '只有開發部', 'inactive dev cannot start a case')
 C1 = new_id()
-expect_err(create(C1, name='  '), U['dev1'], '請填寫樣品名稱', 'sample name required')
-expect_err(create(C1, path=f'dev/{uuid.uuid4()}/x.pdf'), U['dev1'], '請先上傳圖面', 'drawing must be under this case folder')
+expect_err(create(C1, name='  '), U['dev1'], '請填寫品項 1 的樣品名稱', 'sample name required')
+expect_err(create(C1, path=f'dev/{uuid.uuid4()}/x.pdf'), U['dev1'], '請先上傳品項 1 的圖面', 'drawing must be under this case folder')
 expect_err(create(C1, sales='off'), U['dev1'], '請選擇已啟用的業務', 'sales must be active')
 no1 = val(create(C1), U['dev1'])
 ok(no1.startswith('DEV-') and no1.endswith('-001'), f'case number {no1}')
 expect_err(create(C1), U['dev1'], '編號無效', 'same case id cannot be created twice')
 ok(status(C1) == '待業務確認' and notes(C1, '待業務確認') == '1', 'created: waiting for sales, sales notified')
+ok(val(f"select count(*) from dev_signatures where case_id='{C1}'", role=None) == '0', 'create needs no design signature (設計 box stays blank)')
 
 # ---------- 看得到誰 ----------
 C2 = new_id('dev2'); val(create(C2, sales='s2', name='示範插銷座', uid='dev2'), U['dev2'])
@@ -110,7 +115,8 @@ ok(val(sup_sign(C1), U['m1']) == '已簽認', 'supervisor approves -> signed')
 ok(notes(C1, '已簽認') == '1', 'creator notified when signed')
 expect_err(sup_sign(C1), U['m1'], '不能執行', 'cannot approve twice')
 ok(val(f"select closed_at is not null from dev_cases where id='{C1}'", role=None) == 't', 'closed time recorded')
-ok(val(f"select jsonb_array_length(dev_get('{C1}')->'signatures')", U['m1']) == '3', 'supervisor can still open the case he signed')
+ok(val(f"select jsonb_array_length(dev_get('{C1}')->'signatures')", U['m1']) == '2', 'supervisor can still open the case they signed')
+ok(val(f"select sample_name from dev_cases where id='{C1}'", role=None) == '示範輔助桿 0.25m', 'sales form does not change the sample name')
 
 # ---------- 當面簽、需董事長批示 ----------
 C3 = new_id(); val(create(C3, name='示範加長型'), U['dev1']); val(f"select dev_ack('{C3}', '同意')", U['s1'])
@@ -138,17 +144,44 @@ expect_err(f"select dev_return('{C5}', ' ')", U['s1'], '請填寫原因', 'retur
 ok(val(f"select dev_return('{C5}', '孔位需要調整')", U['s1']) == '退回修改', 'sales returns for changes')
 ok(notes(C5, '退回修改') == '1', 'creator notified on return')
 ok(val("select dev_todo_count()", U['dev2']) == '1', 'returned case counts as todo for every dev member')
-rev_args = lambda cid, note, path: (f"select dev_revise('{cid}', {note}, 'DEMO-02', null, '{path}', '示範圖面v2.pdf', '{SHA}', 2000, "
-                                    f"'dev/{cid}/sig-design-2.png', '{SHA}', 'test')")
+def rev_items(cid, items, note="'改版'"):
+    return f"select dev_revise('{cid}', {note}, 'DEMO-02', '{json.dumps(items, ensure_ascii=False)}'::jsonb)"
+rev_args = lambda cid, note, path: rev_items(cid, [item(cid, '示範改版', path, size=2000)], note)
 expect_err(rev_args(C5, "'改了'", f'dev/{C5}/d2.pdf'), U['s1'], '只有開發部', 'sales cannot revise')
 expect_err(rev_args(C5, "''", f'dev/{C5}/d2.pdf'), U['dev2'], '請填寫修改說明', 'revision note required')
 ok(val(rev_args(C5, "'插銷孔下移 10mm'", f'dev/{C5}/d2.pdf'), U['dev2']) == '待業務確認', 'any dev member can revise')
 ok(val(f"select rev from dev_cases where id='{C5}'", role=None) == '2', 'revision number +1')
-ok(val(f"select string_agg((s->>'role')||':'||(s->>'void'), ',' order by (s->>'id')::int) from jsonb_array_elements(dev_get('{C5}')->'signatures') s", U['s1'])
-   == 'design:true,design:false', 'old revision signature marked void')
 expect_err(sales_sign(C5, rev=1), U['s1'], '已經改版', 'cannot sign against the old revision')
 ok(val(sales_sign(C5, rev=2), U['s1']) == '待主管簽核', 'sales signs revision 2 (ack kept)')
 ok(val(f"select dev_return('{C5}', '請先和業務確認')", U['m1']) == '退回修改', 'supervisor can return too')
+val(rev_args(C5, "'再改一次'", f'dev/{C5}/d3.pdf'), U['dev1'])
+ok(val(f"select string_agg((s->>'role')||':'||(s->>'void'), ',' order by (s->>'id')::int) from jsonb_array_elements(dev_get('{C5}')->'signatures') s", U['s1'])
+   == 'sales:true', 'old revision signature marked void')
+expect_err(rev_args(C5, "'x'", f'dev/{C5}/d3.pdf'), U['dev1'], '不能執行', 'cannot revise unless returned')
+
+# ---------- 028：多個品項 ----------
+CM = new_id()
+expect_err(create_items(CM, []), U['dev1'], '請至少加入一個品項', 'multi: at least one item')
+expect_err(create_items(CM, [item(CM, f'品項{i}') for i in range(11)]), U['dev1'], '最多 10 個品項', 'multi: at most 10 items')
+same = f'dev/{CM}/drawing-r1-same.pdf'
+expect_err(create_items(CM, [item(CM, 'A', same), item(CM, 'B', same)]), U['dev1'], '自己的圖面', 'multi: each item needs its own drawing')
+expect_err(create_items(CM, [item(CM, 'A'), item(CM, 'B', sha='zz')]), U['dev1'], '品項 2 的圖面資訊不正確', 'multi: bad hash names the item')
+P1, P2, P3 = (f'dev/{CM}/drawing-r1-i{i}.pdf' for i in (1, 2, 3))
+val(create_items(CM, [item(CM, '示範插銷 A', P1), item(CM, '示範插銷 B', P2), item(CM, '示範插銷 C', P3)]), U['dev1'])
+ok(val(f"select sample_name from dev_cases where id='{CM}'", role=None) == '示範插銷 A、示範插銷 B、示範插銷 C', 'multi: case shows item names summary')
+g = json.loads(val(f"select dev_get('{CM}')::text", U['s1']))
+ok([r['item_no'] for r in g['revisions']] == [1, 2, 3] and g['revisions'][1]['sample_name'] == '示範插銷 B', 'multi: dev_get returns each item drawing in order')
+ok(val(f"select note from dev_events where case_id='{CM}' and action='建案'", role=None).startswith('3 個品項'), 'multi: event mentions item count')
+val(f"select dev_ack('{CM}', '同意')", U['s1']); val(f"select dev_return('{CM}', 'B 的孔位要改')", U['s1'])
+keep = lambda n: {'sample_name': n}
+expect_err(rev_items(CM, [keep('A'), keep('B')]), U['dev1'], '品項數量不符', 'multi: revise must list every item')
+expect_err(rev_items(CM, [keep('示範插銷 A'), keep('示範插銷 B'), keep('示範插銷 C')]), U['dev1'], '至少換一張', 'multi: revise needs a new drawing')
+expect_err(rev_items(CM, [keep('示範插銷 A'), item(CM, '示範插銷 B', P2), keep('示範插銷 C')]), U['dev1'], '和舊版相同', 'multi: replaced drawing must be new')
+val(rev_items(CM, [keep('示範插銷 A'), item(CM, '示範插銷 B2', f'dev/{CM}/drawing-r2-i2.pdf'), keep('示範插銷 C')], "'B 孔位下移'"), U['dev1'])
+rows = val(f"select string_agg(item_no||'='||file_path, ',' order by item_no) from dev_revisions where case_id='{CM}' and rev=2", role=None)
+ok(rows == f'1={P1},2=dev/{CM}/drawing-r2-i2.pdf,3={P3}', 'multi: revise replaces only item 2, others keep their drawing')
+ok(val(f"select sample_name from dev_cases where id='{CM}'", role=None) == '示範插銷 A、示範插銷 B2、示範插銷 C', 'multi: renamed item updates summary')
+ok(val(sales_sign(CM, rev=2), U['s1']) == '待主管簽核' and val(sup_sign(CM, rev=2), U['m1']) == '已簽認', 'multi: one sales + one supervisor signature closes all items')
 
 # ---------- 業務取消、開發取消 ----------
 C6 = new_id(); val(create(C6, name='示範業務取消'), U['dev1'])
@@ -260,6 +293,18 @@ ok(val(f"select archived_at is not null from dev_cases where id = '{C1}'", role=
 ok(val(f"select count(*) from dev_files where case_id = '{C1}' and drive_file_id is not null and file_path is null", role=None) == '2', 'PDF and drawing recorded with Drive IDs')
 expect_err(done(SHA), None, '不需要封存', 'cannot archive twice', role='service_role')
 ok(val("select jsonb_array_length(dev_archive_list('bk_devtest'))", role='service_role') == '0', 'archived case no longer listed')
+val(f"select dev_register_pdf('{CM}', 'dev/{CM}/signed-r2-abcdef12.pdf', '{SHA}', 50000)", U['dev1'])
+val(f"update dev_cases set closed_at = now() - interval '40 days' where id = '{CM}'", role=None)
+lst = json.loads(val("select dev_archive_list('bk_devtest')::text", role='service_role'))
+ok(len(lst) == 1 and [d['item_no'] for d in lst[0]['drawings']] == [1, 2, 3], 'multi: archive list has every item drawing')
+old_done = f"select dev_archive_done('bk_devtest', '{CM}', '{SHA}', 'drive-file-id-0002', '{SHA}', 'drive-drawing-id-02')::text"
+expect_err(old_done, None, '請更新自動備份程式', 'multi: old backup script is refused (nothing deleted)', role='service_role')
+dr = lambda n: json.dumps([{'item_no': i, 'sha256': SHA, 'drive_id': f'drive-drawing-{i:04d}'} for i in range(1, n + 1)])
+new_done = lambda n: f"select dev_archive_done('bk_devtest', '{CM}', '{SHA}', 'drive-file-id-0002', p_drawings => '{dr(n)}'::jsonb)::text"
+expect_err(new_done(2), None, '數量和系統紀錄不符', 'multi: every drawing must be archived', role='service_role')
+res = json.loads(val(new_done(3), role='service_role'))
+ok(sum(p.startswith(f'dev/{CM}/drawing') for p in res['paths']) == 4, 'multi: all drawings of every version are deleted from Supabase')
+ok(val(f"select count(*) from dev_files where case_id='{CM}' and kind='drawing' and drive_file_id is not null", role=None) == '3', 'multi: each drawing recorded with its Drive ID')
 
 # ---------- 027：刪除帳號的提示 ----------
 val(f"update profiles set is_admin = true where id = '{U['dcc']}'", role=None)

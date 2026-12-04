@@ -192,9 +192,10 @@
       el.textContent = text;
       el.hidden = false;
     },
-    // 讀取失敗：錯誤訊息＋「再試一次」（按了先收起訊息再重新讀取）
+    // 讀取失敗：錯誤訊息＋「再試一次」（按了先收起訊息再重新讀取）。
+    // 加上 load-error：清單重新讀取成功時只收起這種錯誤，簽核、發放失敗的訊息留著
     showRetry: function (el, text, retry) {
-      el.className = "message error";
+      el.className = "message error load-error";
       el.replaceChildren();
       var t = document.createElement("span");
       t.className = "message-text";
@@ -357,6 +358,14 @@
       var s = '<div class="skel-list" role="status"><span class="visually-hidden">' + (label || "讀取中…") + '</span>';
       for (var i = 0; i < (n || 2); i++) s += card;
       return s + '</div>';
+    },
+    // 訊息框正顯示動作結果（成功，或簽核、發放失敗）時為 true：清單空了也不要用空狀態蓋掉
+    showsActionResult: function (msgEl) {
+      return !msgEl.hidden && (msgEl.classList.contains("success") || msgEl.classList.contains("error") && !msgEl.classList.contains("load-error"));
+    },
+    // 清單讀取成功後：收起「讀取中」、空狀態與讀取錯誤（其他訊息留著）
+    clearLoadMessage: function (msgEl) {
+      if (["info", "empty-state", "load-error"].some(function (c) { return msgEl.classList.contains(c); })) window.Common.hideMessage(msgEl);
     },
     // 清單第一次載入：清單前面先放骨架；載入完成（成功或失敗）就拿掉
     listLoading: function (listEl, on, n) {

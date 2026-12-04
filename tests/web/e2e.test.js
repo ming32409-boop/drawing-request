@@ -170,6 +170,7 @@ async function api(route) {
     }
     if (u.pathname === '/rest/v1/departments') return reply(await asUser(uid, 'select id, name, manager_id from public.departments where active order by sort_order, id'));
     if (u.pathname === '/rest/v1/requests' && p.get('status')) {
+      if (global.LIST_FAIL) { global.LIST_FAIL = 0; return reply({ message: 'simulated failure', code: 'XX000' }, 500); }
       // 待我簽核：status=eq.X，可能有 department_id=in.(1,2)
       const ids = p.get('department_id') ? p.get('department_id').replace(/^in\.\(|\)$/g, '').split(',').map(Number) : null;
       return reply(await asUser(uid, `select ${REQ_COLS}, r.stage1_at, r.stage2_at, r.claimed_by, r.claimed_at,
@@ -887,6 +888,10 @@ function runAppsScript(token) {
   const rb = (await pool.query(`select status, stage1_reason from public.requests where items like 'RV-0002%'`)).rows[0];
   ok(rb.status === '已駁回' && rb.stage1_reason === '用途說明不足（測試）', 'reject stores reason');
   ok((await pg.textContent('#review-message')).includes('已駁回') && await pg.locator('#review-count').isHidden(), 'reject message, badge cleared');
+  // 成功訊息收起後重新整理：清單是空的就顯示空狀態（之前會一片空白）
+  await pg.click('#review-refresh');
+  await pg.waitForSelector('#review-message.empty-state');
+  ok(await pg.textContent('#review-message .empty-title') === '目前沒有待簽核的申請', 'review: 重新整理 after a success message shows the empty state');
   const nq = (await pool.query(`select count(*)::int n from public.notifications n join public.requests r on r.id=n.request_id where r.items like 'RV-0002%' and n.kind='已駁回'`)).rows[0].n;
   ok(nq === 1, 'reject queued notification for applicant');
   await pg.context().close();
@@ -973,6 +978,10 @@ function runAppsScript(token) {
   if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/s8-issue.png', fullPage: true });
   await itD.locator('button.deliver').click();
   ok((await itD.locator('.field-error').textContent()).includes('發放方式'), 'requires delivery method');
+  ok(await itD.locator('select.method').getAttribute('aria-invalid') === 'true' &&
+     await itD.locator('select.method').evaluate(s => s.nextElementSibling.nextElementSibling.classList.contains('field-error') && s.getAttribute('aria-describedby') === s.nextElementSibling.nextElementSibling.id) &&
+     (await itD.locator('.issue-form label').first().textContent()).includes('*'),
+     'delivery method: marked required, error right under the select and linked to it');
   ok(JSON.stringify(await itD.locator('select.method option').evaluateAll(os => os.map(o => o.value).filter(Boolean))) === '["LINE","紙本或實體","其他"]',
      'delivery methods are LINE / 紙本或實體 / 其他');
   ok((await itD.locator('.note-label').textContent()).includes('選填'), 'note field is optional');
@@ -990,6 +999,19 @@ function runAppsScript(token) {
   ok((await pool.query(`select count(*)::int n from public.notifications n join public.requests r on r.id=n.request_id where r.items like 'RV-0001%' and n.kind='已發放'`)).rows[0].n === 1, 'applicant notification queued');
   await pg.waitForFunction(() => !document.querySelector('.issue-item'));
   ok(await pg.locator('#issue-count').isHidden(), 'list empty, badge cleared');
+  ok(await pg.locator('#issue-message.success').isVisible(), 'issue: the success message stays when the list empties');
+  await pg.click('#issue-refresh');
+  await pg.waitForSelector('#issue-message.empty-state');
+  ok(await pg.textContent('#issue-message .empty-title') === '目前沒有待發放的申請', 'issue: 重新整理 after a success message shows the empty state');
+  // 讀取失敗：錯誤訊息旁有「再試一次」，按了重新讀取
+  global.LIST_FAIL = 1;
+  await pg.click('#issue-refresh');
+  await pg.waitForSelector('#issue-message.load-error .message-link');
+  ok((await pg.textContent('#issue-message .message-text')).startsWith('無法載入') && await pg.textContent('#issue-message .message-link') === '再試一次',
+     'issue: a load error offers 再試一次');
+  await pg.click('#issue-message .message-link');
+  await pg.waitForSelector('#issue-message.empty-state');
+  ok(true, 'issue: 再試一次 reloads the list');
   await pg.context().close();
 
   // 兩位文管同時開著同一張：後按的人看到錯誤

@@ -361,8 +361,8 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
   border: 1px solid transparent; border-radius: var(--r-md); background: var(--danger); color: #fff;
   font-size: var(--fs-body-md); font-weight: 600; letter-spacing: 0.02em;
 }
-:root[data-theme="dark"] .danger-solid { color: #2b0f0d; }
-@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .danger-solid { color: #2b0f0d; } }
+:root[data-theme="dark"] .danger-solid { color: var(--bg); }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .danger-solid { color: var(--bg); } }
 .sheet-open, .sheet-open body { overflow: hidden; }
 @media (min-width: 720px) {
   .sheet-backdrop { align-items: center; padding: 24px; }

@@ -82,7 +82,7 @@
     row(dl, "外發對象／備註", r.external_note);
     if (r.status === "核發主管簽核中") {
       var who = r.stage1_by_profile ? r.stage1_by_profile.display_name : "";
-      row(dl, "第一關", r.stage1_result + (who ? "（" + who + "）" : ""));
+      row(dl, "部門主管", r.stage1_result + (who ? "（" + who + "）" : ""));
     }
     var more = C.el("div", "card-detail");
     more.appendChild(dl);
@@ -165,7 +165,11 @@
   async function load() {
     if (!canReview()) return;
     refreshBtn.disabled = true;
-    if (!listEl.children.length) C.showMessage(msgEl, "info loading", "載入中…");
+    // 第一次載入（清單是空的）：先放骨架
+    if (!listEl.children.length) {
+      C.clearLoadMessage(msgEl);
+      C.listLoading(listEl, true);
+    }
     try {
       var queries = [];
       if (ctx.managedDepartmentIds.length) {
@@ -181,25 +185,26 @@
       var results = await Promise.all(queries);
       var rows = [];
       for (var i = 0; i < results.length; i++) {
-        if (results[i].error) { C.showMessage(msgEl, "error", "無法載入：" + C.describeError(results[i].error)); return; }
+        if (results[i].error) { C.showRetry(msgEl, "無法載入：" + C.describeError(results[i].error), load); return; }
         rows = rows.concat(results[i].data);
       }
       rows.sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; });
       listEl.replaceChildren();
       setCount(rows.length);
       if (!rows.length) {
-        if (!msgEl.classList.contains("success")) C.showEmpty(msgEl, "目前沒有待簽核的申請", "有新的申請時，會用 LINE 通知你。");
+        if (!C.showsActionResult(msgEl)) C.showEmpty(msgEl, "目前沒有待簽核的申請", "有新的申請時，會用 LINE 通知你。");
         return;
       }
-      if (msgEl.classList.contains("info") || msgEl.classList.contains("empty-state")) C.hideMessage(msgEl);
+      C.clearLoadMessage(msgEl);
       // 依急迫度排序：需要日期已到／快到 → 等超過 2 天 → 等最久的
       rows.map(function (r) { return renderItem(r); })
         .sort(function (a, b) { return C.compareUrgency(a.urgency, b.urgency); })
         .forEach(function (li) { listEl.appendChild(li); });
       C.revealDoc("review", listEl, msgEl);
     } catch (err) {
-      C.showMessage(msgEl, "error", "無法載入：" + C.describeError(err));
+      C.showRetry(msgEl, "無法載入：" + C.describeError(err), load);
     } finally {
+      C.listLoading(listEl, false);
       refreshBtn.disabled = false;
     }
   }

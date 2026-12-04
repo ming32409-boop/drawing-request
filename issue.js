@@ -124,8 +124,8 @@
     row(dl, "外發對象／備註", r.external_note);
     var s1 = r.stage1_by_profile ? r.stage1_by_profile.display_name : "";
     var s2 = r.stage2_by_profile ? r.stage2_by_profile.display_name : "";
-    row(dl, "第一關", r.stage1_result + (s1 ? "（" + s1 + "）" : ""));
-    row(dl, "第二關", "已核准" + (s2 ? "（" + s2 + "，" + C.formatTime(r.stage2_at) + "）" : ""));
+    row(dl, "部門主管", r.stage1_result + (s1 ? "（" + s1 + "）" : ""));
+    row(dl, "核發主管", "已核准" + (s2 ? "（" + s2 + "，" + C.formatTime(r.stage2_at) + "）" : ""));
     var more = C.el("div", "card-detail");
     more.appendChild(dl);
     more.appendChild(C.itemTable(r));
@@ -136,10 +136,15 @@
 
     var form = C.el("div", "issue-form");
     var selId = "method-" + r.id;
-    var label = C.el("label", null, "發放方式");
+    // 發放方式：必填，和申請表一樣在標籤後面標紅色星號
+    var label = C.el("label", null, "發放方式 ");
+    var star = C.el("span", "req", "*");
+    star.setAttribute("aria-hidden", "true");
+    label.appendChild(star);
     label.setAttribute("for", selId);
     var sel = C.el("select", "method");
     sel.id = selId;
+    sel.setAttribute("aria-required", "true");
     var blank = C.el("option", null, "請選擇");
     blank.value = "";
     sel.appendChild(blank);
@@ -161,31 +166,44 @@
     var noteHint = C.el("p", "hint-text note-hint");
     noteLabel.appendChild(document.createTextNode("連結／備註 "));
     noteLabel.appendChild(C.el("span", "sub", "選填"));
-    noteInput.placeholder = "例如：已用 LINE 傳給申請人、放在開發部櫃台";
+    noteInput.placeholder = "例如：放在開發部櫃台";
     noteHint.textContent = "會一起用 LINE 通知申請人，也會顯示在「我的申請」。";
+    // 發放方式的錯誤緊接在選單下面，報讀器也會一起念
     var err = C.el("p", "field-error");
+    err.id = "method-err-" + r.id;
+    sel.setAttribute("aria-describedby", err.id);
+    other.setAttribute("aria-describedby", err.id);
     var btn = C.el("button", "primary deliver", "確認已發放");
     btn.type = "button";
     form.appendChild(label);
     form.appendChild(sel);
     form.appendChild(other);
+    form.appendChild(err);
     form.appendChild(noteLabel);
     form.appendChild(noteInput);
     form.appendChild(noteHint);
-    form.appendChild(err);
     form.appendChild(btn);
     box.appendChild(form);
 
+    function clearErr() {
+      err.textContent = "";
+      [sel, other].forEach(function (x) { x.classList.remove("invalid"); x.removeAttribute("aria-invalid"); });
+    }
+    function showErr(field, text) {
+      err.textContent = text;
+      field.classList.add("invalid");
+      field.setAttribute("aria-invalid", "true");
+      field.focus();
+    }
     sel.addEventListener("change", function () {
       other.hidden = sel.value !== "其他";
-      err.textContent = "";
+      clearErr();
     });
-    other.addEventListener("input", function () { err.textContent = ""; });
-    noteInput.addEventListener("input", function () { err.textContent = ""; noteInput.classList.remove("invalid"); });
+    other.addEventListener("input", clearErr);
     btn.addEventListener("click", async function () {
-      if (!sel.value) { err.textContent = "請選擇發放方式。"; sel.focus(); return; }
+      if (!sel.value) { showErr(sel, "請選擇發放方式。"); return; }
       var note = other.value.trim();
-      if (sel.value === "其他" && !note) { err.textContent = "選「其他」時請說明發放方式。"; other.focus(); return; }
+      if (sel.value === "其他" && !note) { showErr(other, "選「其他」時請說明發放方式。"); return; }
       var link = noteInput.value.trim();
       var byOther = r.claimed_by && r.claimed_by !== ctx.profile.id;
       var claimer = r.claimed_by_profile ? r.claimed_by_profile.display_name : "其他文管";
@@ -203,28 +221,33 @@
   async function load() {
     if (!canIssue()) return;
     refreshBtn.disabled = true;
-    if (!listEl.children.length) C.showMessage(msgEl, "info loading", "載入中…");
+    // 第一次載入（清單是空的）：先放骨架
+    if (!listEl.children.length) {
+      C.clearLoadMessage(msgEl);
+      C.listLoading(listEl, true);
+    }
     try {
       var res = await ctx.client.from("requests").select(FIELDS)
         .eq("status", "待文管發放")
         .order("created_at", { ascending: true }).limit(100);
-      if (res.error) { C.showMessage(msgEl, "error", "無法載入：" + C.describeError(res.error)); return; }
+      if (res.error) { C.showRetry(msgEl, "無法載入：" + C.describeError(res.error), load); return; }
       listEl.replaceChildren();
       setCount(res.data.length);
       if (!res.data.length) {
-        if (!msgEl.classList.contains("success") && !msgEl.classList.contains("error")) {
+        if (!C.showsActionResult(msgEl)) {
           C.showEmpty(msgEl, "目前沒有待發放的申請", "主管核准後，會用 LINE 通知你備檔發放。");
         }
         return;
       }
-      if (msgEl.classList.contains("info") || msgEl.classList.contains("empty-state")) C.hideMessage(msgEl);
+      C.clearLoadMessage(msgEl);
       res.data.map(function (r) { return renderItem(r); })
         .sort(function (a, b) { return C.compareUrgency(a.urgency, b.urgency); })
         .forEach(function (li) { listEl.appendChild(li); });
       C.revealDoc("issue", listEl, msgEl);
     } catch (err) {
-      C.showMessage(msgEl, "error", "無法載入：" + C.describeError(err));
+      C.showRetry(msgEl, "無法載入：" + C.describeError(err), load);
     } finally {
+      C.listLoading(listEl, false);
       refreshBtn.disabled = false;
     }
   }

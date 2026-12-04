@@ -662,8 +662,8 @@ label, legend {
   content: ""; width: 12px; height: 12px; flex: none; background-color: currentColor;
   -webkit-mask: var(--i-cube) center / contain no-repeat; mask: var(--i-cube) center / contain no-repeat;
 }
-:root[data-theme="dark"] .source-badge { color: #2b0f0d; }
-@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .source-badge { color: #2b0f0d; } }
+:root[data-theme="dark"] .source-badge { color: var(--bg); }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .source-badge { color: var(--bg); } }
 .request-item.has-source { box-shadow: inset 3px 0 0 var(--danger), var(--shadow-card); }
 .source-alert {
   --icon: var(--i-alert);

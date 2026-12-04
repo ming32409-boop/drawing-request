@@ -8,6 +8,8 @@
 
   function el(tag, cls, text) { return C.el(tag, cls, text); }
 
+  var recent = {};   // 品號 → 我 30 天內申請過的那張單 { doc, at, status }
+
   function cards() { return Array.prototype.slice.call(list.querySelectorAll(":scope > .item-card")); }
 
   // ---------- 一筆產品的卡片 ----------
@@ -26,6 +28,10 @@
     head.appendChild(src);
     head.appendChild(remove);
     li.appendChild(head);
+    // 30 天內自己申請過同一個品號：提醒一下（不擋送出）
+    var dup = el("p", "item-dup");
+    dup.hidden = true;
+    li.appendChild(dup);
 
     // 從主檔選好之後：收成一行摘要（品號＋品名），按「修改」再展開
     var pickBox = el("div", "item-pick");
@@ -67,6 +73,10 @@
     var manualBtn = el("button", "item-manual", "找不到？手動輸入");
     manualBtn.type = "button";
     li.appendChild(manualBtn);
+    // 手動輸入時搜尋框先收起來，想改回從主檔帶入再展開
+    var useSearchBtn = el("button", "item-use-search", "改用搜尋帶入");
+    useSearchBtn.type = "button";
+    li.appendChild(useSearchBtn);
     var fields = el("div", "item-fields");
     li.appendChild(fields);
 
@@ -105,11 +115,12 @@
     showNote(Boolean(item.note));
     noteBtn.addEventListener("click", function () { showNote(true); note.focus(); });
 
-    // 卡片狀態：search＝只有搜尋框；pick＝主檔摘要；manual＝搜尋＋編碼／品名欄位
-    function setMode(m) {
+    // 卡片狀態：search＝只有搜尋框；pick＝主檔摘要；manual＝編碼／品名欄位（搜尋框收起，按「改用搜尋帶入」或「修改」才展開）
+    function setMode(m, searchOpen) {
       li.mode = m;
       pickBox.hidden = m !== "pick";
-      combo.hidden = m === "pick";
+      combo.hidden = m === "pick" || (m === "manual" && !searchOpen);
+      useSearchBtn.hidden = m !== "manual" || Boolean(searchOpen);
       manualBtn.hidden = m !== "search";
       fields.hidden = m !== "manual";
       if (m === "pick") {
@@ -120,7 +131,8 @@
     }
     li.setMode = setMode;
     manualBtn.addEventListener("click", function () { setMode("manual"); code.focus(); });
-    editBtn.addEventListener("click", function () { setMode("manual"); search.focus(); });
+    editBtn.addEventListener("click", function () { setMode("manual", true); search.focus(); });
+    useSearchBtn.addEventListener("click", function () { setMode("manual", true); search.focus(); });
     setMode(item.fromMaster && item.code ? "pick" : (item.code || item.name ? "manual" : "search"));
 
     function updateSource() {
@@ -129,6 +141,18 @@
       var master = li.picked && v === li.picked;
       src.textContent = master ? "產品主檔" : "手動輸入";
       src.className = "item-src " + (master ? "is-master" : "is-manual");
+      updateDup();
+    }
+    function updateDup() {
+      var hit = recent[code.value.trim()];
+      dup.hidden = !hit;
+      dup.replaceChildren();
+      if (!hit) return;
+      dup.appendChild(document.createTextNode("你 " + C.formatTime(hit.at).slice(5, 10) + " 申請過這個品號（" + hit.doc + "，" + hit.status + "）。確定要再申請一次嗎？"));
+      var go = el("a", "item-dup-link", "查看那張單");
+      go.href = "#mine";
+      go.addEventListener("click", function () { C.setPendingDoc("mine", hit.doc); });
+      dup.appendChild(go);
     }
     li.updateSource = updateSource;
     code.addEventListener("input", function () { updateSource(); clearErr(li, "code"); });
@@ -362,6 +386,11 @@
     renumber();
   }
   function reset() { setItems([]); }
+  // 我最近申請過的品號（form.js 載入後傳進來）；每張卡片的提醒跟著更新
+  function setRecent(map) {
+    recent = map || {};
+    cards().forEach(function (li) { li.updateSource(); });
+  }
 
   // 檢查每一筆；錯誤寫在該欄下方。回傳 { items: 要送出的清單, count: 錯誤數, first: 第一個有錯的欄位 }
   function validate() {
@@ -428,5 +457,5 @@
     });
   }
 
-  window.ItemEditor = { init: init, getItems: getItems, setItems: setItems, reset: reset, validate: validate, fromRequest: fromRequest, MAX: MAX };
+  window.ItemEditor = { init: init, getItems: getItems, setItems: setItems, reset: reset, validate: validate, setRecent: setRecent, fromRequest: fromRequest, MAX: MAX };
 })();

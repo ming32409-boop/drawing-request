@@ -437,6 +437,14 @@ function runAppsScript(token) {
   ok((await cardErr(0)).includes('請填寫產品編碼') && (await cardErr(1)).includes('請填寫品名') && (await cardErr(3)).includes('與第 3 筆的產品編碼相同') &&
      (await cardErr(2)) === '' && (await cardErr(4)) === '', 'item errors shown on each item (exact duplicates only)');
   ok((await p.textContent('[data-for=items]')).includes('3 個地方') && calls.filter(c => c.includes('rpc/submit')).length === nRpc, 'no RPC when items are invalid');
+  // 錯誤清單：列出要修正的欄位，點了跳過去並把游標放進去
+  ok((await p.textContent('#form-message .error-summary-title')).includes('1 個地方') &&
+     (await p.locator('#form-message .error-summary .error-jump').allTextContents()).join() === '產品明細', 'error summary lists the fields to fix');
+  await p.locator('#form-message .error-jump').click();
+  ok(await p.locator('#item-list .item-card').first().locator('.item-code').evaluate(e => e === document.activeElement), 'error summary: tapping a field jumps to it');
+  if (process.env.SHOT_DIR) await p.locator('.form-actions').screenshot({ path: process.env.SHOT_DIR + '/e-error-summary.png' });
+  await p.locator('#item-list .item-card').first().locator('.item-code').fill('AB-0');
+  ok(await p.locator('#form-message').isHidden(), 'error summary: closes once the listed field is being fixed');
   if (process.env.SHOT_DIR) await p.locator('.items-field').screenshot({ path: process.env.SHOT_DIR + '/d-item-error.png' });
   // 最多 10 筆
   for (let k = await p.locator('#item-list .item-card').count(); k < 10; k++) await p.click('#item-add');
@@ -502,6 +510,10 @@ function runAppsScript(token) {
   await card1.locator('.combo-manual').click();
   ok(await card1.locator('.combo-list').isHidden() && await card1.locator('.item-code').evaluate(e => e === document.activeElement),
      '手動輸入 in the no-match list shows the fields and focuses 產品編碼');
+  ok(await card1.locator('.item-search').isHidden() && await card1.locator('.item-use-search').isVisible(), 'manual entry: the search box is collapsed');
+  await card1.locator('.item-use-search').click();
+  ok(await card1.locator('.item-search').isVisible() && await card1.locator('.item-use-search').isHidden() &&
+     await card1.locator('.item-search').evaluate(e => e === document.activeElement), 'manual entry: 改用搜尋帶入 opens the search again');
   await card1.locator('.item-add-note').click();
   await card1.locator('.item-code').fill('NEW-0001');
   await card1.locator('.item-name').fill('示範新零件（尚未建檔）');
@@ -527,6 +539,9 @@ function runAppsScript(token) {
   const msg = await p.textContent('#form-message');
   const doc1 = (msg.match(/DOC-\d{8}-\d{3}/) || [])[0];
   ok(!!doc1, 'submits and shows doc number: ' + msg);
+  const extSheet = (await p.evaluate(() => window.__sheetLog)).find(m => m.includes('公司以外'));
+  ok(extSheet && extSheet.includes('用途：提供給客戶（外部）') && extSheet.includes('AB-CD-123456-1') && extSheet.includes('給誰／原因：示範客戶（虛構）'),
+     'external request: summary confirmed before submit');
   ok(await p.getAttribute('#form-message .message-link', 'href') === '#mine', 'success message links to 我的申請');
   ok((await p.getAttribute('#submit-btn', 'class')).includes('is-sent') && (await p.textContent('#submit-btn')) === '已送出', 'submit button shows sent state');
   await p.waitForFunction(() => document.getElementById('submit-btn').textContent === '送出申請');
@@ -543,6 +558,17 @@ function runAppsScript(token) {
   ok(its.length === 2 && its[0].code === 'AB-CD-123456-1' && its[0].from_master && its[1].code === 'NEW-0001' && !its[1].from_master && its[1].note === '第一次打樣',
      'items stored one by one with master flag and note');
   ok(await p.locator('#item-list .item-card').count() === 1 && await p.locator('#item-list .item-code').inputValue() === '' && !(await p.isChecked('input[value="圖面"]')), 'form resets after submit');
+  // 30 天內自己申請過同一個品號：提醒（不擋）並可跳到那張單
+  const dupCard = p.locator('#item-list .item-card').first();
+  await dupCard.locator('.item-manual').click();
+  await dupCard.locator('.item-code').fill('AB-CD-123456-1');
+  await dupCard.locator('.item-dup').waitFor();
+  ok((await dupCard.locator('.item-dup').textContent()).includes(doc1) && (await dupCard.locator('.item-dup').textContent()).includes('申請過這個品號'),
+     'duplicate: a code I requested within 30 days shows a reminder');
+  if (process.env.SHOT_DIR) await dupCard.screenshot({ path: process.env.SHOT_DIR + '/e-dup.png' });
+  await dupCard.locator('.item-code').fill('AB-CD-999');
+  ok(await dupCard.locator('.item-dup').isHidden(), 'duplicate: reminder goes away for another code');
+  await p.evaluate(() => window.ItemEditor.reset());
   const qcId = String((await pool.query("select id from public.departments where name = '品管課'")).rows[0].id);
   ok(await p.inputValue('#department') === qcId, 'remembers last department after submit');
   // 草稿：填到一半關掉，重新開啟會還原；按「清除重填」清空但保留部門

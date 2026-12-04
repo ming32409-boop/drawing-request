@@ -140,6 +140,9 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 h1, h2, h3, p { margin: 0; }
+p { text-wrap: pretty; }   /* 段落最後一行不要只剩一兩個字 */
+::selection { background: color-mix(in srgb, var(--primary) 22%, transparent); }
+input, textarea { caret-color: var(--primary); }
 .mono { font-family: var(--mono); }
 
 /* 用 mask 畫的圖示：顏色跟著文字 */
@@ -151,6 +154,7 @@ h1, h2, h3, p { margin: 0; }
 /* ---------- 進場動畫（短、只動 opacity 與 transform） ---------- */
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes skel { 50% { opacity: 0.5; } }   /* 讀取中的灰色區塊（申請頁與管理看板共用） */
 .rise { animation: rise 0.4s var(--ease) both; }
 
 /* ---------- 面板：白底、1px 細線、14px 圓角 ---------- */
@@ -202,13 +206,6 @@ h1, h2, h3, p { margin: 0; }
   .pill-link .pill-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 
-/* ---------- 標題上方的小字（細線＋等寬字） ---------- */
-.eyebrow {
-  display: inline-flex; align-items: center; gap: 8px; margin-bottom: 10px;
-  font-family: var(--mono); font-size: var(--fs-overline); font-weight: 500; letter-spacing: 0.02em;
-  color: var(--ink-3);
-}
-.eyebrow::before { content: ""; width: 16px; height: 1px; background: currentColor; }
 .page-head h2 { font-size: var(--fs-title); font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
 .lead { margin-top: 8px; color: var(--ink-2); font-size: var(--fs-body-md); max-width: 36em; }
 
@@ -348,7 +345,7 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
 }
 .sheet {
   width: 100%; max-width: 520px; padding: 22px 20px calc(18px + env(safe-area-inset-bottom));
-  background: var(--surface); border-radius: 18px 18px 0 0; box-shadow: var(--shadow-pop);
+  background: var(--surface); border-radius: var(--r-lg) var(--r-lg) 0 0; box-shadow: var(--shadow-pop);
   animation: sheet-up 0.28s var(--ease) both;
 }
 @keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }

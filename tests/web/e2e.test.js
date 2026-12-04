@@ -107,6 +107,10 @@ async function api(route) {
   const uid = subOf(q.headers()['authorization']);
   calls.push(q.method() + ' ' + u.pathname);
   try {
+    // 模擬變慢或失敗一次：global.SLOW(u) 回傳要延遲的毫秒數；global.FAIL_ONCE(u) 為 true 時回 500（只一次）
+    const slow = global.SLOW && global.SLOW(u);
+    if (slow) await new Promise(r => setTimeout(r, slow));
+    if (global.FAIL_ONCE && global.FAIL_ONCE(u)) { global.FAIL_ONCE = null; return reply({ message: 'simulated failure', code: 'XX000' }, 500); }
     if (u.pathname === '/functions/v1/line-notify') {
       // 管理看板查詢 LINE 用量（假資料，可由 global.QUOTA／QUOTA_FAIL 控制）
       if ((q.postData() || '').includes('"quota"')) {
@@ -754,6 +758,8 @@ function runAppsScript(token) {
   ok(notifyCalls > nPending && (await p2.textContent('#pending-hint')).includes('已用 LINE 通知管理員'), 'pending screen triggers admin notification');
   ok(await p2.locator('#tabs').isHidden() && await p2.locator('#view-new').isHidden(), 'inactive user: no tabs/form');
   ok(await p2.locator('.welcome-title').isVisible() && await p2.locator('#pending-hint').isVisible(), 'inactive user sees welcome screen with pending hint');
+  ok(await p2.locator('#status').isHidden() && (await p2.textContent('#pending-hint .pending-title')) === '帳號已建立，等管理員開通',
+     'pending screen: one message, no duplicate 登入成功 box');
   ok(await p2.locator('#install-open').isHidden() && await p2.locator('#report-open').isVisible(), 'inactive user: no 加到手機主畫面, 回報問題 still available');
   if (process.env.SHOT_DIR) await p2.screenshot({ path: process.env.SHOT_DIR + '/e-pending.png' });
   await b2.close();
@@ -1153,7 +1159,9 @@ function runAppsScript(token) {
 
   ok(await pg.locator('#tiles .tile').first().locator('.unit').count() === 0 && (await pg.locator('#tiles .tile .unit').allTextContents()).join('|').includes('%'), 'tile units: plain counts have no unit, percentages do');
   ok(await pg.locator('#speed .hbar').count() === 3 && await pg.locator('#speed .tag').count() === 1, 'speed: 3 stages, one marked 最久');
-  ok((await pg.locator('#speed .hbar', { hasText: '第二關' }).locator('.tag').count()) === 1, 'stage2 (8h) is the slowest');
+  ok((await pg.locator('#speed .hbar', { hasText: '核發主管' }).locator('.tag').count()) === 1, 'stage2 (8h) is the slowest');
+  { const t = await pg.evaluate(() => ['speed', 'pending', 'tiles', 'reject-summary'].map(id => document.getElementById(id).textContent).join('|'));
+    ok(t.includes('部門主管') && t.includes('核發主管') && !t.includes('第一關') && !t.includes('第二關'), 'dashboard: stage names match the progress bar'); }
   ok((await pg.textContent('#top-items')).includes('HP-9') && (await pg.textContent('#top-items')).includes('HP-0'), 'top items lists part numbers');
   ok((await pg.textContent('#external-targets')).includes('示範客戶B'), 'external targets listed');
   ok((await pg.textContent('#reject-reasons')).includes('資料不足（測試）'), 'reject reasons listed');
@@ -1172,6 +1180,25 @@ function runAppsScript(token) {
   await pg.waitForFunction(() => document.querySelectorAll('#monthly .col').length === 1);
   ok(await pg.inputValue('#from') !== '' && await pg.locator('#monthly .col').count() === 1, 'preset 本月 refilters');
   ok(await pg.getAttribute('#filters [data-preset=month]', 'aria-pressed') === 'true' && await pg.locator('#apply-btn').isHidden(), 'preset button shows as selected');
+  ok(await pg.locator('#dash .eyebrow').count() === 0 && !(await pg.getAttribute('#dash', 'class') || '').includes('first-load'), 'dashboard: no eyebrow above the title; first-load placeholders gone');
+  let nSlow = 0;
+  global.SLOW = u => u.pathname === '/rest/v1/rpc/dashboard_data' ? (nSlow++ === 0 ? 1500 : 1) : 0;
+  await pg.click('#filters [data-preset=all]');   // 這次比較慢
+  ok(await pg.getAttribute('#dash', 'aria-busy') === 'true', 'dashboard: marked busy while loading');
+  await pg.click('#filters [data-preset=month]');
+  await pg.waitForFunction(() => !document.getElementById('dash').hasAttribute('aria-busy'));
+  await pg.waitForTimeout(1700);
+  global.SLOW = null;
+  ok(await pg.locator('#monthly .col').count() === 1 && await pg.getAttribute('#dash', 'aria-busy') === null,
+     'dashboard: a slower earlier response does not overwrite the latest filter');
+  global.FAIL_ONCE = u => u.pathname === '/rest/v1/rpc/dashboard_data';
+  await pg.click('#filters [data-preset="3m"]');
+  await pg.waitForSelector('#dash-message.load-error .message-link');
+  ok((await pg.textContent('#dash-message .message-text')).startsWith('無法載入看板') && await pg.getAttribute('#dash', 'aria-busy') === null,
+     'dashboard: a load error offers 再試一次');
+  await pg.click('#dash-message .message-link');
+  await pg.waitForFunction(() => document.querySelectorAll('#monthly .col').length === 3 && document.getElementById('dash-message').hidden);
+  ok(true, 'dashboard: 再試一次 reloads');
 
   // 匯出
   await pg.click('#filters [data-preset=all]');
@@ -1275,6 +1302,27 @@ function runAppsScript(token) {
   await ps.press('#search-q', 'Enter');
   await ps.waitForSelector('#search-message.empty-state');
   ok((await ps.textContent('#search-message')).includes('找不到'), 'empty search result explained');
+  // 查詢失敗：上一個條件的結果先清掉（以免誤以為是這次的結果），旁邊有「再試一次」
+  await ps.fill('#search-q', someDoc);
+  await ps.click('#view-search .status-filter button[data-status=""]');
+  await ps.waitForFunction(d => document.querySelectorAll('#search-list .request-item').length === 1 && document.querySelector('#search-list .request-item').dataset.doc === d, someDoc);
+  global.FAIL_ONCE = u => u.pathname === '/rest/v1/rpc/search_requests';
+  await ps.press('#search-q', 'Enter');
+  await ps.waitForSelector('#search-message.load-error .message-link');
+  ok((await ps.textContent('#search-message .message-text')).startsWith('無法查詢') && await ps.locator('#search-list .request-item').count() === 0 &&
+     await ps.textContent('#search-count') === '' && await ps.locator('#search-more').isHidden(), 'search: a failed search clears old results and offers 再試一次');
+  global.SLOW = u => u.pathname === '/rest/v1/rpc/search_requests' ? 800 : 0;
+  await ps.click('#search-message .message-link');
+  ok(await ps.locator('#view-search .skel-list').count() === 1 && await ps.locator('#search-message').isHidden(), 'search: an empty list shows a skeleton while searching');
+  await ps.waitForFunction(d => document.querySelectorAll('#search-list .request-item').length === 1 && document.querySelector('#search-list .request-item').dataset.doc === d, someDoc);
+  ok(await ps.locator('#view-search .skel-list').count() === 0, 'search: 再試一次 runs the search again');
+  await ps.fill('#search-q', '');
+  await ps.press('#search-q', 'Enter');
+  ok(await ps.getAttribute('#search-list', 'aria-busy') === 'true' && await ps.locator('#search-message').isHidden() && await ps.locator('#search-list .request-item').count() === 1,
+     'search: old results stay (dimmed) while searching, no 查詢中 message');
+  await ps.waitForFunction(() => !document.getElementById('search-list').hasAttribute('aria-busy') && document.querySelectorAll('#search-list .request-item').length > 1);
+  global.SLOW = null;
+  ok(await ps.locator('#search-list .item-time').first().evaluate(e => getComputedStyle(e).whiteSpace) === 'nowrap', 'search card: date and time stay on one line');
   if (process.env.SHOT_DIR) { await ps.fill('#search-q', ''); await ps.click('#view-search .status-filter button[data-status=""]'); await ps.waitForSelector('#search-list .request-item'); await ps.screenshot({ path: process.env.SHOT_DIR + '/search.png', fullPage: true }); }
   await ps.context().close();
   // 核發主管：查得到全部
@@ -1320,6 +1368,13 @@ function runAppsScript(token) {
   const pa = await openAs(ADM, PAGE + '?tab=admin');
   await pa.waitForSelector('#view-admin:not([hidden]) .pending-row');
   ok(await pa.textContent('#admin-count') === '2' && await pa.locator('.pending-row').count() === 2, 'admin sees pending accounts with count badge');
+  global.FAIL_ONCE = u => u.pathname === '/rest/v1/profiles' && !u.searchParams.get('id');
+  await pa.click('#admin-refresh');
+  await pa.waitForSelector('#admin-message.load-error .message-link');
+  ok((await pa.textContent('#admin-message .message-text')).startsWith('無法載入'), 'admin: a load error offers 再試一次');
+  await pa.click('#admin-message .message-link');
+  await pa.waitForSelector('#admin-message', { state: 'hidden' });
+  ok(await pa.locator('.pending-row').count() === 2, 'admin: 再試一次 reloads');
   // 一鍵啟用：通知本人，並自動展開角色設定
   const nAct = notifyCalls;
   await pa.click(`.pending-row[data-id="${NEWBIE}"] button.activate`);
@@ -1731,6 +1786,12 @@ function runAppsScript(token) {
       if (view === 'new' && w >= 360) {   // 需要日期的快速選排成一列
         ok(await p.evaluate(() => new Set([...document.querySelectorAll('#need-date-chips button')].map(x => Math.round(x.getBoundingClientRect().top))).size === 1),
            `rwd ${w}px: need-date chips fit on one row`);
+      }
+      if (view === 'search') {   // 搜尋框的提示字在每種寬度都看得完
+        ok(await p.evaluate(() => { const i = document.getElementById('search-q'), cs = getComputedStyle(i);
+          const c = document.createElement('canvas').getContext('2d'); c.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+          return c.measureText(i.placeholder).width <= i.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); }),
+           `rwd ${w}px: search placeholder fits`);
       }
       if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/rwd-${view}-${w}.png`, fullPage: true });
       await p.context().close();

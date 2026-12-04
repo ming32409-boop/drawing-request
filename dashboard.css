@@ -3,6 +3,17 @@
 .dash-main { max-width: calc(var(--page-max) + 32px); margin: 0 auto; padding: 28px 16px calc(80px + env(safe-area-inset-bottom)); }
 .dash-main > .message { max-width: 520px; margin: 24px auto; }
 
+/* ---------- 讀取中 ---------- */
+/* 每個看板第一次讀取：空的數字區與圖表先放灰色區塊 */
+#dash.first-load .tiles:empty, #dash.first-load .panel > div:empty {
+  min-height: 96px; border-radius: var(--r-md); background: var(--surface-3); animation: skel 1.4s ease-in-out infinite;
+}
+#dash.first-load .tiles:empty { min-height: 240px; border-radius: var(--r-lg); }
+/* 換期間：舊圖表先變淡（超過 0.2 秒才變，讀得快就不閃） */
+#req-view, #dev-view { transition: opacity 0.15s var(--ease); }
+#dash[aria-busy="true"]:not(.first-load) :is(#req-view, #dev-view) { opacity: 0.5; transition-delay: 0.2s; }
+@media (prefers-reduced-motion: reduce) { #dash.first-load .tiles:empty, #dash.first-load .panel > div:empty { animation: none; } }
+
 /* ---------- 標題與篩選 ---------- */
 .dash-head { display: flex; flex-direction: column; gap: 20px; margin-bottom: 24px; }
 .dash-head .page-head { animation: rise 0.4s var(--ease) both; }
@@ -18,7 +29,7 @@
 .seg::-webkit-scrollbar { display: none; }
 .seg button {
   flex: none; border: 0; background: transparent; color: var(--ink-3); white-space: nowrap;
-  min-height: 36px; padding: 0 13px; border-radius: 7px; font-size: var(--fs-label); font-weight: 500;
+  min-height: 36px; padding: 0 13px; border-radius: calc(var(--r-md) - 3px); font-size: var(--fs-label); font-weight: 500;
   transition: background-color 0.2s var(--ease), color 0.2s var(--ease), box-shadow 0.2s var(--ease);
 }
 .seg button:hover { color: var(--ink); }
@@ -68,11 +79,11 @@
 .tile:nth-child(6) { animation-delay: 0.15s; } .tile:nth-child(7) { animation-delay: 0.18s; }
 .tile .label { font-size: var(--fs-small); font-weight: 500; color: var(--ink-2); }
 .tile .value {
-  margin-top: 8px; font-size: 1.75rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1;
+  margin-top: 8px; font-size: var(--fs-title); font-weight: 600; letter-spacing: -0.02em; line-height: 1.1;
   font-variant-numeric: proportional-nums;      /* 單獨的大數字用比例數字，看起來比較緊實 */
 }
 .tile .unit { margin-left: 3px; font-size: var(--fs-label); font-weight: 500; letter-spacing: 0; color: var(--ink-3); }
-.tile .hint { margin-top: 6px; font-size: var(--fs-label-sm); color: var(--ink-3); line-height: 1.45; }
+.tile .hint { margin-top: 6px; font-size: var(--fs-label-sm); color: var(--ink-3); line-height: 1.45; text-wrap: pretty; }
 /* 主角：申請總數（整頁唯一的大數字） */
 .tile:first-child { grid-column: 1 / -1; padding: 18px 18px 16px; }
 .tile:first-child .label { display: flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 600; }
@@ -129,7 +140,7 @@
 .hbars { display: flex; flex-direction: column; gap: 2px; }
 .hbar {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name val" "track track";
-  gap: 6px 12px; padding: 8px 10px; margin: 0 -10px; border-radius: 8px;
+  gap: 6px 12px; padding: 8px 10px; margin: 0 -10px; border-radius: var(--r-md);
   transition: background-color 0.2s var(--ease);
 }
 .hbar:hover, .hbar:focus-visible { background: var(--surface-2); }
@@ -142,7 +153,7 @@
 }
 @keyframes grow-x { from { transform: scaleX(0); } to { transform: none; } }
 .hbar .flag, .hbar .tag {
-  flex: none; padding: 0 5px; border-radius: 4px; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.04em; line-height: 18px;
+  flex: none; padding: 0 6px; border-radius: var(--r-sm); font-size: var(--fs-label-sm); font-weight: 600; letter-spacing: 0.02em; line-height: 20px;
 }
 .hbar .flag { color: var(--warn); box-shadow: inset 0 0 0 1px currentColor; }
 .hbar .tag { margin-left: 8px; background: var(--warn-bg); color: var(--warn); display: inline-block; }
@@ -162,7 +173,7 @@
 .colchart .num { font-size: var(--fs-label-sm); font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
 .col-labels { display: flex; gap: 2px; margin-top: 8px; }
 /* 月份標籤可以超出自己的欄寬（只隔幾個月標一次，不會互相重疊） */
-.col-labels span { flex: 1 1 0; display: flex; justify-content: center; font-family: var(--mono); font-size: 0.6875rem; color: var(--ink-3); min-width: 0; white-space: nowrap; }
+.col-labels span { flex: 1 1 0; display: flex; justify-content: center; font-family: var(--mono); font-size: var(--fs-label-sm); color: var(--ink-3); min-width: 0; white-space: nowrap; }
 
 /* ---------- 表格 ---------- */
 .table-scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
@@ -179,7 +190,7 @@ table.data td.part { white-space: nowrap; max-width: 14em; overflow: hidden; tex
 .table-view { margin-top: 14px; }
 .table-view summary {
   display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none;
-  min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong);
+  min-height: 32px; padding: 0 10px; border-radius: var(--r-md); border: 1px solid var(--line-strong);
   color: var(--ink-2); font-size: var(--fs-small); font-weight: 500;
   transition: background-color 0.2s var(--ease);
 }
@@ -209,7 +220,6 @@ table.data td.part { white-space: nowrap; max-width: 14em; overflow: hidden; tex
 
 @media (max-width: 520px) {
   table.data th, table.data td { padding: 9px 4px; font-size: var(--fs-small); }
-  .col-labels span { font-size: 0.625rem; }
   .item-bar { display: none; }
   table.data td.part { max-width: 10em; }
   .colchart { height: 200px; }
@@ -230,11 +240,11 @@ table.data td.part { white-space: nowrap; max-width: 14em; overflow: hidden; tex
 .meter { height: 8px; margin-top: 10px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
 .meter-fill { height: 100%; width: 0; border-radius: 4px; background: var(--primary); transition: width 0.6s var(--ease); }
 .usage-hint { margin-top: 8px; color: var(--ink-3); font-size: var(--fs-small); }
-.usage.is-warn { border-color: var(--warn-bg); box-shadow: inset 3px 0 0 var(--warn), var(--shadow-card); }
+.usage.is-warn { border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
 .usage.is-warn .meter { background: var(--warn-bg); }
 .usage.is-warn .meter-fill { background: var(--warn); }
 .usage.is-warn .usage-num, .usage.is-warn .usage-hint { color: var(--warn); }
-.usage.is-over { border-color: var(--danger-bg); box-shadow: inset 3px 0 0 var(--danger), var(--shadow-card); }
+.usage.is-over { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
 .usage.is-over .meter { background: var(--danger-bg); }
 .usage.is-over .meter-fill { background: var(--danger); }
 .usage.is-over .usage-num, .usage.is-over .usage-hint { color: var(--danger); }

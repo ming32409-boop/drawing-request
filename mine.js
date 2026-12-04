@@ -147,7 +147,9 @@
     var metaRow = C.el("div", "item-meta-row");
     var who = opts.showApplicant && r.applicant
       ? r.applicant.display_name + "（" + (r.department ? r.department.name : "") + "）・" : "";
-    metaRow.appendChild(C.el("p", "item-meta", who + r.data_types.join("、") + "・" + C.formatTime(r.created_at)));
+    var meta = C.el("p", "item-meta", who + r.data_types.join("、") + "・");
+    meta.appendChild(C.el("span", "item-time", C.formatTime(r.created_at)));   // 日期和時間不拆成兩行
+    metaRow.appendChild(meta);
     var chev = C.el("span", "chev");
     chev.setAttribute("aria-hidden", "true");
     metaRow.appendChild(chev);

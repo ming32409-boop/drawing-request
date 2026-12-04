@@ -98,7 +98,7 @@
       // 讓其他元件（加到手機主畫面）知道帳號狀態
       document.dispatchEvent(new CustomEvent("drawing:profile", { detail: me.data }));
       if (!me.data.active) {
-        C.showMessage(statusEl, "info", "登入成功：" + me.data.display_name + "（待啟用）");
+        C.hideMessage(statusEl);   // 名字已顯示在右上角，這裡只留「等開通」的說明
         document.getElementById("pending-hint").hidden = false;
         C.triggerNotify();   // 送出「新帳號待啟用」通知給系統管理員（登入時已排入待發清單）
         return;

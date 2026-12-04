@@ -18,9 +18,9 @@
   <meta name="apple-mobile-web-app-title" content="圖面申請">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <script>try{var t=localStorage.getItem("app-theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.content=t==="dark"?"#16181b":"#ffffff";});}}catch(e){}</script>
-  <link rel="stylesheet" href="theme.css?v=55">
-  <link rel="stylesheet" href="style.css?v=55">
-  <link rel="stylesheet" href="dev.css?v=55">
+  <link rel="stylesheet" href="theme.css?v=56">
+  <link rel="stylesheet" href="style.css?v=56">
+  <link rel="stylesheet" href="dev.css?v=56">
 </head>
 <body>
   <header class="app-bar">
@@ -67,9 +67,10 @@
         <p class="welcome-sub">線上申請・主管手機簽核・文管發放後 LINE 通知</p>
       </div>
       <div id="status" class="message info loading" role="status" aria-live="polite">登入中…</div>
-      <p id="pending-hint" class="hint" hidden>
-        帳號已建立，系統已用 LINE 通知管理員為你開通。開通後重新開啟本頁即可使用；超過一個工作天還沒開通，請直接聯絡管理員。
-      </p>
+      <div id="pending-hint" class="hint pending-hint" hidden>
+        <p class="pending-title">帳號已建立，等管理員開通</p>
+        <p>系統已用 LINE 通知管理員。開通後重新開啟本頁即可使用；超過一個工作天還沒開通，請直接聯絡管理員。</p>
+      </div>
       <button type="button" id="retry-btn" class="secondary" hidden>重新登入</button>
     </section>
 
@@ -251,7 +252,7 @@
       </div>
       <form id="search-form" class="search-bar" role="search" novalidate>
         <label for="search-q" class="visually-hidden">關鍵字</label>
-        <input type="text" id="search-q" placeholder="單號、品號、報告名稱、材質需求或申請人" autocomplete="off" enterkeyhint="search">
+        <input type="text" id="search-q" placeholder="單號、品號或申請人" autocomplete="off" enterkeyhint="search">
         <button type="submit" class="primary small">搜尋</button>
       </form>
       <div class="filter-row">
@@ -410,22 +411,22 @@
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
-  <script src="config.js?v=55"></script>
-  <script src="auth.js?v=55"></script>
-  <script src="common.js?v=55"></script>
-  <script src="support.js?v=55"></script>
-  <script src="items.js?v=55"></script>
-  <script src="trpicker.js?v=55"></script>
-  <script src="form.js?v=55"></script>
-  <script src="mine.js?v=55"></script>
-  <script src="review.js?v=55"></script>
-  <script src="issue.js?v=55"></script>
-  <script src="search.js?v=55"></script>
-  <script src="testreport-import.js?v=55"></script>
-  <script src="admin.js?v=55"></script>
-  <script src="devpdf.js?v=55"></script>
-  <script src="dev.js?v=55"></script>
-  <script src="app.js?v=55"></script>
-  <script src="pwa.js?v=55"></script>
+  <script src="config.js?v=56"></script>
+  <script src="auth.js?v=56"></script>
+  <script src="common.js?v=56"></script>
+  <script src="support.js?v=56"></script>
+  <script src="items.js?v=56"></script>
+  <script src="trpicker.js?v=56"></script>
+  <script src="form.js?v=56"></script>
+  <script src="mine.js?v=56"></script>
+  <script src="review.js?v=56"></script>
+  <script src="issue.js?v=56"></script>
+  <script src="search.js?v=56"></script>
+  <script src="testreport-import.js?v=56"></script>
+  <script src="admin.js?v=56"></script>
+  <script src="devpdf.js?v=56"></script>
+  <script src="dev.js?v=56"></script>
+  <script src="app.js?v=56"></script>
+  <script src="pwa.js?v=56"></script>
 </body>
 </html>

@@ -36,7 +36,11 @@
     var my = ++seq;
     if (!more) { loaded = 0; }
     moreBtn.disabled = true;
-    if (!more) C.showMessage(msgEl, "info loading", "查詢中…");
+    if (!more) {
+      // 第一次查詢（清單是空的）先放骨架；之後換條件時舊結果先變淡，查到再換掉，不會一閃一閃
+      if (!listEl.children.length) { C.clearLoadMessage(msgEl); C.listLoading(listEl, true); }
+      else listEl.setAttribute("aria-busy", "true");
+    }
     try {
       var res = await ctx.client.rpc("search_requests", {
         p_q: qEl.value.trim() || null,
@@ -46,7 +50,7 @@
         p_offset: loaded,
       });
       if (my !== seq) return;   // 使用者已經換了條件，忽略舊的結果
-      if (res.error) { C.showMessage(msgEl, "error", "無法查詢：" + C.describeError(res.error)); return; }
+      if (res.error) { failed(more, res.error); return; }
       var rows = res.data.rows || [];
       total = Number(res.data.total) || 0;
       if (!more) listEl.replaceChildren();
@@ -60,10 +64,20 @@
       if (!total) C.showEmpty(msgEl, "找不到符合的申請", "換個關鍵字，或把狀態改成「全部」試試看。");
       else C.hideMessage(msgEl);
     } catch (err) {
-      if (my === seq) C.showMessage(msgEl, "error", "無法查詢：" + C.describeError(err));
+      if (my === seq) failed(more, err);
     } finally {
-      if (my === seq) moreBtn.disabled = false;
+      if (my === seq) {
+        moreBtn.disabled = false;
+        C.listLoading(listEl, false);
+        listEl.removeAttribute("aria-busy");
+      }
     }
+  }
+
+  // 查詢失敗：上一個條件的結果先清掉（以免誤以為是這次的結果），旁邊有「再試一次」
+  function failed(more, err) {
+    if (!more) { listEl.replaceChildren(); countEl.textContent = ""; moreBtn.hidden = true; }
+    C.showRetry(msgEl, "無法查詢：" + C.describeError(err), function () { load(more); });
   }
 
   function setStatus(btn) {

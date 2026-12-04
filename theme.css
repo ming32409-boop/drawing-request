@@ -487,3 +487,18 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
 .error-detail summary { cursor: pointer; min-height: 32px; display: inline-flex; align-items: center; }
 .error-detail pre { margin: 4px 0 0; padding: 8px 10px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; background: var(--surface-2); border-radius: var(--r-sm); font-family: var(--mono); font-size: 0.75rem; white-space: pre-wrap; word-break: break-all; }
 @media (pointer: coarse) { .error-detail summary { min-height: 44px; } }
+
+/* ---------- 頁尾：外觀（跟著手機／淺色／深色） ---------- */
+.theme-pick {
+  display: inline-flex; align-items: center; gap: 2px; margin: 4px 0 6px; padding: 3px;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2);
+}
+.theme-pick-label { padding: 0 8px 0 6px; color: var(--ink-3); font-size: var(--fs-small); }
+.theme-pick button {
+  min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--r-sm); background: transparent;
+  color: var(--ink-2); font: inherit; font-size: var(--fs-small); cursor: pointer;
+}
+.theme-pick button:hover { color: var(--ink); }
+.theme-pick button[aria-checked="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--line-strong); }
+.theme-pick button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+@media (pointer: coarse) { .theme-pick button { min-height: 44px; } }

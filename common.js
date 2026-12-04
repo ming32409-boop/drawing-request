@@ -576,6 +576,41 @@
       });
     },
   };
+  // ---------- 外觀：跟著手機／淺色／深色（記在這支手機，申請頁與管理看板共用） ----------
+  function applyTheme(t) {
+    var root = document.documentElement;
+    if (t === "light" || t === "dark") root.setAttribute("data-theme", t); else root.removeAttribute("data-theme");
+    var dark = t === "dark" || (t !== "light" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
+      // 跟著手機時還原成兩個 media 條件各自的顏色
+      m.content = t === "light" || t === "dark" ? (dark ? "#16181b" : "#ffffff") : (/dark/.test(m.media) ? "#16181b" : "#ffffff");
+    });
+  }
+  document.querySelectorAll("[data-theme-pick]").forEach(function (box) {
+    var cur;
+    try { cur = localStorage.getItem("app-theme") || "auto"; } catch (e) { cur = "auto"; }
+    function mark() {
+      box.querySelectorAll("[data-theme-opt]").forEach(function (b) {
+        var on = b.getAttribute("data-theme-opt") === cur;
+        b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1;
+      });
+    }
+    function pick(v) {
+      cur = v;
+      try { if (v === "auto") localStorage.removeItem("app-theme"); else localStorage.setItem("app-theme", v); } catch (e) { /* 無痕模式存不了：這次有效 */ }
+      applyTheme(v); mark();
+    }
+    box.addEventListener("click", function (e) { var b = e.target.closest("[data-theme-opt]"); if (b) pick(b.getAttribute("data-theme-opt")); });
+    // 方向鍵在三個選項間移動（radiogroup 的慣例）
+    box.addEventListener("keydown", function (e) {
+      var opts = Array.prototype.slice.call(box.querySelectorAll("[data-theme-opt]")), i = opts.indexOf(document.activeElement);
+      var step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+      if (i < 0 || !step) return;
+      e.preventDefault();
+      var n = opts[(i + step + opts.length) % opts.length]; pick(n.getAttribute("data-theme-opt")); n.focus();
+    });
+    mark();
+  });
   document.querySelectorAll("[data-app-version]").forEach(function (el) {
     if (window.Common.version) el.textContent = "版本 v" + window.Common.version;
   });

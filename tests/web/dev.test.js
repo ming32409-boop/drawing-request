@@ -336,10 +336,14 @@ async function api(route) {
   await pm.waitForSelector('#view-dev .request-item');
   ok(await pm.locator('#view-dev .request-item').count() === 1, 'supervisor todo lists the case');
   await pm.click('#view-dev .request-item a');
-  await pm.waitForSelector('#m-sign');
-  await pm.click('#m-sign');
-  ok(await errs(pm) === 2, 'supervisor: decision and confirmation required');
+  await pm.waitForSelector('input[name="m-dec"]');
+  ok(await pm.locator('#m-sign').isHidden() && await pm.locator('.dev-decide-opt').count() === 3, 'supervisor: decide first (同意開發／退回修改／否決), sign step hidden');
+  await pm.check('input[name="m-dec"][value="退回修改"]');
+  ok(await pm.locator('#r-box').isVisible() && await pm.locator('#m-sign').isHidden(), 'supervisor: 退回修改 shows only the reason box (no signature)');
   await pm.check('input[name="m-dec"][value="同意開發"]');
+  ok(await pm.locator('#r-box').isHidden() && await pm.locator('#m-chair').isVisible() && (await pm.locator('#m-sign').innerText()) === '簽名同意', 'supervisor: 同意開發 shows chairman option and 簽名同意');
+  await pm.click('#m-sign');
+  ok(await errs(pm) === 1, 'supervisor: confirmation required');
   await pm.check('#m-ok');
   global.FAIL_ONCE = 'dev_supervisor_sign';
   await pm.click('#m-sign');
@@ -440,11 +444,13 @@ async function api(route) {
   const before = notifyCalls;
   await ps2.click('[data-face="1"]');
   await ps2.waitForSelector('.dev-face');
-  ok((await ps2.locator('.dev-face').innerText()).includes('業一經理示範'), 'face-to-face: page asks to hand the phone to the supervisor');
+  ok((await ps2.locator('.dev-face').innerText()).includes('業一經理示範') && (await ps2.locator('.dev-face').innerText()).includes('名下'), 'face-to-face: page says who signs on whose phone');
   await ps2.check('input[name="m-dec"][value="否決"]');
   await ps2.fill('#m-reason', '尺寸不適合');
   await ps2.check('#m-ok'); await ps2.click('#m-sign'); await sign(ps2);
   ok(await waitStatus(NO2, '主管否決'), 'face-to-face veto → 主管否決');
+  await ps2.waitForSelector('#dev-flash:not([hidden])');
+  ok(await ps2.locator('#dev-flash.success').count() === 0 && await ps2.locator('#dev-flash.info').count() === 1, 'veto result is not shown as a green success');
   const fs2 = (await pool.query("select s.signer_id, s.operator_id, s.method from public.dev_signatures s join public.dev_cases c on c.id = s.case_id where c.case_no = $1 and s.role = 'supervisor'", [NO2])).rows[0];
   ok(fs2.signer_id === U.sup && fs2.operator_id === U.sales && fs2.method === '當面簽', 'face-to-face: signer is the supervisor, operator is the sales phone');
   if (SHOT) await ps2.screenshot({ path: SHOT + '/dev-veto.png', fullPage: true });
@@ -508,6 +514,7 @@ async function api(route) {
     await p.waitForSelector('#s-sign');
     ok(await p.locator('.dev-item-list li').count() === 2 && await p.locator('#s-name').count() === 0, 'sales sees the item list read-only');
     await p.fill('#s-customer', '多品項營造（示範）'); await p.fill('#s-func', 'A、B 兩型插銷座。'); await p.fill('#s-use', '2027-03-31');
+    ok((await p.locator('label:has(#s-ok)').innerText()).includes('本案 2 張圖面'), 'multi-item: confirmation names the number of drawings');
     // 每張圖都看過才能勾「已確認」
     await p.waitForSelector('.dev-preview img', { timeout: 15000 });
     await p.evaluate(() => window.scrollTo(0, 0));
@@ -518,7 +525,7 @@ async function api(route) {
     await p.check('#s-ok');
     await p.click('#s-sign'); await sign(p);
     await p.waitForSelector('#q-sup'); await p.selectOption('#q-sup', U.sup); await p.click('[data-face="1"]');
-    await p.waitForSelector('#m-sign');
+    await p.waitForSelector('input[name="m-dec"]');
     ok((await p.locator('#dev-act .detail').innerText()).includes('2. 示範插銷座 B 型'), 'supervisor sees both items');
     await p.check('input[name="m-dec"][value="同意開發"]'); await p.check('#m-ok'); await p.click('#m-sign'); await sign(p);
     ok(await waitStatus(NOM, '已簽認'), 'one sales and one supervisor signature close the multi-item case');

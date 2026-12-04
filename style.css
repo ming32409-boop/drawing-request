@@ -770,3 +770,7 @@ label, legend {
 .badge-offer-title { font-weight: 600; color: var(--ink); }
 .badge-offer-sub { margin-top: 2px; font-size: var(--fs-small); color: var(--ink-3); }
 .badge-offer-actions { display: flex; gap: 8px; margin-left: auto; }
+/* 已結束（例如開發取消，業務那邊看到的「已結案」）：中性灰，不打勾 */
+.progress li.ended { color: var(--ink-2); font-weight: 600; }
+.progress li.ended::before { background: var(--line-strong); }
+.progress li.ended::after { background-color: var(--ink-3); box-shadow: none; }

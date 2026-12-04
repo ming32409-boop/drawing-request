@@ -58,6 +58,7 @@ Supabase secret key、LINE Channel secret、Channel access token **不可以**�
 26. `supabase/026_dev_storage.sql`（開發確認第 2 步：圖面與簽名的私有存放空間 `dev-files`、上傳／讀取權限、登記已簽認 PDF 的函式 `dev_register_pdf`）
 27. `supabase/027_dev_dashboard_archive.sql`（開發確認第 4 步：看板資料、自動備份加入開發確認、結案 PDF 封存到 Google 雲端硬碟的函式、刪除帳號時開發確認紀錄的中文提示）
 28. `supabase/028_dev_multi_items.sql`（開發確認：一張紀錄表多個品項、每個品項一張圖；建案與改版不用設計簽名；業務不再改樣品名稱；封存每張圖。執行後請重新部署 `dev-archive` 並更新備份程式）
+29. `supabase/029_dev_sales_remind.sql`（開發確認：業務簽完名後，案子卡在主管或董事長時，業務也可以用 LINE 提醒一次；12 小時內只能提醒一次）
 
 ### 資料庫重點
 - 未登入的訪客沒有任何權限。

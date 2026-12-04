@@ -279,15 +279,15 @@
     box.appendChild(tile("進行中", String(k.open), k.returned ? "其中 " + k.returned + " 件退回修改" : "等業務、主管或董事長"));
     box.appendChild(tile("已簽認", String(k.signed), "可交工固製作"));
     box.appendChild(tile("簽認率", pct(k.signed, k.total - k.open), (k.total - k.open) + " 件已結案"));
-    box.appendChild(tile("建案到簽認", d.speed && d.speed.n ? fmtHours(d.speed.avg_hours) : "—", d.speed && d.speed.n ? "中位數 " + fmtHours(d.speed.median_hours) + "，共 " + d.speed.n + " 件" : "期間內尚無簽認"));
+    box.appendChild(tile("建案到簽認", d.speed && d.speed.n ? fmtHours(d.speed.avg_hours) : "—", d.speed && d.speed.n ? (d.speed.n >= 3 ? "中位數 " + fmtHours(d.speed.median_hours) + "，" : "") + "共 " + d.speed.n + " 件" : "期間內尚無簽認"));   // 少於 3 件，中位數沒有意義
     box.appendChild(tile("改過圖", String(k.revised), "退回後改版的開發案"));
     box.appendChild(tile("否決／取消", String(Number(k.vetoed) + Number(k.sales_cancel) + Number(k.dev_cancel)),
       "主管否決 " + k.vetoed + "・業務取消 " + k.sales_cancel + "・開發取消 " + k.dev_cancel));
     table(document.getElementById("dev-waiting"), ["單號", "樣品名稱", "狀態", "等誰", "已等"],
       d.waiting.map(function (w) {
-        var a = el("a", "text-link", w.case_no); a.href = "./#dev/c/" + w.case_no;
+        var a = el("a", "text-link nowrap", w.case_no); a.href = "./#dev/c/" + w.case_no;   // 單號不換行
         return [a, w.sample_name, w.status, w.waiting_for, waitText(w.since)];
-      }), [], [null, null, null, null, "n"]);
+      }), [], ["nowrap", null, null, null, "n"]);
     if (!d.waiting.length) document.getElementById("dev-waiting").replaceChildren(el("p", "empty", "目前沒有進行中的開發案。"));
     table(document.getElementById("dev-by-sales"), ["業務", "開發案", "已簽認", "進行中", "否決／取消"],
       d.by_sales.map(function (r) { return [r.name, r.total, r.signed, r.open, r.cancelled]; }), [1, 2, 3, 4]);

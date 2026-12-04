@@ -181,6 +181,9 @@
     materialField.hidden = types.indexOf("材質證明") === -1;
     // 圖面、樣品要填產品明細；只申請材質證明、測試報告時用文字說明，不用填產品
     itemsField.hidden = types.length > 0 && !types.some(function (t) { return t === "圖面" || t === "樣品"; });
+    var fw = document.getElementById("format-warn"), warn = formatWarning();
+    fw.hidden = !warn;
+    fw.textContent = warn;
     markDateChips();
     updateReqBar();
   }
@@ -277,6 +280,34 @@
       body: lines.join("\n") + "\n\n主管審核時會特別看這幾項。",
       ok: "確認送出", cancel: "回去修改",
     });
+  }
+
+  // 依資料別檢查格式：只提醒，不擋送出。
+  // 圖面：格式不限；樣品：只有紙本或實體；材質證明、測試報告：2D PDF 或紙本或實體。「其他」由使用者自己說明，不檢查。
+  var FORMATS_BY_TYPE = {
+    "樣品": ["紙本或實體"],
+    "材質證明": ["2D PDF", "紙本或實體"],
+    "測試報告": ["2D PDF", "紙本或實體"],
+  };
+  function formatWarning() {
+    var types = checked("data_types"), formats = checked("formats");
+    if (!types.length || !formats.length || (types.indexOf("圖面") !== -1 && types.indexOf("樣品") === -1)) return "";
+    var lines = [];
+    if (types.indexOf("圖面") === -1) {
+      var allowed = {};
+      types.forEach(function (t) { (FORMATS_BY_TYPE[t] || []).forEach(function (f) { allowed[f] = true; }); });
+      var extra = formats.filter(function (f) { return f !== "其他" && !allowed[f]; });
+      if (extra.length) {
+        var why = [];
+        if (types.indexOf("樣品") !== -1) why.push("樣品只提供紙本或實體");
+        if (types.indexOf("材質證明") !== -1 || types.indexOf("測試報告") !== -1) {
+          why.push(types.filter(function (t) { return t === "材質證明" || t === "測試報告"; }).join("、") + "只提供 2D PDF 或紙本或實體");
+        }
+        lines.push("「" + extra.join("、") + "」用不到：" + why.join("；") + "。");
+      }
+    }
+    if (types.indexOf("樣品") !== -1 && formats.indexOf("紙本或實體") === -1) lines.push("申請樣品記得勾「紙本或實體」。");
+    return lines.length ? lines.join("") + "（只是提醒，照樣可以送出）" : "";
   }
 
   function noteRequired() {

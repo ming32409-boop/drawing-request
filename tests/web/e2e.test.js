@@ -596,6 +596,24 @@ function runAppsScript(token) {
      (!matchMedia('(pointer: coarse)').matches || getComputedStyle(document.getElementById('req-bar')).display === 'none')),
      'required bar: hidden on phones while typing (keyboard up)');
   await p.locator('#item-list .item-search').first().evaluate(e => e.blur());
+  // 依資料別檢查格式：只提醒
+  const fw = () => p.locator('#format-warn');
+  await p.check('input[value="樣品"]');
+  await p.check('input[value="3D STEP或STP"]');
+  ok(await fw().isVisible() && (await fw().textContent()).includes('「3D STEP或STP」用不到：樣品只提供紙本或實體') && (await fw().textContent()).includes('記得勾「紙本或實體」'),
+     'format check: 樣品 with 3D STEP warns');
+  if (process.env.SHOT_DIR) await p.locator('#formats').locator('..').screenshot({ path: process.env.SHOT_DIR + '/e-format-warn.png' });
+  await p.uncheck('input[value="3D STEP或STP"]');
+  await p.check('input[value="紙本或實體"][name=formats]');
+  ok(await fw().isHidden(), 'format check: 樣品 with 紙本或實體 is fine');
+  await p.uncheck('input[value="樣品"]');
+  await p.check('input[value="材質證明"]');
+  await p.check('input[value="3D 原始檔"]');
+  ok((await fw().textContent()).includes('「3D 原始檔」用不到：材質證明只提供 2D PDF 或紙本或實體'), 'format check: 材質證明 with 3D 原始檔 warns');
+  await p.check('input[value="圖面"]');
+  ok(await fw().isHidden(), 'format check: with 圖面 any format is fine');
+  for (const v of ['圖面', '材質證明']) await p.uncheck(`input[value="${v}"][name=data_types]`);
+  for (const v of ['3D 原始檔', '紙本或實體']) await p.uncheck(`input[value="${v}"][name=formats]`);
   const qcId = String((await pool.query("select id from public.departments where name = '品管課'")).rows[0].id);
   ok(await p.inputValue('#department') === qcId, 'remembers last department after submit');
   // 草稿：填到一半關掉，重新開啟會還原；按「清除重填」清空但保留部門

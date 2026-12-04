@@ -679,8 +679,14 @@ async function api(route) {
     const p = await login('dcc', 'dashboard.html');
     await p.waitForSelector('#dash:not([hidden])');
     ok(await p.locator('#dash-views').isVisible(), 'dashboard: 文管 sees the 圖面申請／開發確認 switch');
+    // 記下 #dash 的 class 變化：第一次切到開發確認時先放灰色區塊，讀到就拿掉
+    await p.evaluate(() => { window.__fl = []; new MutationObserver(() => window.__fl.push(document.getElementById('dash').className))
+      .observe(document.getElementById('dash'), { attributes: true, attributeFilter: ['class'] }); });
     await p.click('#dash-views [data-view="dev"]');
     await p.waitForSelector('#dev-tiles .tile');
+    await p.waitForFunction(() => !document.getElementById('dash').hasAttribute('aria-busy'));
+    ok((await p.evaluate(() => window.__fl)).some(c => c.includes('first-load')) && !(await p.getAttribute('#dash', 'class')).includes('first-load'),
+       'dashboard: first visit to 開發確認 shows placeholders, removed once loaded');
     ok(await p.locator('#dash-title').innerText() === '開發確認概況' && await p.locator('#req-view').isHidden(), 'dashboard: switches to 開發確認');
     ok((await p.locator('#dev-tiles').innerText()).includes('已簽認'), 'dashboard: dev tiles');
     ok(await p.locator('#dev-waiting a.text-link').count() >= 1, 'dashboard: waiting list links to the case');
@@ -689,6 +695,12 @@ async function api(route) {
     const text = fs.readFileSync(await csv.path(), 'utf8');
     ok(text.startsWith('\ufeff單號,樣品名稱,狀態') && text.includes(NO), 'dashboard: export 開發案總表 CSV');
     if (SHOT) await p.screenshot({ path: SHOT + '/dev-dashboard.png', fullPage: true });
+    // 切回圖面申請：已經讀過，不再放灰色區塊（舊圖表變淡，讀到再換掉）
+    await p.evaluate(() => { window.__fl = []; });
+    await p.click('#dash-views [data-view="req"]');
+    await p.waitForFunction(() => !document.getElementById('dash').hasAttribute('aria-busy'));
+    ok(!(await p.evaluate(() => window.__fl)).some(c => c.includes('first-load')) && await p.locator('#tiles .tile').count() > 0,
+       'dashboard: switching back to 圖面申請 keeps the charts (no placeholders)');
     await p.context().close();
     await pool.query(`update public.departments set manager_id = '${U.other}' where name = '開發部'`);
     const pm2 = await login('other', 'dashboard.html');

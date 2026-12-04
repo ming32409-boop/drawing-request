@@ -296,6 +296,7 @@
     hbars(document.getElementById("dev-reasons"), d.reasons.map(function (r) {
       return { label: r.action + "：" + String(r.note).replace(/^否決：/, ""), n: Number(r.n), text: r.n + " 件" };
     }));
+    return true;
   }
 
   function setView(v) {
@@ -308,18 +309,18 @@
   }
 
   // ---------- 讀資料 ----------
-  // 第一次讀取時空的數字區與圖表先放灰色區塊（.first-load）；之後換期間或看板時，舊圖表先變淡（aria-busy），讀到再換掉。
+  // 每個看板第一次讀取時，空的數字區與圖表先放灰色區塊（.first-load）；之後換期間時，舊圖表先變淡（aria-busy），讀到再換掉。
   // 連按好幾次時只採用最後一次的結果。
-  var loadSeq = 0;
+  var loadSeq = 0, loadedOnce = {};
   async function load() {
-    var my = ++loadSeq, range = rangeFor(preset), dash = document.getElementById("dash");
+    var my = ++loadSeq, v = view, range = rangeFor(preset), dash = document.getElementById("dash");
     fromIn.value = range[0];
     toIn.value = range[1];
     C.hideMessage(msgEl);
+    dash.classList.toggle("first-load", !loadedOnce[v]);
     dash.setAttribute("aria-busy", "true");
     try {
-      if (view === "dev") await loadDev(range, my);
-      else await loadReq(range, my);
+      if (await (v === "dev" ? loadDev(range, my) : loadReq(range, my))) loadedOnce[v] = true;
     } catch (err) {
       if (my === loadSeq) loadFailed(err);
     } finally {
@@ -348,6 +349,7 @@
     renderSimple("by-department", d.by_department);
     renderSimple("by-data-type", d.by_data_type);
     renderCategories(both[1].error ? null : both[1].data);   // 分類統計失敗不影響其他圖表
+    return true;
   }
 
   // ---------- 本月 LINE 通知用量（由 line-notify 向 LINE 查詢；只有核發主管、文管、管理員看得到） ----------

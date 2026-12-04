@@ -4,12 +4,12 @@
 .dash-main > .message { max-width: 520px; margin: 24px auto; }
 
 /* ---------- 讀取中 ---------- */
-/* 第一次讀取：空的數字區與圖表先放灰色區塊 */
+/* 每個看板第一次讀取：空的數字區與圖表先放灰色區塊 */
 #dash.first-load .tiles:empty, #dash.first-load .panel > div:empty {
   min-height: 96px; border-radius: var(--r-md); background: var(--surface-3); animation: skel 1.4s ease-in-out infinite;
 }
 #dash.first-load .tiles:empty { min-height: 240px; border-radius: var(--r-lg); }
-/* 換期間或看板：舊圖表先變淡（超過 0.2 秒才變，讀得快就不閃） */
+/* 換期間：舊圖表先變淡（超過 0.2 秒才變，讀得快就不閃） */
 #req-view, #dev-view { transition: opacity 0.15s var(--ease); }
 #dash[aria-busy="true"]:not(.first-load) :is(#req-view, #dev-view) { opacity: 0.5; transition-delay: 0.2s; }
 @media (prefers-reduced-motion: reduce) { #dash.first-load .tiles:empty, #dash.first-load .panel > div:empty { animation: none; } }

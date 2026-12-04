@@ -774,3 +774,23 @@ label, legend {
 .progress li.ended { color: var(--ink-2); font-weight: 600; }
 .progress li.ended::before { background: var(--line-strong); }
 .progress li.ended::after { background-color: var(--ink-3); box-shadow: none; }
+
+/* 產品卡片：手動輸入時的「改用搜尋帶入」、30 天內申請過的提醒 */
+.item-use-search { display: block; margin: 4px 0 6px -10px; min-height: 40px; padding: 0 10px; border: 0; border-radius: var(--r-md);
+  background: none; color: var(--primary); font-size: var(--fs-small); font-weight: 600; }
+.item-use-search:hover { background: var(--primary-soft); }
+@media (pointer: coarse) { .item-use-search { min-height: 44px; } }
+.item-dup { margin: 6px 0 4px; padding: 8px 10px; border-radius: var(--r-md); background: var(--warn-bg); color: var(--warn);
+  font-size: var(--fs-small); line-height: 1.55; }
+.item-dup-link { margin-left: 6px; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+
+/* 送出失敗：列出要修正的欄位，點了跳過去 */
+.error-summary-box { flex: 1; min-width: 0; }
+.error-summary-title { margin: 0 0 6px; font-weight: 600; }
+.error-summary { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.error-summary li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.error-jump { min-height: 36px; padding: 0 8px; margin-left: -8px; border: 0; border-radius: var(--r-sm); background: none;
+  color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.error-jump:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.error-why { font-size: var(--fs-small); opacity: 0.9; }
+@media (pointer: coarse) { .error-jump { min-height: 44px; } }

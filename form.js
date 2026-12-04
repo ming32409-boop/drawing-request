@@ -143,6 +143,94 @@
 
 
 
+  var FIELD_NAMES = {
+    department: "所屬部門", data_types: "申請資料別", material_note: "材質證明說明", test_reports: "測試報告",
+    items: "產品明細", purpose: "申請用途", formats: "需求格式", need_date: "需要日期", external_note: "預計外發對象／原因",
+  };
+
+  // 我 30 天內申請過的品號（撤回、駁回的不算），讓產品卡片提醒「申請過了」
+  async function loadRecent() {
+    try {
+      var since = new Date(Date.now() - 30 * 86400000).toISOString();
+      var res = await ctx.client.from("requests").select("doc_no, created_at, status, request_items(code)")
+        .eq("applicant_id", ctx.profile.id).gte("created_at", since)
+        .order("created_at", { ascending: false }).limit(200);
+      if (res.error || !res.data) return;
+      var map = {};
+      res.data.forEach(function (r) {
+        if (r.status === "已撤回" || r.status === "已駁回") return;
+        (r.request_items || []).forEach(function (it) {
+          if (it.code && !map[it.code]) map[it.code] = { doc: r.doc_no, at: r.created_at, status: r.status };
+        });
+      });
+      Items.setRecent(map);
+    } catch (e) { /* 提醒而已，載不到就算了 */ }
+  }
+
+  // 送出失敗時：列出每個要修正的欄位，點了直接跳過去
+  function fieldTarget(key, firstItem) {
+    if (key === "items" && firstItem) return firstItem;
+    var el = form.elements[key];
+    if (el && el.length !== undefined && !el.tagName) el = el[0];   // 一組勾選框：跳到第一個
+    if (key === "test_reports" && !(el && el.offsetParent)) el = form.querySelector("#test-report-field input, #test_report_other");
+    return el || form.querySelector('.field-error[data-for="' + key + '"]');
+  }
+  function jumpTo(target) {
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    try { target.focus({ preventScroll: true }); } catch (e) { target.focus(); }
+  }
+  function showErrorSummary(errors, firstItem) {
+    var keys = Object.keys(errors);
+    C.showMessage(msg, "error", "");
+    var box = C.el("div", "error-summary-box");   // 標題和清單上下排（.message 本身是橫排：圖示＋內容）
+    box.appendChild(C.el("p", "error-summary-title", "還有 " + keys.length + " 個地方要修正："));
+    var ul = C.el("ul", "error-summary");
+    keys.forEach(function (k) {
+      var li = C.el("li");
+      li.dataset.for = k;
+      var b = C.el("button", "error-jump", FIELD_NAMES[k] || k);
+      b.type = "button";
+      b.addEventListener("click", function () { jumpTo(fieldTarget(k, firstItem)); });
+      li.appendChild(b);
+      li.appendChild(C.el("span", "error-why", errors[k]));
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+    msg.appendChild(box);
+  }
+  // 改好一個欄位，就把它從清單拿掉；全部改好清單就收起來
+  function pruneErrorSummary() {
+    if (!msg.classList.contains("error")) return;
+    var ul = msg.querySelector(".error-summary");
+    if (!ul) { C.hideMessage(msg); return; }
+    Array.prototype.forEach.call(ul.querySelectorAll("li"), function (li) {
+      var p = form.querySelector('.field-error[data-for="' + li.dataset.for + '"]');
+      if (p && !p.textContent) li.remove();
+    });
+    var n = ul.children.length;
+    if (!n) { C.hideMessage(msg); return; }
+    msg.querySelector(".error-summary-title").textContent = "還有 " + n + " 個地方要修正：";
+  }
+
+  // 外部用途或 3D 原始檔：送出前把重點列出來再確認一次
+  function confirmSummary(d) {
+    var lines = [];
+    var purpose = d.p_purpose === "其他" ? d.p_purpose_other : d.p_purpose;
+    lines.push("用途：" + purpose + (EXTERNAL_PURPOSES.indexOf(d.p_purpose) !== -1 ? "（外部）" : ""));
+    lines.push("格式：" + d.p_formats.map(function (f) { return f === "其他" ? d.p_format_other : f; }).join("、"));
+    lines.push("資料別：" + d.p_data_types.join("、"));
+    if (d.p_item_list.length) {
+      var shown = d.p_item_list.slice(0, 3).map(function (it) { return it.code; }).join("、");
+      lines.push("產品：" + shown + (d.p_item_list.length > 3 ? " 等 " + d.p_item_list.length + " 筆" : ""));
+    }
+    lines.push("給誰／原因：" + d.p_external_note);
+    return C.confirm({
+      title: d.p_formats.indexOf("3D 原始檔") !== -1 ? "要申請 3D 原始檔，確認送出？" : "資料要給公司以外的人，確認送出？",
+      body: lines.join("\n") + "\n\n主管審核時會特別看這幾項。",
+      ok: "確認送出", cancel: "回去修改",
+    });
+  }
+
   function noteRequired() {
     return EXTERNAL_PURPOSES.indexOf(purposeSelect.value) !== -1 || checked("formats").indexOf("3D 原始檔") !== -1;
   }
@@ -198,11 +286,12 @@
     var r = readAndValidate();
     var first = Object.keys(r.errors)[0];
     if (first) {
-      C.showMessage(msg, "error", "請修正標示紅字的欄位。");
+      showErrorSummary(r.errors, r.firstItem);
       var target = first === "items" && r.firstItem ? r.firstItem : form.querySelector('.field-error[data-for="' + first + '"]');
       if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
+    if (noteRequired() && !(await confirmSummary(r.data))) return;
     var sent = false;
     submitBtn.disabled = true;
     submitBtn.textContent = "送出中…";
@@ -249,6 +338,7 @@
         submitBtn.textContent = "送出申請";
       }, 1800);
       if (ctx.onSubmitted) ctx.onSubmitted(docNo);
+      loadRecent();
     } catch (err) {
       C.showMessage(msg, "error", C.describeError(err));
     } finally {
@@ -330,11 +420,10 @@
 
     setDefaults();
     form.addEventListener("change", function () {
-      if (msg.classList.contains("error")) C.hideMessage(msg);
       updateOthers();
+      pruneErrorSummary();
     });
     form.addEventListener("input", function (ev) {
-      if (msg.classList.contains("error")) C.hideMessage(msg);
       var name = ev.target.name;
       if (ev.target.closest && ev.target.closest(".item-card")) name = "items";   // 改了任一筆就清掉「產品明細」的總提示
       if (name === "department_other") name = "department";
@@ -342,6 +431,7 @@
       if (name === "format_other") name = "formats";
       if (name === "test_report_other") name = "test_reports";
       setError(name, "");
+      pruneErrorSummary();
     });
     form.addEventListener("submit", onSubmit);
     Items.init(document.getElementById("item-list"), document.getElementById("item-add"), document.getElementById("items-count"), {
@@ -354,6 +444,7 @@
     window.TestReportPicker.init(trList, ctx.client, function () { setError("test_reports", ""); scheduleSave(); });   // 先建好選擇器，草稿才能帶回已選的報告
     updateOthers();
     restoreDraft();
+    loadRecent();
   }
 
   window.RequestForm = { init: init, prefill: prefill };

@@ -117,6 +117,7 @@ async function api(route) {
     if (u.pathname === '/rest/v1/departments') return reply(await asUser(uid, 'select id, name, manager_id, sort_order, active from public.departments where active order by sort_order, id'));
     if (u.pathname.startsWith('/rest/v1/') && !u.pathname.startsWith('/rest/v1/rpc/')) return reply([]);   // 申請頁其他清單：這個測試不需要
     const m = u.pathname.match(/^\/rest\/v1\/rpc\/(\w+)$/);
+    if (m && global.FAIL_ONCE === m[1]) { global.FAIL_ONCE = null; return reply({ code: 'XX000', message: 'internal error: connection reset' }, 500); }   // 模擬一次伺服器錯誤
     if (m) {
       const s = await rpcSql(m[1]);
       if (!s) return reply(null);
@@ -299,7 +300,21 @@ async function api(route) {
   await ps.click('#s-sign');
   await sign(ps);
   await ps.waitForSelector('#q-sup');
+  // 簽了名的選主管視窗：點背景不會關；按 Esc 要先確認放棄，選「繼續」就還在
+  await ps.mouse.click(5, 5);
+  ok(await ps.locator('#q-sup').isVisible(), 'sales: tapping outside does not discard the signature');
+  await ps.keyboard.press('Escape');
+  await ps.waitForSelector('#confirm-sheet:not([hidden])');
+  ok((await ps.locator('#sheet-title').innerText()).includes('放棄這次簽名'), 'sales: Escape asks before discarding the signature');
+  await ps.click('#confirm-sheet .sheet-cancel');
+  ok(await ps.locator('#q-sup').isVisible(), 'sales: choosing 繼續 keeps the supervisor sheet');
   await ps.selectOption('#q-sup', U.sup);
+  // 送出失敗：視窗不關、簽名保留，錯誤是中文；再按一次就送成功
+  global.FAIL_ONCE = 'dev_sales_sign';
+  await ps.click('[data-face="0"]');
+  await ps.waitForSelector('.dev-sheet-err:not([hidden])');
+  const se = await ps.locator('.dev-sheet-err').innerText();
+  ok(/簽名還在/.test(se) && !/internal error/.test(se) && await ps.locator('[data-face="0"]').isEnabled(), 'sales: failed send keeps the sheet and signature, shows a plain-language error');
   await ps.click('[data-face="0"]');
   ok(await waitStatus(NO, '待主管簽核'), 'sales signed and sent to supervisor by LINE');
   ok((await pool.query("select customer, use_date::text u from public.dev_cases where id = $1", [CID])).rows[0].customer === '大明營造（示範）', 'form data saved');
@@ -315,9 +330,13 @@ async function api(route) {
   ok(await errs(pm) === 2, 'supervisor: decision and confirmation required');
   await pm.check('input[name="m-dec"][value="同意開發"]');
   await pm.check('#m-ok');
+  global.FAIL_ONCE = 'dev_supervisor_sign';
   await pm.click('#m-sign');
   await sign(pm);
-  ok(await waitStatus(NO, '已簽認'), 'supervisor approved → 已簽認');
+  await pm.waitForSelector('.dev-act-err .dev-retry');
+  ok(await pm.locator('.dev-act-err').isVisible() && (await pm.locator('.dev-act-err').innerText()).includes('再試一次'), 'supervisor: failed send shows the error under the button');
+  await pm.click('.dev-act-err .dev-retry');
+  ok(await waitStatus(NO, '已簽認'), 'supervisor approved → 已簽認 (retry without signing again)');
   let pdfRow = null;
   for (let i = 0; i < 80 && !pdfRow; i++) { pdfRow = (await pool.query("select file_path, sha256 from public.dev_files where case_id = $1 and kind = 'signed_pdf'", [CID])).rows[0]; if (!pdfRow) await new Promise(r => setTimeout(r, 150)); }
   ok(!!pdfRow, 'signed PDF generated and registered after closing');

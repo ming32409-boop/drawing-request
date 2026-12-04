@@ -1032,7 +1032,35 @@
     reload(no);
     if (closed) setTimeout(function () { ensurePdf(no, true); }, 0);
   }
-  function fail(btnDone) { return function (e) { if (btnDone) btnDone(); flash("error", errText(e)); }; }
+  // 動作失敗：錯誤寫在按鈕下方（手機上按鈕在底部，頁首的訊息看不到）；有 retry 就附「重試」，不用重簽
+  var ACT_WRAP = ".review-actions, .dev-pdf-btns";
+  function actError(btn, text, retry) {
+    var anchor = btn && btn.isConnected ? (btn.closest(ACT_WRAP) || btn) : null;
+    if (!anchor) { flash("error", text); return; }
+    clearActError(btn);
+    var box = C.el("div", "message error dev-act-err");
+    box.setAttribute("role", "alert");
+    box.appendChild(C.el("span", "message-text", text));
+    if (retry) {
+      var r = C.el("button", "secondary dev-retry", "重試（不用重簽）"); r.type = "button";
+      r.onclick = function () { box.remove(); retry(); };
+      box.appendChild(r);
+    }
+    anchor.insertAdjacentElement("afterend", box);
+    box.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  function clearActError(btn) {
+    var anchor = btn && (btn.closest(ACT_WRAP) || btn);
+    var next = anchor && anchor.nextElementSibling;
+    if (next && next.classList.contains("dev-act-err")) next.remove();
+  }
+  function fail(btnDone, btn) { return function (e) { if (btnDone) btnDone(); actError(btn, errText(e)); }; }
+  // 簽名後送出：失敗時保留簽名，按「重試」直接再送
+  function sendSigned(btn, label, run) {
+    clearActError(btn);
+    var done = busyBtn(btn, label);
+    run().catch(function (e) { done(); actError(btn, errText(e), function () { sendSigned(btn, label, run); }); });
+  }
 
   function bindPanels(d, face) {
     var c = d.case, no = c.case_no;
@@ -1044,10 +1072,11 @@
       var note = needReason("x"); if (!note) return;
       signPad("取消此開發：" + me.display_name, "簽名確認取消 " + no + "（" + c.sample_name + "）").then(function (sig) {
         if (!sig) return;
-        var done = busyBtn(xg, "取消中…");
-        saveSig(c.id, "sales_cancel", c.rev, sig).then(function (s) {
-          return rpc("dev_sales_cancel", { p_case: c.id, p_reason: note, p_sig_path: s.path, p_sig_sha256: s.sha, p_user_agent: ua() });
-        }).then(function () { ui.sub = "log"; after(no, "已取消，已用 LINE 通知開發。", true, "業務取消"); }).catch(fail(done));
+        sendSigned(xg, "取消中…", function () {
+          return saveSig(c.id, "sales_cancel", c.rev, sig).then(function (s) {
+            return rpc("dev_sales_cancel", { p_case: c.id, p_reason: note, p_sig_path: s.path, p_sig_sha256: s.sha, p_user_agent: ua() });
+          }).then(function () { ui.sub = "log"; after(no, "已取消，已用 LINE 通知開發。", true, "業務取消"); });
+        });
       });
     };
     // 開發取消（只有開發看得到）
@@ -1057,10 +1086,11 @@
       var note = needReason("dx"); if (!note) return;
       signPad("開發取消：" + me.display_name, "簽名確認取消 " + no + "（" + c.sample_name + "）").then(function (sig) {
         if (!sig) return;
-        var done = busyBtn(dxg, "取消中…");
-        saveSig(c.id, "dev_cancel", c.rev, sig).then(function (s) {
-          return rpc("dev_dev_cancel", { p_case: c.id, p_reason: note, p_sig_path: s.path, p_sig_sha256: s.sha, p_user_agent: ua() });
-        }).then(function () { ui.sub = "log"; after(no, "已取消。業務那邊顯示「已結案」，不會通知業務。", true, "開發取消"); }).catch(fail(done));
+        sendSigned(dxg, "取消中…", function () {
+          return saveSig(c.id, "dev_cancel", c.rev, sig).then(function (s) {
+            return rpc("dev_dev_cancel", { p_case: c.id, p_reason: note, p_sig_path: s.path, p_sig_sha256: s.sha, p_user_agent: ua() });
+          }).then(function () { ui.sub = "log"; after(no, "已取消。業務那邊顯示「已結案」，不會通知業務。", true, "開發取消"); });
+        });
       });
     };
     // 退回修改（業務、主管）
@@ -1071,7 +1101,7 @@
       if (!(await C.confirm({ title: "退回 " + no + " 給開發修改？", body: "原因：" + note + "\n開發會收到 LINE 通知。", ok: "退回", danger: true }))) return;
       C.store.remove(salesDraftKey(no));
       var done = busyBtn(rg, "退回中…");
-      rpc("dev_return", { p_case: c.id, p_reason: note }).then(function () { after(no, "已退回，已用 LINE 通知開發。", false, "退回修改"); }).catch(fail(done));
+      rpc("dev_return", { p_case: c.id, p_reason: note }).then(function () { after(no, "已退回，已用 LINE 通知開發。", false, "退回修改"); }).catch(fail(done, rg));
     };
     // 業務：資料欄草稿（離開再回來不會不見；送出、退回、取消後刪除）
     if ($("#s-customer", view)) {
@@ -1129,7 +1159,7 @@
       var nf = $("#m-noface", view);
       if (nf) nf.onclick = function () {
         var done = busyBtn(nf, "傳送中…");
-        rpc("dev_send_to_supervisor", { p_case: c.id }).then(function () { after(no, "已用 LINE 通知 " + c.supervisor_name + "。"); }).catch(fail(done));
+        rpc("dev_send_to_supervisor", { p_case: c.id }).then(function () { after(no, "已用 LINE 通知 " + c.supervisor_name + "。"); }).catch(fail(done, nf));
       };
       mSign.onclick = function () {
         clearErrors();
@@ -1140,8 +1170,7 @@
         if (bad.length) { showErrors(bad); return; }
         signPad("主管簽名：" + c.supervisor_name, "會蓋在" + (P.currentItems(d).length > 1 ? "每張" : "") + "圖面的「主管」格與紀錄表「主管簽名」").then(function (sig) {
           if (!sig) return;
-          var done = busyBtn(mSign, "送出中…");
-          saveSig(c.id, "supervisor", c.rev, sig).then(function (s) {
+          sendSigned(mSign, "送出中…", function () { return saveSig(c.id, "supervisor", c.rev, sig).then(function (s) {
             return rpc("dev_supervisor_sign", { p_case: c.id, p_rev: c.rev, p_decision: dec, p_reason: dec === "否決" ? $("#m-reason", view).value.trim() : null,
               p_need_chair: dec === "同意開發" && $("#m-chair", view).checked, p_sig_path: s.path, p_sig_sha256: s.sha,
               p_statement: "我已確認本圖面（版次 " + c.rev + "）與紀錄表內容。", p_user_agent: ua() });
@@ -1149,7 +1178,7 @@
             ui.sub = "drawing";
             after(no, st === "已簽認" ? "已簽認，已用 LINE 通知開發。" : st === "主管否決" ? "已否決，已用 LINE 通知開發與業務。" : "已簽名，已用 LINE 通知董事長批示。",
               st === "已簽認" || st === "主管否決", st);
-          }).catch(fail(done));
+          }); });
         });
       };
     }
@@ -1158,17 +1187,18 @@
     if (cSign) cSign.onclick = function () {
       signPad("董事長簽名：" + me.display_name, "會寫在紀錄表「董事長批示」欄").then(function (sig) {
         if (!sig) return;
-        var done = busyBtn(cSign, "送出中…");
-        saveSig(c.id, "chair", c.rev, sig).then(function (s) {
-          return rpc("dev_chair_sign", { p_case: c.id, p_rev: c.rev, p_note: $("#c-note", view).value.trim(), p_sig_path: s.path, p_sig_sha256: s.sha, p_user_agent: ua() });
-        }).then(function () { ui.sub = "form"; after(no, "已簽認，已用 LINE 通知開發。", true, "已簽認"); }).catch(fail(done));
+        sendSigned(cSign, "送出中…", function () {
+          return saveSig(c.id, "chair", c.rev, sig).then(function (s) {
+            return rpc("dev_chair_sign", { p_case: c.id, p_rev: c.rev, p_note: $("#c-note", view).value.trim(), p_sig_path: s.path, p_sig_sha256: s.sha, p_user_agent: ua() });
+          }).then(function () { ui.sub = "form"; after(no, "已簽認，已用 LINE 通知開發。", true, "已簽認"); });
+        });
       });
     };
     // 下載、分享、改版、提醒
     var dp = $("#d-pdf", view);
     if (dp) dp.onclick = function () {
       var done = busyBtn(dp, "準備中…");
-      ensurePdf(no, false).then(function (r) { done(); saveFile(r.blob, pdfName(r.d)); }).catch(fail(done));
+      ensurePdf(no, false).then(function (r) { done(); saveFile(r.blob, pdfName(r.d)); }).catch(fail(done, dp));
     };
     var ds = $("#d-share", view);
     if (ds) ds.onclick = function () {
@@ -1178,13 +1208,13 @@
         var file = new File([r.blob], pdfName(r.d), { type: "application/pdf" });
         if (navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file], title: no }).catch(function () {});
         else flash("info", "這個瀏覽器不能直接分享檔案，請先下載 PDF 再用 LINE 傳送。");
-      }).catch(fail(done));
+      }).catch(fail(done, ds));
     };
     var dr = $("#d-rev", view); if (dr) dr.onclick = function () { go("#dev/rev/" + no); };
     var dm = $("#d-remind", view);
     if (dm) dm.onclick = function () {
       var done = busyBtn(dm, "提醒中…");
-      rpc("dev_remind", { p_case: c.id }).then(function (who) { C.triggerNotify(); done(); flash("success", "已用 LINE 再提醒 " + (who || "董事長") + " 一次。"); }).catch(fail(done));
+      rpc("dev_remind", { p_case: c.id }).then(function (who) { C.triggerNotify(); done(); flash("success", "已用 LINE 再提醒 " + (who || "董事長") + " 一次。"); }).catch(fail(done, dm));
     };
   }
 
@@ -1203,16 +1233,30 @@
         }).join("") + '</select>' +
         '<div class="sheet-actions dev-sheet-actions"><button type="button" class="secondary" data-face="0">傳 LINE 給主管</button>' +
         '<button type="button" class="primary" data-face="1">主管在旁邊，當面簽</button></div>' +
+        '<p class="message error dev-sheet-err" role="alert" hidden></p>' +
         '<button type="button" class="dev-text-btn" data-x>先不要送出</button></div>';
       document.body.appendChild(bd); document.documentElement.classList.add("sheet-open");
-      function close() { document.documentElement.classList.remove("sheet-open"); bd.remove(); }
-      $("[data-x]", bd).onclick = close;
-      bd.addEventListener("click", function (e) { if (e.target === bd) close(); });
-      bd.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.preventDefault(); close(); } });
+      function close() { document.documentElement.classList.remove("sheet-open"); document.removeEventListener("keydown", onKey); bd.remove(); }
+      // 簽名已經簽了：點外面不會關；要放棄先確認，避免誤觸白簽
+      async function abandon() {
+        if (bd.querySelector("button:disabled")) return;
+        var yes = await C.confirm({ title: "放棄這次簽名？", body: "簽名還沒送出。放棄後填的內容會保留，但要重新簽名。", ok: "放棄簽名", cancel: "繼續選主管", danger: true });
+        if (yes) close(); else document.documentElement.classList.add("sheet-open");
+      }
+      $("[data-x]", bd).onclick = abandon;
+      // 點過背景後焦點會跑到 body，所以 Esc 掛在 document；確認面板開著時交給它處理
+      function onKey(e) {
+        if (e.key !== "Escape" || (e.target.closest && e.target.closest("#confirm-sheet"))) return;
+        var cs = document.getElementById("confirm-sheet"); if (cs && !cs.hidden) return;
+        e.preventDefault(); abandon();
+      }
+      document.addEventListener("keydown", onKey);
       setTimeout(function () { var q = $("#q-sup", bd); if (q) q.focus(); }, 50);
       $$("[data-face]", bd).forEach(function (b) {
         b.onclick = function () {
           var faceMode = b.getAttribute("data-face") === "1", sup = $("#q-sup", bd).value;
+          var label = b.textContent, err = $(".dev-sheet-err", bd);
+          err.hidden = true;
           $$("button", bd).forEach(function (x) { x.disabled = true; });
           b.textContent = "送出中…";
           C.store.set("dev-last-sup", sup);
@@ -1225,7 +1269,13 @@
             C.store.remove(salesDraftKey(c.case_no)); seenOne(c.case_no, "待主管簽核");
             if (faceMode) { ui.flash = { type: "info", text: "當面簽：請把手機交給 " + name + "。" }; reload(c.case_no); setTimeout(function () { var a = $("#dev-act", view); if (a) a.scrollIntoView({ behavior: "smooth" }); }, 600); }
             else after(c.case_no, "已簽名，已用 LINE 通知 " + name + "。", false, "待主管簽核");
-          }).catch(function (e) { close(); flash("error", errText(e)); });
+          }).catch(function (e) {
+            // 失敗：視窗不關、簽名保留，再按一次就重送
+            $$("button", bd).forEach(function (x) { x.disabled = false; });
+            b.textContent = label;
+            err.textContent = errText(e) + " 簽名還在，請再按一次送出。";
+            err.hidden = false;
+          });
         };
       });
     }).catch(function (e) { flash("error", errText(e)); });

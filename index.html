@@ -17,9 +17,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="圖面申請">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="theme.css?v=45">
-  <link rel="stylesheet" href="style.css?v=45">
-  <link rel="stylesheet" href="dev.css?v=45">
+  <link rel="stylesheet" href="theme.css?v=46">
+  <link rel="stylesheet" href="style.css?v=46">
+  <link rel="stylesheet" href="dev.css?v=46">
 </head>
 <body>
   <header class="app-bar">
@@ -75,7 +75,6 @@
     <!-- 新增申請 -->
     <section id="view-new" hidden>
       <div class="page-head">
-        <span class="eyebrow">線上申請</span>
         <h2>新增申請</h2>
         <p class="lead">填寫後送出，系統會用 LINE 通知主管簽核，進度可在「我的申請」查看。</p>
       </div>
@@ -126,7 +125,7 @@
               <span class="items-label" id="items-label">產品明細 <span class="req" aria-hidden="true">*</span></span>
               <span id="items-count" class="items-count" aria-live="polite"></span>
             </div>
-            <p class="hint-text items-hint">用「搜尋產品」從產品主檔帶入品號與品名／規格；找不到時直接手動輸入。每張最多 10 筆，同一張不能重複（英文大小寫視為不同）。</p>
+            <p class="hint-text items-hint">搜尋帶入，找不到可手動輸入，最多 10 筆。</p>
             <ol id="item-list" class="item-list"></ol>
             <button type="button" id="item-add" class="secondary add-item">＋ 新增一筆產品</button>
             <p class="field-error" data-for="items"></p>
@@ -198,7 +197,7 @@
     <!-- 我的申請 -->
     <section id="view-mine" class="list-view" hidden>
       <div class="page-head list-header">
-        <div><span class="eyebrow">進度追蹤</span>
+        <div>
         <h2>我的申請</h2></div>
         <button type="button" id="mine-refresh" class="secondary small">重新整理</button>
       </div>
@@ -209,7 +208,7 @@
     <!-- 待我簽核 -->
     <section id="view-review" class="list-view" hidden>
       <div class="page-head list-header">
-        <div><span class="eyebrow">主管簽核</span>
+        <div>
         <h2>待我簽核</h2></div>
         <button type="button" id="review-refresh" class="secondary small">重新整理</button>
       </div>
@@ -220,7 +219,7 @@
     <!-- 文管發放 -->
     <section id="view-issue" class="list-view" hidden>
       <div class="page-head list-header">
-        <div><span class="eyebrow">文管作業</span>
+        <div>
         <h2>文管發放</h2></div>
         <button type="button" id="issue-refresh" class="secondary small">重新整理</button>
       </div>
@@ -234,7 +233,6 @@
     <section id="view-dev" class="list-view" hidden></section>
     <section id="view-search" class="list-view" hidden>
       <div class="page-head">
-        <span class="eyebrow">申請查詢</span>
         <h2>查詢申請</h2>
         <p class="lead" id="search-scope"></p>
       </div>
@@ -263,7 +261,7 @@
     <!-- 管理設定（系統管理員） -->
     <section id="view-admin" class="list-view" hidden>
       <div class="page-head list-header">
-        <div><span class="eyebrow">系統管理</span>
+        <div>
         <h2>管理設定</h2></div>
         <button type="button" id="admin-refresh" class="secondary small">重新整理</button>
       </div>
@@ -393,22 +391,22 @@
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
-  <script src="config.js?v=45"></script>
-  <script src="auth.js?v=45"></script>
-  <script src="common.js?v=45"></script>
-  <script src="support.js?v=45"></script>
-  <script src="items.js?v=45"></script>
-  <script src="trpicker.js?v=45"></script>
-  <script src="form.js?v=45"></script>
-  <script src="mine.js?v=45"></script>
-  <script src="review.js?v=45"></script>
-  <script src="issue.js?v=45"></script>
-  <script src="search.js?v=45"></script>
-  <script src="testreport-import.js?v=45"></script>
-  <script src="admin.js?v=45"></script>
-  <script src="devpdf.js?v=45"></script>
-  <script src="dev.js?v=45"></script>
-  <script src="app.js?v=45"></script>
-  <script src="pwa.js?v=45"></script>
+  <script src="config.js?v=46"></script>
+  <script src="auth.js?v=46"></script>
+  <script src="common.js?v=46"></script>
+  <script src="support.js?v=46"></script>
+  <script src="items.js?v=46"></script>
+  <script src="trpicker.js?v=46"></script>
+  <script src="form.js?v=46"></script>
+  <script src="mine.js?v=46"></script>
+  <script src="review.js?v=46"></script>
+  <script src="issue.js?v=46"></script>
+  <script src="search.js?v=46"></script>
+  <script src="testreport-import.js?v=46"></script>
+  <script src="admin.js?v=46"></script>
+  <script src="devpdf.js?v=46"></script>
+  <script src="dev.js?v=46"></script>
+  <script src="app.js?v=46"></script>
+  <script src="pwa.js?v=46"></script>
 </body>
 </html>

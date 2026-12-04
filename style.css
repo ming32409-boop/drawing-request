@@ -655,7 +655,7 @@ label, legend {
 /* 3D 原始檔：卡片標記（紅）、簽核卡片提醒、申請表提醒 */
 .source-badge {
   display: inline-flex; align-items: center; gap: 4px;
-  background: var(--danger); color: #fff; font-weight: 700; letter-spacing: 0.02em;
+  background: var(--danger); color: #fff; font-weight: 600; letter-spacing: 0.02em;
 }
 .source-badge::before {
   content: ""; width: 12px; height: 12px; flex: none; background-color: currentColor;

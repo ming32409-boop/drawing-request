@@ -112,7 +112,7 @@
   }
   function flashBox() { return '<div id="dev-flash" class="message" role="status" aria-live="polite" hidden></div>'; }
   function head(eyebrow, title, lead) {
-    return '<div class="page-head"><span class="eyebrow">' + esc(eyebrow) + '</span><h2>' + esc(title) + '</h2>' + (lead ? '<p class="lead">' + esc(lead) + '</p>' : "") + '</div>';
+    return '<div class="page-head">' + (eyebrow ? '<span class="eyebrow">' + esc(eyebrow) + '</span>' : "") + '<h2>' + esc(title) + '</h2>' + (lead ? '<p class="lead">' + esc(lead) + '</p>' : "") + '</div>';
   }
   function loading(text) { return '<div class="message info loading">' + esc(text || "讀取中…") + '</div>'; }
 
@@ -391,7 +391,7 @@
 
   function renderList(tab) {
     ui.tab = tab;
-    view.innerHTML = '<div class="page-head list-header"><div><span class="eyebrow">開發確認</span><h2>' +
+    view.innerHTML = '<div class="page-head list-header"><div><h2>' +
       (tab === "todo" ? "待我處理" : isDev() ? "開發案" : "我的開發案") + '</h2></div>' +
       '<button type="button" id="dev-refresh" class="secondary small">重新整理</button></div>' +
       subtabs(tab) + flashBox() + loading();
@@ -510,7 +510,7 @@
         : [newItem()] };
     var lastReturn = isRev ? base.events.filter(function (e) { return e.action === "退回修改"; }).pop() : null;
     view.innerHTML = (isRev ? '<a class="dev-back" href="#dev/c/' + esc(base.case.case_no) + '">返回</a>' : subtabs("new")) +
-      head(isRev ? base.case.case_no + "・改版" : "開發建案", isRev ? "上傳修改後的圖面" : "建立開發案",
+      head(isRev ? base.case.case_no + "・改版" : "", isRev ? "上傳修改後的圖面" : "建立開發案",
         isRev ? "改成版次 " + (base.case.rev + 1) + "。只要換有修改的圖，其他品項沿用原圖。舊版的簽名會作廢，業務與主管要重新簽名；業務填過的資料會保留。"
           : "圖面內部審核 OK 後建案。一張紀錄表可以有多個品項，每個品項一張圖。系統會用 LINE 通知業務確認並簽名。") +
       (lastReturn ? '<div class="external dev-return-note">' + esc(lastReturn.actor_name) + ' 退回：' + esc(lastReturn.note) + '</div>' : "") +
@@ -750,7 +750,7 @@
       if (rev) return renderCreate(d);
       drawCase(d);
     }).catch(function (e) {
-      view.innerHTML = '<a class="dev-back" href="#dev">返回</a>' + head("開發確認", "打不開這個開發案") + '<div class="message error">' + esc(errText(e)) + '</div>';
+      view.innerHTML = '<a class="dev-back" href="#dev">返回</a>' + head("", "打不開這個開發案") + '<div class="message error">' + esc(errText(e)) + '</div>';
     });
   }
 

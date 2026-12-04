@@ -531,8 +531,20 @@ function runAppsScript(token) {
   ok(await p.locator('#note-req').isVisible(), 'external purpose: the note becomes required');
   ok(await p.textContent('#items-count') === '2／10 筆', 'items count shows 2／10');
   const tomorrow = new Date(Date.now() + 86400000 + 8 * 3600000).toISOString().slice(0, 10);
-  await p.fill('#need_date', tomorrow);
+  // 需要日期快速選
+  await p.click('#need-date-chips [data-days="1"]');
+  ok(await p.inputValue('#need_date') === tomorrow && (await p.getAttribute('#need-date-chips [data-days="1"]', 'aria-pressed')) === 'true',
+     'need date: 明天 fills tomorrow and is marked');
+  await p.click('#need-date-chips [data-days=""]');
+  ok(await p.inputValue('#need_date') === '' && (await p.getAttribute('#need-date-chips [data-days=""]', 'aria-pressed')) === 'true', 'need date: 不指定 clears it');
+  await p.click('#need-date-chips [data-days="1"]');
+  ok(await p.locator('#req-bar').isVisible() && (await p.textContent('#req-bar-text')) === '還有 1 項必填' &&
+     (await p.textContent('#req-bar-go')) === '下一項：預計外發對象／原因', 'required bar: external use adds the note as the last required field');
+  await p.click('#req-bar-go');
+  ok(await p.locator('#external_note').evaluate(e => e === document.activeElement), 'required bar: 下一項 jumps to the field');
   await p.fill('#external_note', '示範客戶（虛構）');
+  await p.locator('#external_note').evaluate(e => e.blur());
+  ok(await p.locator('#req-bar').isHidden(), 'required bar: hidden once everything required is filled');
   await shot(p, 'd-form');
   await p.click('#submit-btn');
   await p.waitForSelector('#form-message.success');
@@ -569,6 +581,21 @@ function runAppsScript(token) {
   await dupCard.locator('.item-code').fill('AB-CD-999');
   ok(await dupCard.locator('.item-dup').isHidden(), 'duplicate: reminder goes away for another code');
   await p.evaluate(() => window.ItemEditor.reset());
+  // 空白表單：下方提示還有幾項必填，按「下一項」跳到第一個沒填的
+  const reqText = await p.textContent('#req-bar-text');
+  ok(await p.locator('#req-bar').isVisible() && /^還有 [3-9] 項必填$/.test(reqText), 'required bar: blank form counts the required fields: ' + reqText);
+  const reqBox = await p.locator('#req-bar').boundingBox(), vh = p.viewportSize().height;
+  ok(reqBox && reqBox.y + reqBox.height <= vh + 1 && reqBox.y + reqBox.height >= vh - 2, 'required bar: sticks to the bottom of the screen');
+  if (process.env.SHOT_DIR) await p.screenshot({ path: process.env.SHOT_DIR + '/e-req-bar.png' });
+  const goFor = await p.getAttribute('#req-bar-go', 'data-for');
+  await p.click('#req-bar-go');
+  ok(await p.evaluate(f => { const a = document.activeElement; return !!a && (a.name === f || (f === 'items' && !!a.closest('.item-card'))); }, goFor),
+     'required bar: 下一項 focuses the first missing field (' + goFor + ')');
+  await p.locator('#item-list .item-search').first().focus();
+  ok(await p.evaluate(() => document.getElementById('request-form').classList.contains('is-typing') &&
+     (!matchMedia('(pointer: coarse)').matches || getComputedStyle(document.getElementById('req-bar')).display === 'none')),
+     'required bar: hidden on phones while typing (keyboard up)');
+  await p.locator('#item-list .item-search').first().evaluate(e => e.blur());
   const qcId = String((await pool.query("select id from public.departments where name = '品管課'")).rows[0].id);
   ok(await p.inputValue('#department') === qcId, 'remembers last department after submit');
   // 草稿：填到一半關掉，重新開啟會還原；按「清除重填」清空但保留部門

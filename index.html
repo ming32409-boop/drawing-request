@@ -18,9 +18,9 @@
   <meta name="apple-mobile-web-app-title" content="圖面申請">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <script>try{var t=localStorage.getItem("app-theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.content=t==="dark"?"#16181b":"#ffffff";});}}catch(e){}</script>
-  <link rel="stylesheet" href="theme.css?v=50">
-  <link rel="stylesheet" href="style.css?v=50">
-  <link rel="stylesheet" href="dev.css?v=50">
+  <link rel="stylesheet" href="theme.css?v=51">
+  <link rel="stylesheet" href="style.css?v=51">
+  <link rel="stylesheet" href="dev.css?v=51">
 </head>
 <body>
   <header class="app-bar">
@@ -176,6 +176,13 @@
           <div class="field">
             <label for="need_date">需要日期</label>
             <input id="need_date" name="need_date" type="date">
+            <div class="date-chips" id="need-date-chips" role="group" aria-label="快速選日期">
+              <button type="button" data-days="1">明天</button>
+              <button type="button" data-days="3">3 天後</button>
+              <button type="button" data-days="7">1 週後</button>
+              <button type="button" data-days="14">2 週後</button>
+              <button type="button" data-days="">不指定</button>
+            </div>
             <p class="field-error" data-for="need_date"></p>
           </div>
 
@@ -188,6 +195,10 @@
           </div>
         </div>
 
+        <div class="req-bar" id="req-bar" hidden>
+          <span class="req-bar-text" id="req-bar-text"></span>
+          <button type="button" class="req-bar-go" id="req-bar-go"></button>
+        </div>
         <div class="form-actions">
           <button type="submit" id="submit-btn" class="primary">送出申請</button>
           <div id="form-message" class="message" role="status" aria-live="polite" hidden></div>
@@ -398,22 +409,22 @@
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
-  <script src="config.js?v=50"></script>
-  <script src="auth.js?v=50"></script>
-  <script src="common.js?v=50"></script>
-  <script src="support.js?v=50"></script>
-  <script src="items.js?v=50"></script>
-  <script src="trpicker.js?v=50"></script>
-  <script src="form.js?v=50"></script>
-  <script src="mine.js?v=50"></script>
-  <script src="review.js?v=50"></script>
-  <script src="issue.js?v=50"></script>
-  <script src="search.js?v=50"></script>
-  <script src="testreport-import.js?v=50"></script>
-  <script src="admin.js?v=50"></script>
-  <script src="devpdf.js?v=50"></script>
-  <script src="dev.js?v=50"></script>
-  <script src="app.js?v=50"></script>
-  <script src="pwa.js?v=50"></script>
+  <script src="config.js?v=51"></script>
+  <script src="auth.js?v=51"></script>
+  <script src="common.js?v=51"></script>
+  <script src="support.js?v=51"></script>
+  <script src="items.js?v=51"></script>
+  <script src="trpicker.js?v=51"></script>
+  <script src="form.js?v=51"></script>
+  <script src="mine.js?v=51"></script>
+  <script src="review.js?v=51"></script>
+  <script src="issue.js?v=51"></script>
+  <script src="search.js?v=51"></script>
+  <script src="testreport-import.js?v=51"></script>
+  <script src="admin.js?v=51"></script>
+  <script src="devpdf.js?v=51"></script>
+  <script src="dev.js?v=51"></script>
+  <script src="app.js?v=51"></script>
+  <script src="pwa.js?v=51"></script>
 </body>
 </html>

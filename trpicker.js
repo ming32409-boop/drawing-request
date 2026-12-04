@@ -38,7 +38,7 @@
     q.setAttribute("inputmode", "search");
     q.setAttribute("enterkeyhint", "search");
     q.autocomplete = "off";
-    q.placeholder = "搜尋：架體、管徑、尺寸、材質、年份（例如：支撐架 60.2 1.8x1.5）";
+    q.placeholder = "例如：支撐架 60.2 1.8x1.5";
     q.setAttribute("aria-label", "搜尋測試報告");
     q.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(search, 250); });
     q.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); search(); } });

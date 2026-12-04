@@ -192,8 +192,24 @@
       el.textContent = text;
       el.hidden = false;
     },
-    // 清單沒有資料時的空狀態（細線圖示＋說明）
-    showEmpty: function (el, title, hint) {
+    // 讀取失敗：錯誤訊息＋「再試一次」（按了先收起訊息再重新讀取）
+    showRetry: function (el, text, retry) {
+      el.className = "message error";
+      el.replaceChildren();
+      var t = document.createElement("span");
+      t.className = "message-text";
+      t.textContent = text;
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "message-link";
+      b.textContent = "再試一次";
+      b.addEventListener("click", function () { window.Common.hideMessage(el); retry(); });
+      el.appendChild(t);
+      el.appendChild(b);
+      el.hidden = false;
+    },
+    // 清單沒有資料時的空狀態（細線圖示＋說明）；action＝{ text, href } 時多一個前往的按鈕
+    showEmpty: function (el, title, hint, action) {
       el.className = "empty-state";
       el.replaceChildren();
       var t = document.createElement("p");
@@ -205,6 +221,13 @@
         h.className = "empty-hint";
         h.textContent = hint;
         el.appendChild(h);
+      }
+      if (action) {
+        var a = document.createElement("a");
+        a.className = "secondary small empty-action";
+        a.href = action.href;
+        a.textContent = action.text;
+        el.appendChild(a);
       }
       el.hidden = false;
     },
@@ -334,6 +357,12 @@
       var s = '<div class="skel-list" role="status"><span class="visually-hidden">' + (label || "讀取中…") + '</span>';
       for (var i = 0; i < (n || 2); i++) s += card;
       return s + '</div>';
+    },
+    // 清單第一次載入：清單前面先放骨架；載入完成（成功或失敗）就拿掉
+    listLoading: function (listEl, on, n) {
+      var prev = listEl.previousElementSibling, has = !!prev && prev.classList.contains("skel-list");
+      if (on && !has) listEl.insertAdjacentHTML("beforebegin", window.Common.skeletonList(n));
+      if (!on && has) prev.remove();
     },
     copyButton: function (text, label) {
       var btn = document.createElement("button");

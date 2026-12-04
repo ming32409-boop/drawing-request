@@ -11,7 +11,7 @@
 }
 .dev-subtabs a[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong), 0 1px 2px rgba(22, 24, 29, 0.08); }
 .dev-subtabs .count {
-  display: inline-block; min-width: 20px; padding: 0 6px; border-radius: var(--r-full, 999px); background: var(--primary); color: var(--on-primary);
+  display: inline-block; min-width: 20px; padding: 0 6px; border-radius: var(--r-full); background: var(--primary); color: var(--on-primary);
   font-size: var(--fs-label-sm); font-weight: 600; line-height: 20px; text-align: center;
 }
 @media (pointer: coarse) { .dev-subtabs a { min-height: 44px; } }

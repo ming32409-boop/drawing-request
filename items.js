@@ -148,7 +148,10 @@
       dup.hidden = !hit;
       dup.replaceChildren();
       if (!hit) return;
-      dup.appendChild(document.createTextNode("你 " + C.formatTime(hit.at).slice(5, 10) + " 申請過這個品號（" + hit.doc + "，" + hit.status + "）。確定要再申請一次嗎？"));
+      var no = el("span", "nowrap", hit.doc);   // 單號不從中間斷行
+      dup.appendChild(document.createTextNode("你 " + C.formatTime(hit.at).slice(5, 10) + " 申請過這個品號（"));
+      dup.appendChild(no);
+      dup.appendChild(document.createTextNode("，" + hit.status + "）。確定要再申請一次嗎？"));
       var go = el("a", "item-dup-link", "查看那張單");
       go.href = "#mine";
       go.addEventListener("click", function () { C.setPendingDoc("mine", hit.doc); });

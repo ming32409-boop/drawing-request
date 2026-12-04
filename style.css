@@ -100,7 +100,7 @@ label, legend {
   transition: background-color 0.2s var(--ease), border-color 0.2s var(--ease), color 0.2s var(--ease), transform 0.15s var(--ease);
 }
 .chip span::before {           /* 核取方塊 */
-  content: ""; flex: none; width: 18px; height: 18px; border-radius: 5px;
+  content: ""; flex: none; width: 18px; height: 18px; border-radius: var(--r-sm);
   border: 1px solid var(--field); background: var(--surface);
   transition: background-color 0.2s var(--ease), border-color 0.2s var(--ease);
 }
@@ -182,7 +182,7 @@ label, legend {
 .item-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
 .item-meta { color: var(--ink-3); font-size: var(--fs-small); }
 .chev {
-  flex: none; width: 28px; height: 28px; border-radius: 8px; color: var(--ink-3);
+  flex: none; width: 28px; height: 28px; border-radius: var(--r-sm); color: var(--ink-3);
   border: 1px solid var(--line); position: relative;
   transition: transform 0.3s var(--ease), background-color 0.2s var(--ease);
 }
@@ -215,7 +215,7 @@ label, legend {
 }
 .progress li::before {              /* 與前一個圓點之間的連線（兩端留一點空隙） */
   content: ""; position: absolute; top: 8px; left: calc(-50% + 14px); right: calc(50% + 14px);
-  height: 2px; border-radius: 2px; background: var(--line-strong);
+  height: 2px; border-radius: var(--r-full); background: var(--line-strong);
 }
 .progress li:first-child::before { display: none; }
 .progress li::after {               /* 圓點 */
@@ -428,7 +428,7 @@ label, legend {
 }
 .status-filter::-webkit-scrollbar { display: none; }
 .status-filter button {
-  flex: none; min-height: 36px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent;
+  flex: none; min-height: 36px; padding: 0 12px; border: 0; border-radius: calc(var(--r-md) - 3px); background: transparent;
   color: var(--ink-3); font-size: var(--fs-label); font-weight: 500; white-space: nowrap;
   transition: background-color 0.2s var(--ease), color 0.2s var(--ease);
 }
@@ -518,7 +518,7 @@ label, legend {
 }
 .combo-option {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "code cat" "name name";
-  gap: 2px 8px; padding: 9px 10px; border-radius: 8px; cursor: pointer;
+  gap: 2px 8px; padding: 9px 10px; border-radius: var(--r-sm); cursor: pointer;
 }
 .combo-option:hover, .combo-option[aria-selected="true"] { background: var(--primary-soft); }
 .opt-code { grid-area: code; font-family: var(--mono); font-size: var(--fs-label); font-weight: 600; color: var(--ink); word-break: break-all; }
@@ -742,7 +742,7 @@ label, legend {
 .trp-chips { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .trp-chip { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 6px 12px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); }
 .trp-chip-name { font-size: var(--fs-small); line-height: 1.5; word-break: break-word; }
-.trp-remove { flex: none; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); font-size: 1.2rem; line-height: 1; }
+.trp-remove { flex: none; width: 32px; height: 32px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-2); font-size: var(--fs-heading); line-height: 1; }
 .trp-remove:hover { background: var(--surface-2); color: var(--danger); }
 @media (pointer: coarse) { .trp-remove { width: 44px; height: 44px; } }
 
@@ -783,6 +783,7 @@ label, legend {
 @media (pointer: coarse) { .item-use-search { min-height: 44px; } }
 .item-dup { margin: 6px 0 4px; padding: 8px 10px; border-radius: var(--r-md); background: var(--warn-bg); color: var(--warn);
   font-size: var(--fs-small); line-height: 1.55; }
+.item-dup .nowrap { white-space: nowrap; font-family: var(--mono); font-weight: 600; letter-spacing: 0; }
 .item-dup-link { margin-left: 6px; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 
 /* 送出失敗：列出要修正的欄位，點了跳過去 */
@@ -799,12 +800,14 @@ label, legend {
 /* 需要日期：快速選 */
 .date-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .date-chips button {
-  min-height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface);
+  min-height: 36px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface);
   color: var(--ink-2); font: inherit; font-size: var(--fs-small); cursor: pointer;
 }
 .date-chips button:hover { border-color: var(--primary); color: var(--primary); }
-.date-chips button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+/* 選中時只換顏色、不加粗：字寬不變，整排不會跳 */
+.date-chips button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
 @media (pointer: coarse) { .date-chips button { min-height: 44px; } }
+@media (max-width: 374px) { .date-chips { gap: 4px; } .date-chips button { padding: 0 7px; } }   /* 360px 的 Android 也排得下一列 */
 
 /* 還有幾項必填：貼在畫面下方，捲到底時停在送出鍵上面 */
 .req-bar {

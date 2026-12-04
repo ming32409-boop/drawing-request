@@ -32,7 +32,7 @@
 .tabs a .count {
   display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 999px;
   background: var(--primary); color: var(--on-primary);
-  font-size: 0.6875rem; font-weight: 600; line-height: 20px; text-align: center;
+  font-size: var(--fs-label-sm); font-weight: 600; line-height: 20px; text-align: center;
 }
 @media (max-width: 380px) { .tabs a { padding: 0 8px; font-size: 0.875rem; } .tabs a::after { left: 8px; right: 8px; } }
 /* 最窄的手機（320～360px）：四個分頁加待辦數字也要放得下 */
@@ -45,6 +45,7 @@ main {
 }
 .page-head { margin: 0 0 20px; animation: rise 0.4s var(--ease) both; }
 .list-header { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.head-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; }
 
 /* 卡片進場：淡入，前幾張依序出現 */
 main > section > .card, .request-item { animation: rise 0.4s var(--ease) both; }
@@ -309,7 +310,7 @@ label, legend {
   background: var(--surface-2); border: 1px solid var(--line);
 }
 .subtabs button {
-  flex: 1; min-height: 40px; border: 0; border-radius: 7px; background: transparent;
+  flex: 1; min-height: 40px; border: 0; border-radius: calc(var(--r-md) - 3px); background: transparent;
   color: var(--ink-3); font-size: var(--fs-label); font-weight: 500;
   transition: background-color 0.2s var(--ease), color 0.2s var(--ease), box-shadow 0.2s var(--ease);
 }
@@ -823,3 +824,17 @@ label, legend {
 @media (pointer: coarse) { .req-bar-go { min-height: 44px; } form.is-typing .req-bar { display: none; } }
 /* 提示條出現時：捲動、跳到欄位都留出它的高度，不會被它蓋住 */
 html:has(.req-bar:not([hidden])) { scroll-padding-bottom: 72px; }
+
+/* ---------- 載入骨架：版面先出來，資料到了再換上（不在內容中間轉圈） ---------- */
+.skel-list { display: grid; gap: 10px; }
+.skel-card { display: grid; gap: 10px; padding: 18px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); }
+.skel-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.skel { display: block; height: 12px; border-radius: var(--r-sm); background: var(--surface-3); animation: skel 1.4s ease-in-out infinite; }
+.skel.lg { height: 18px; }
+.skel.xl { height: 28px; }
+.skel.pill { height: 22px; }
+.skel.w18 { width: 18%; } .skel.w30 { width: 30%; } .skel.w45 { width: 45%; } .skel.w70 { width: 70%; } .skel.w100 { width: 100%; }
+.skel-page > div { display: grid; gap: 12px; }
+.skel-paper { width: 100%; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--surface); }
+@keyframes skel { 50% { opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }

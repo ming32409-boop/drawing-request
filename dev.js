@@ -107,14 +107,28 @@
     var t = C.el("span", "message-text");
     var strong = C.el("strong", "nowrap", f.no);
     t.appendChild(strong); t.appendChild(document.createTextNode(" " + f.text));
+    t.appendChild(C.copyButton(f.no, "複製單號"));
     el.appendChild(t);
-    el.appendChild(C.copyButton(f.no, "複製單號"));
   }
   function flashBox() { return '<div id="dev-flash" class="message" role="status" aria-live="polite" hidden></div>'; }
-  function head(eyebrow, title, lead) {
-    return '<div class="page-head">' + (eyebrow ? '<span class="eyebrow">' + esc(eyebrow) + '</span>' : "") + '<h2>' + esc(title) + '</h2>' + (lead ? '<p class="lead">' + esc(lead) + '</p>' : "") + '</div>';
+  function head(title, lead) {
+    return '<div class="page-head"><h2>' + esc(title) + '</h2>' + (lead ? '<p class="lead">' + esc(lead) + '</p>' : "") + '</div>';
   }
-  function loading(text) { return '<div class="message info loading">' + esc(text || "讀取中…") + '</div>'; }
+  function pageHead(actions) {
+    return '<div class="page-head list-header"><h2>開發確認</h2><div class="head-actions">' +
+      '<button type="button" class="dev-text-btn dev-help-btn" data-help>怎麼用？</button>' + (actions || "") + '</div></div>';
+  }
+  function backRow(href, no) {
+    return '<div class="dev-backrow"><a class="dev-back" href="' + href + '">返回</a>' +
+      (no ? '<span class="dev-case-no"><span class="mono">' + esc(no) + '</span></span>' : "") + '</div>';
+  }
+  function addCopy(no) { var cn = $(".dev-case-no", view); if (cn) cn.appendChild(C.copyButton(no, "複製")); }
+  // 讀取單頁時的骨架：標題、進度、圖面的位置先畫出來
+  function caseSkeleton() {
+    return '<div class="skel-page" role="status"><span class="visually-hidden">讀取開發案…</span><div aria-hidden="true">' +
+      '<span class="skel w18"></span><span class="skel w70 xl"></span><span class="skel w45"></span>' +
+      '<div class="skel-card"><span class="skel w100"></span></div><div class="skel-paper" style="aspect-ratio:297/210"></div></div></div>';
+  }
 
   // =====================================================================
   // 手寫簽名板、全螢幕看圖（和原型相同）
@@ -374,10 +388,10 @@
     var tabs = [["todo", "待我處理"], ["all", isDev() ? "開發案" : "我的開發案"]];
     if (isDev()) tabs.push(["new", "建立開發案"]);
     var n = (cache.list || []).filter(function (c) { c.signed_sales = (c.signed || []).indexOf("sales") >= 0; return isMine(c); }).length;
-    return '<div class="dev-subtabs-row"><div class="subtabs dev-subtabs" role="tablist" aria-label="開發確認">' + tabs.map(function (t) {
+    return '<div class="subtabs dev-subtabs" role="tablist" aria-label="開發確認">' + tabs.map(function (t) {
       return '<a role="tab" href="#dev' + (t[0] === "todo" ? "" : "/" + t[0]) + '" aria-selected="' + (t[0] === active) + '">' + t[1] +
         (t[0] === "todo" && n ? ' <span class="count">' + n + '</span>' : "") + '</a>';
-    }).join("") + '</div><button type="button" class="dev-text-btn dev-help-btn" data-help>怎麼用？</button></div>';
+    }).join("") + '</div>';
   }
 
   // ---------- 怎麼用？（各角色三、四步；完整說明在 文件/開發確認操作說明.md） ----------
@@ -432,14 +446,12 @@
 
   function renderList(tab) {
     ui.tab = tab;
-    view.innerHTML = '<div class="page-head list-header"><div><h2>' +
-      (tab === "todo" ? "待我處理" : isDev() ? "開發案" : "我的開發案") + '</h2></div>' +
-      '<button type="button" id="dev-refresh" class="secondary small">重新整理</button></div>' +
-      subtabs(tab) + flashBox() + loading();
+    view.innerHTML = pageHead('<button type="button" id="dev-refresh" class="secondary small">重新整理</button>') +
+      subtabs(tab) + flashBox() + C.skeletonList(2);
     $("#dev-refresh", view).onclick = function () { ui.keepUpdated = false; renderList(tab); };
     showFlash();
     loadList().then(function (rows) {
-      if (ui.tab !== tab || !document.contains($(".message.loading", view))) return;
+      if (ui.tab !== tab || !document.contains($(".skel-list", view))) return;
       // 這次瀏覽清單期間，「有新進度」一直顯示（切換篩選、搜尋不會不見）；離開清單或按重新整理才清掉
       ui.updated = Object.assign({}, ui.keepUpdated ? ui.updated : {}, updatedSet(rows));
       ui.keepUpdated = true;
@@ -468,13 +480,18 @@
           list(shown, q ? "找不到符合「" + ui.q + "」的開發案" : f === "open" ? "沒有進行中的開發案" : "沒有開發案",
             q ? "換個關鍵字，或切到「全部」。" : isDev() && f === "open" ? "圖面內部審核 OK 後，到「建立開發案」送給業務確認。" : "");
       }
-      $(".message.loading", view).outerHTML = html;
+      $(".skel-list", view).outerHTML = html;
       $$("[data-f]", view).forEach(function (b) { b.onclick = function () { ui.filter = b.getAttribute("data-f"); renderList(tab); }; });
       var sf = $("#dev-search", view);
       if (sf) sf.onsubmit = function (e) { e.preventDefault(); ui.q = $("#dev-q", view).value.trim(); renderList(tab); };
       if (tab === "all") markSeen(rows);   // 看過全部清單就清掉「有新進度」
       C.revealDoc("dev", $(".request-list", view) || document.createElement("ul"), $("#dev-flash", view));
-    }).catch(function (e) { var l = $(".message.loading", view); if (l) C.showMessage(l, "error", errText(e)); });
+    }).catch(function (e) {
+      var l = $(".skel-list", view); if (!l) return;
+      l.outerHTML = '<div class="message error"><span class="message-text">讀不到開發案：' + esc(errText(e)) + '</span>' +
+        '<button type="button" class="message-link" id="dev-list-retry">再試一次</button></div>';
+      $("#dev-list-retry", view).onclick = function () { renderList(tab); };
+    });
   }
 
   // =====================================================================
@@ -550,10 +567,10 @@
       items: isRev ? P.currentItems(base).map(function (r) { return { name: r.sample_name, auto: false, file: null, sha: null, canvas: null, box: Object.assign({}, r.stamp_box), old: r }; })
         : [newItem()] };
     var lastReturn = isRev ? base.events.filter(function (e) { return e.action === "退回修改"; }).pop() : null;
-    view.innerHTML = (isRev ? '<a class="dev-back" href="#dev/c/' + esc(base.case.case_no) + '">返回</a>' : subtabs("new")) +
-      head(isRev ? base.case.case_no + "・改版" : "", isRev ? "上傳修改後的圖面" : "建立開發案",
-        isRev ? "改成版次 " + (base.case.rev + 1) + "。只要換有修改的圖，其他品項沿用原圖。舊版的簽名會作廢，業務與主管要重新簽名；業務填過的資料會保留。"
-          : "圖面內部審核 OK 後建案。一張紀錄表可以有多個品項，每個品項一張圖。系統會用 LINE 通知業務確認並簽名。") +
+    view.innerHTML = (isRev ? backRow("#dev/c/" + esc(base.case.case_no), base.case.case_no) +
+        head("上傳修改後的圖面", "改成版次 " + (base.case.rev + 1) + "。只要換有修改的圖，其他品項沿用原圖。舊版的簽名會作廢，業務與主管要重新簽名；業務填過的資料會保留。")
+      : pageHead("") + subtabs("new") +
+        '<p class="lead dev-view-lead">圖面內部審核 OK 後建案。一張紀錄表可以有多個品項，每個品項一張圖。系統會用 LINE 通知業務確認並簽名。</p>') +
       (lastReturn ? '<div class="external dev-return-note">' + esc(lastReturn.actor_name) + ' 退回：' + esc(lastReturn.note) + '</div>' : "") +
       flashBox() +
       '<form class="card dev-form" novalidate>' +
@@ -578,6 +595,7 @@
             field("f-notes", "開發備註", '<textarea id="f-notes" rows="2" maxlength="500" placeholder="會寫進紀錄表的「開發部進度紀錄」"></textarea>'), "選填")) +
       '<div class="form-actions"><button type="button" class="primary" id="f-go">' + (isRev ? "送給業務重新確認" : "送給業務") + '</button></div></form>';
     showFlash();
+    if (isRev) addCopy(base.case.case_no);
 
     if (!isRev) people().then(function (p) {
       var sel = $("#f-sales", view); if (!sel) return;
@@ -868,13 +886,13 @@
   function sigOf(d, role) { return P.currentSigs(d)[role]; }
 
   function renderCase(no, rev) {
-    view.innerHTML = loading("讀取開發案…");
+    view.innerHTML = caseSkeleton();
     findId(no).then(function (id) { return rpc("dev_get", { p_case: id }); }).then(function (d) {
       ui.d = d;
       if (rev) return renderCreate(d);
       drawCase(d);
     }).catch(function (e) {
-      view.innerHTML = '<a class="dev-back" href="#dev">返回</a>' + head("", "打不開這個開發案") + '<div class="message error">' + esc(errText(e)) + '</div>';
+      view.innerHTML = backRow("#dev", "") + head("打不開這個開發案") + '<div class="message error">' + esc(errText(e)) + '</div>';
     });
   }
 
@@ -890,13 +908,13 @@
     else act = statusPanel(d);
     var items = P.currentItems(d), rev = items[0] || {};
     view.innerHTML =
-      '<a class="dev-back" href="#dev' + (ui.tab === "all" ? "/all" : "") + '">返回</a>' +
-      '<div class="page-head"><span class="eyebrow mono">' + esc(c.case_no) + '</span><h2 class="dev-title">' +
-      (items.length > 1 ? esc(rev.sample_name) + '<span class="dev-title-more">等共 ' + items.length + ' 個品項</span>' : esc(c.sample_name)) + '</h2>' +
+      backRow("#dev" + (ui.tab === "all" ? "/all" : ""), c.case_no) +
+      '<div class="page-head"><h2 class="dev-title">' + esc(items.length > 1 ? rev.sample_name : c.sample_name) + '</h2>' +
+      (items.length > 1 ? '<p class="dev-title-more">等共 ' + items.length + ' 個品項</p>' : "") +
       // 指紋（SHA-256）放在「簽核紀錄」；標題下方放大家看得懂的客戶與使用日期
       '<div class="dev-meta"><span class="badge status ' + (BADGE[c.status] || "") + '">' + esc(c.status) + '</span>' +
       '<span>業務 ' + esc(c.sales_name) + '</span>' + (c.customer ? '<span>客戶 ' + esc(c.customer) + '</span>' : "") +
-      '<span>版次 ' + c.rev + '</span>' + (items.length > 1 ? '<span>' + items.length + ' 個品項</span>' : "") + '</div></div>' +
+      '<span>版次 ' + c.rev + '</span></div></div>' +
       '<div class="card dev-progress-card">' + progressSteps(c, d.signatures.filter(function (s) { return !s.void && s.rev === c.rev; }).map(function (s) { return s.role; })) +
       urgencyHtml(c, (d.events.filter(function (e) { return e.action !== "同意機密聲明" && e.action !== "提醒"; }).pop() || {}).at) + '</div>' +
       flashBox() +
@@ -904,10 +922,10 @@
       [["drawing", "圖面"], ["form", "紀錄表"], ["log", "簽核紀錄"]].map(function (t) {
         return '<button type="button" role="tab" aria-selected="' + (ui.sub === t[0]) + '" data-sub="' + t[0] + '">' + t[1] + '</button>';
       }).join("") + '</div>' +
-      '<div id="dev-view" class="dev-view">' + loading("產生預覽中…") + '</div>' + act;
+      '<div id="dev-view" class="dev-view"></div>' + act;
     showFlash();
     seenOne(c.case_no, c.status);
-    var eb = $(".page-head .eyebrow", view); if (eb) eb.appendChild(C.copyButton(c.case_no, "複製"));
+    addCopy(c.case_no);
     $$("[data-sub]", view).forEach(function (b) { b.onclick = function () { ui.sub = b.getAttribute("data-sub"); drawCase(d); }; });
     if (locked) {
       $("#dev-view", view).innerHTML = '<div class="dev-locked"><span class="dev-locked-icon" aria-hidden="true"></span>' +
@@ -934,7 +952,9 @@
     ui.pages = ui.pages || {};
     var key = pageKey(d), hit = ui.pages[key];
     if (hit) { showPages(d, v, hit); return; }
-    v.classList.add("is-rendering");     // 先保留圖面的高度，畫好時下面的按鈕不會被推下去
+    // 畫好前先放一張和圖面同比例的空白紙（紀錄表是直式），下面的按鈕不會被推下去
+    v.innerHTML = '<div class="skel-paper dev-preview-skel" style="aspect-ratio:' + (ui.sub === "form" ? "210/297" : "297/210") + '">' +
+      '<div class="message info loading">產生預覽中…</div></div>';
     assets(d).then(function (a) {
       if (!document.contains(v) || ui.d !== d) return;
       var multi = a.drawings.length > 1;
@@ -946,12 +966,16 @@
       pages.forEach(function (pg) { pg.url = pg.cv.toDataURL("image/jpeg", 0.85); pg.ratio = pg.cv.height / pg.cv.width; pg.cv = null; });
       ui.pages = {}; ui.pages[key] = pages;   // 只留最近一份，省記憶體
       showPages(d, v, pages);
-    }).catch(function (e) { if (document.contains(v)) C.showMessage(v.firstChild || v, "error", "圖面讀取失敗：" + errText(e)); });
+    }).catch(function (e) {
+      if (!document.contains(v)) return;
+      v.innerHTML = '<div class="message error"><span class="message-text">圖面讀取失敗：' + esc(errText(e)) + '</span>' +
+        '<button type="button" class="message-link" id="dev-preview-retry">再試一次</button></div>';
+      $("#dev-preview-retry", v).onclick = function () { renderPreview(d); };
+    });
   }
 
   function showPages(d, v, pages) {
     var multi = pages.length > 1 || pages[0] && pages[0].caption;
-    v.classList.remove("is-rendering");
     v.innerHTML = (multi ? '<nav class="dev-jump" aria-label="跳到品項">' + pages.map(function (pg, i) {
       return '<button type="button" class="dev-jump-btn" data-jump="' + i + '"><img src="' + pg.url + '" alt=""><span>品項 ' + (i + 1) + '</span></button>';
     }).join("") + '</nav>' : "") + pages.map(function (pg, i) {
@@ -1119,7 +1143,8 @@
   function itemsField(d) {
     var items = P.currentItems(d);
     return '<div class="field"><label>樣品名稱' + (items.length > 1 ? "（" + items.length + " 個品項）" : "") + '</label>' +
-      '<ol class="dev-item-list">' + items.map(function (it) { return '<li>' + esc(it.sample_name) + '</li>'; }).join("") + '</ol>' +
+      (items.length > 1 ? '<ol class="dev-item-list">' + items.map(function (it) { return '<li>' + esc(it.sample_name) + '</li>'; }).join("") + '</ol>'
+        : '<p class="dev-item-single">' + esc((items[0] || {}).sample_name || d.case.sample_name) + '</p>') +
       '<p class="hint-text dev-hint">樣品名稱由開發部依圖面填寫；名稱或圖面不對請按下方「退回修改」。</p></div>';
   }
   function thumbsHtml() {

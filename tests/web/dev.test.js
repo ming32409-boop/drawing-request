@@ -16,6 +16,8 @@ const PAGE = `http://localhost:${PORT}/`;
 const pool = new Pool({ host: process.env.PGHOST || 'localhost', port: Number(process.env.PGPORT || 5432),
   user: process.env.PGUSER || 'postgres', database: process.argv[2], max: 4 });
 const SHOT = process.env.SHOT_DIR;
+// 截圖用：SHOT_SCHEME=dark 時用深色模式開頁面（只影響外觀）
+const SCHEME = process.env.SHOT_SCHEME === 'dark' ? 'dark' : 'light';
 
 const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
 const server = http.createServer((req, res) => {
@@ -170,7 +172,7 @@ async function api(route) {
   }
   async function login(who, extra = '', init = null) {
     global.CURRENT = U[who];
-    const ctx = await b.newContext({ ...devices['iPhone 13'], acceptDownloads: true, reducedMotion: 'reduce' });
+    const ctx = await b.newContext({ ...devices['iPhone 13'], acceptDownloads: true, reducedMotion: 'reduce', colorScheme: SCHEME });
     await ctx.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
       `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake.id.token-for-testing',getDecodedIDToken:()=>({sub:'U'+'9'.repeat(32)})};` }));
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
@@ -226,6 +228,8 @@ async function api(route) {
   await pd.click('#tabs a[data-tab="dev"]');
   await pd.waitForSelector('.dev-subtabs');
   ok((await pd.locator('.dev-subtabs a').allInnerTexts()).join('|').includes('建立開發案'), 'dev sub tabs include 建立開發案');
+  ok(await pd.locator('#view-dev .page-head h2').innerText() === '開發確認' && await pd.locator('#view-dev .page-head [data-help]').count() === 1 &&
+     await pd.locator('#view-dev .page-head #dev-refresh').count() === 1, 'list header: tab name as title, 怎麼用？ and 重新整理 on the right');
   // 怎麼用？：各角色的簡短步驟，Esc 關閉
   await pd.click('[data-help]');
   await pd.waitForSelector('#help-title');
@@ -258,6 +262,21 @@ async function api(route) {
   ok((await pd.locator('.field-error[data-for="f-boxok-0"]').innerText()).includes('放大圖'), 'create: must confirm the signature box against the zoomed view');
   ok((await pd.locator('[data-placemsg="0"]').innerText()).includes('找不到'), 'image drawing: no stamp cells found, asks to drag the box');
   ok(await pd.locator('[data-place="0"] .dev-zoom canvas').evaluate(c => c.width > 0 && c.height > 0), 'zoomed view of the signature box is drawn');
+  // 鍵盤調整藍框：方向鍵移動、Shift＋方向鍵調整大小（電腦上比拖曳精準）
+  {
+    const box = pd.locator('[data-place="0"] .dev-box');
+    const at = () => box.evaluate(e => ({ l: parseFloat(e.style.left), t: parseFloat(e.style.top), w: parseFloat(e.style.width), h: parseFloat(e.style.height) }));
+    const b0 = await at();
+    await box.focus();
+    await pd.keyboard.press('ArrowLeft'); await pd.keyboard.press('ArrowUp');
+    const b1 = await at();
+    ok(b1.l < b0.l && b1.t < b0.t && Math.abs(b1.w - b0.w) < 1e-6 && Math.abs(b1.h - b0.h) < 1e-6, 'signature box: arrow keys move it without resizing');
+    await pd.keyboard.press('Shift+ArrowRight'); await pd.keyboard.press('Shift+ArrowDown');
+    const b2 = await at();
+    ok(b2.w > b1.w && b2.h > b1.h && Math.abs(b2.l - b1.l) < 1e-6 && Math.abs(b2.t - b1.t) < 1e-6, 'signature box: Shift+arrow keys resize it in place');
+    ok((await pd.locator('[data-placemsg="0"]').innerText()).includes('已調整藍框') && await box.evaluate(e => e === document.activeElement),
+       'signature box: message says it was adjusted and focus stays on the box');
+  }
   await pd.check('#f-boxok-0');
   ok(await errs(pd) === 0, 'create: errors clear after filling');
   if (SHOT) await pd.screenshot({ path: SHOT + '/dev-create.png', fullPage: true });
@@ -271,8 +290,9 @@ async function api(route) {
   await pd.waitForFunction(() => window.__sent, null, { timeout: 10000 }).catch(() => {});
   ok(await pd.evaluate(() => window.__sent) === '已送出', 'send button switches to 已送出 (paper-plane animation class)');
   await pd.waitForSelector('.dev-meta');
-  ok(await pd.locator('#view-dev .page-head .copy-btn').count() === 1 && await pd.locator('#dev-flash .copy-btn').count() === 1, 'case number has copy buttons (header and success message)');
-  const NO = (await pd.locator('#view-dev .page-head .eyebrow').evaluate(e => e.firstChild.textContent)).trim();
+  ok(await pd.locator('#view-dev .dev-case-no .copy-btn').count() === 1 && await pd.locator('#dev-flash .copy-btn').count() === 1, 'case number has copy buttons (back row and success message)');
+  const NO = (await pd.locator('#view-dev .dev-case-no .mono').textContent()).trim();
+  ok((await pd.locator('#view-dev .page-head h2').first().innerText()) !== '開發確認' && await pd.locator('#view-dev .eyebrow').count() === 0, 'case page: title is the sample name, no eyebrow above it');
   ok(/^DEV-\d{8}-\d{3}$/.test(NO), 'case created ' + NO);
   ok(await status(NO) === '待業務確認', 'status 待業務確認');
   const CID = (await pool.query('select id from public.dev_cases where case_no = $1', [NO])).rows[0].id;
@@ -416,7 +436,7 @@ async function api(route) {
     await p.setInputFiles('#f-file-0', drawingPng); await p.waitForSelector('[data-place="0"]:not([hidden])');
     await p.selectOption('#f-sales', U.sales); await p.fill('#f-name-0', name); await p.check('#f-boxok-0');
     await p.click('#f-go'); await p.click('#confirm-sheet .sheet-ok'); await p.waitForSelector('.dev-meta');
-    return (await p.locator('#view-dev .page-head .eyebrow').evaluate(e => e.firstChild.textContent)).trim();
+    return (await p.locator('#view-dev .dev-case-no .mono').textContent()).trim();
   }
   const NO2 = await newCase(pd, '示範插銷座（網頁測試）');
   const NO3 = await newCase(pd, '示範加長款（網頁測試）');
@@ -524,15 +544,15 @@ async function api(route) {
     await pd.selectOption('#f-sales', U.sales);
     if (SHOT) await pd.screenshot({ path: SHOT + '/dev-create-multi.png', fullPage: true });
     await pd.click('#f-go'); await pd.click('#confirm-sheet .sheet-ok'); await pd.waitForSelector('.dev-meta');
-    NOM = (await pd.locator('#view-dev .page-head .eyebrow').evaluate(e => e.firstChild.textContent)).trim();
+    NOM = (await pd.locator('#view-dev .dev-case-no .mono').textContent()).trim();
     const cm = (await pool.query('select id, sample_name from public.dev_cases where case_no = $1', [NOM])).rows[0];
     const rows = (await pool.query('select item_no, sample_name, file_name from public.dev_revisions where case_id = $1 order by item_no', [cm.id])).rows;
     ok(rows.length === 2 && rows[1].sample_name === '示範插銷座 B 型' && rows[1].file_name === 'dev-web-title.pdf', 'two items saved, each with its own drawing');
     ok(cm.sample_name === '示範插銷座 A 型（多品項）、示範插銷座 B 型', 'case title lists both items');
-    ok((await pd.locator('.dev-meta').innerText()).includes('2 個品項'), 'case header shows item count');
+    ok((await pd.locator('.dev-title-more').innerText()) === '等共 2 個品項' && !(await pd.locator('.dev-meta').innerText()).includes('個品項'), 'case header shows item count once (under the title)');
     await pd.waitForSelector('.dev-preview img', { timeout: 15000 });
     ok(await pd.locator('.dev-preview').count() === 2 && await pd.locator('.dev-preview-cap').count() === 2, 'drawing tab shows both drawings with captions');
-    ok(await pd.locator('.dev-jump-btn').count() === 2 && (await pd.locator('.dev-title').innerText()).includes('等共 2 個品項'), 'multi-item: jump bar with thumbnails and 「等共 N 個品項」 title');
+    ok(await pd.locator('.dev-jump-btn').count() === 2 && (await pd.locator('.page-head').filter({ has: pd.locator('.dev-title') }).innerText()).includes('等共 2 個品項'), 'multi-item: jump bar with thumbnails and 「等共 N 個品項」 title');
     // 業務看到品項（唯讀）
     const p = await login('sales', '#dev/c/' + NOM);
     await p.waitForSelector('.ack-backdrop'); await p.click('.ack-check:not(.ack-cancel)'); await p.click('#ack-go');
@@ -565,6 +585,33 @@ async function api(route) {
     await p.context().close();
   }
 
+  // ---------- 電腦：一次拖進兩個圖檔，依序放到品項，不夠就自動加品項 ----------
+  {
+    global.CURRENT = U.dev;
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce', colorScheme: SCHEME });
+    await ctx.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
+      `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake',getDecodedIDToken:()=>({sub:'U'+'9'.repeat(32)})};` }));
+    await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
+    await ctx.route(SB + '/**', api);
+    const p = await ctx.newPage();
+    await p.goto(PAGE + '#dev/new'); await p.waitForSelector('#f-file-0', { state: 'attached' });
+    const files = [['dev-drop-a.png', fs.readFileSync(drawingPng).toString('base64'), 'image/png'], ['dev-drop-b.pdf', fs.readFileSync(titlePdf).toString('base64'), 'application/pdf']];
+    const dt = await p.evaluateHandle(list => {
+      const dt = new DataTransfer();
+      for (const [n, b64, t] of list) dt.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], n, { type: t }));
+      return dt;
+    }, files);
+    await p.dispatchEvent('.dev-form', 'dragover', { dataTransfer: dt });
+    ok(await p.locator('.dev-form').evaluate(e => e.classList.contains('is-drop')), 'drop: dragging files over the form highlights it');
+    await p.dispatchEvent('.dev-form', 'drop', { dataTransfer: dt });
+    await p.waitForSelector('[data-place="1"]:not([hidden])', { timeout: 15000 }).catch(() => {});
+    await p.waitForSelector('[data-place="0"]:not([hidden])', { timeout: 15000 }).catch(() => {});
+    ok(await p.locator('.dev-form').evaluate(e => !e.classList.contains('is-drop')) &&
+       (await p.locator('[data-msg="0"]').innerText()).includes('dev-drop-a.png') && (await p.locator('[data-msg="1"]').innerText()).includes('dev-drop-b.pdf'),
+       'drop: two files go to item 1 and a new item 2, in order');
+    await ctx.close();
+  }
+
   // ---------- 版面：7 種寬度沒有橫向捲動、觸控點擊目標至少 44px（同申請頁的檢查） ----------
   {
     const issues = () => {
@@ -576,6 +623,10 @@ async function api(route) {
         const r = el.getBoundingClientRect();
         if (!r.width || !r.height) continue;
         if (r.right > vw + 1 || r.left < -1) out.push('overflow ' + name(el));
+      }
+      // 子分頁的字不能換行或被截掉
+      for (const a of document.querySelectorAll('#view-dev .dev-subtabs a')) {
+        if (a.scrollWidth > a.clientWidth + 1 || a.getBoundingClientRect().height > 52) out.push('sub tab wraps: ' + a.textContent.trim());
       }
       if (matchMedia('(pointer: coarse)').matches) {
         for (const el of document.querySelectorAll('#view-dev button, #view-dev a, #view-dev select, #view-dev input:not([type=checkbox]):not([type=radio]):not([type=file]), #view-dev .chip span')) {
@@ -590,7 +641,7 @@ async function api(route) {
     const bad = [];
     for (const w of [320, 375, 414, 768, 1024, 1280, 1440]) {
       global.CURRENT = U.sales;
-      const ctx = await b.newContext({ viewport: { width: w, height: 900 }, hasTouch: w < 800, isMobile: w < 800, reducedMotion: 'reduce' });
+      const ctx = await b.newContext({ viewport: { width: w, height: 900 }, hasTouch: w < 800, isMobile: w < 800, reducedMotion: 'reduce', colorScheme: SCHEME });
       await ctx.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
         `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake',getDecodedIDToken:()=>({sub:'U'+'9'.repeat(32)})};` }));
       await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
@@ -601,6 +652,7 @@ async function api(route) {
         await p.goto(PAGE + url); await p.waitForSelector(sel, { timeout: 15000 }).catch(() => {});
         await p.waitForTimeout(300);
         (await p.evaluate(issues)).forEach(x => bad.push(w + 'px ' + label + ': ' + x));
+        if (SHOT && (w === 375 || w === 1280)) await p.screenshot({ path: `${SHOT}/dev-w${w}-${label}.png`, fullPage: true });
       }
       await ctx.close();
       // 建案頁：載入圖面後（簽名框、放大圖）也不能撐出橫向捲動

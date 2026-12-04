@@ -327,6 +327,14 @@
     },
     // ---------- 複製按鈕：按一下複製文字，圖示變成打勾 1.6 秒 ----------
     // label：按鈕文字（例如「複製單號」）；螢幕報讀器會聽到「已複製」
+    // 載入中：先畫出清單卡片的骨架（灰色區塊），資料到了再換成內容；報讀器念「讀取中」
+    skeletonList: function (n, label) {
+      var card = '<div class="skel-card" aria-hidden="true"><div class="skel-row"><span class="skel w30"></span><span class="skel w18 pill"></span></div>' +
+        '<span class="skel w70 lg"></span><span class="skel w45"></span></div>';
+      var s = '<div class="skel-list" role="status"><span class="visually-hidden">' + (label || "讀取中…") + '</span>';
+      for (var i = 0; i < (n || 2); i++) s += card;
+      return s + '</div>';
+    },
     copyButton: function (text, label) {
       var btn = document.createElement("button");
       btn.type = "button";

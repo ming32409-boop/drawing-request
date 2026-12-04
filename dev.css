@@ -1,21 +1,22 @@
 /* 開發確認（dev.js）：版面沿用申請頁的 theme.css＋style.css，這裡只放開發確認才有的元件：
    分頁內的子分頁、圖面預覽與簽名框、手寫簽名板、全螢幕看圖、機密通知。 */
 
-/* 子分頁（待我處理／開發案／建立開發案）：和管理設定的 subtabs 同樣式，用連結切換 */
+/* 子分頁（待我處理／開發案／建立開發案）：和管理設定的 subtabs 同樣式，用連結切換；撐滿一列，字不換行 */
+.dev-subtabs { margin-bottom: 18px; }
 .dev-subtabs a {
-  flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border-radius: 7px;
+  flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 8px;
+  border-radius: calc(var(--r-md) - 3px); white-space: nowrap;
   color: var(--ink-3); font-size: var(--fs-label); font-weight: 500; text-decoration: none;
   transition: background-color 0.2s var(--ease), color 0.2s var(--ease), box-shadow 0.2s var(--ease);
 }
 .dev-subtabs a[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong), 0 1px 2px rgba(22, 24, 29, 0.08); }
 .dev-subtabs .count {
-  display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--primary); color: var(--on-primary);
-  font-size: 0.6875rem; font-weight: 600; line-height: 20px; text-align: center;
+  display: inline-block; min-width: 20px; padding: 0 6px; border-radius: var(--r-full, 999px); background: var(--primary); color: var(--on-primary);
+  font-size: var(--fs-label-sm); font-weight: 600; line-height: 20px; text-align: center;
 }
 @media (pointer: coarse) { .dev-subtabs a { min-height: 44px; } }
-#view-dev .dev-subtabs { margin-bottom: 0; }
-.dev-subtabs-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 18px; }
-.dev-help-btn { margin-left: auto; }
+@media (max-width: 360px) { .dev-subtabs a { gap: 4px; padding: 0 4px; font-size: var(--fs-small); } }
+.dev-view-lead { margin: -4px 0 18px; }
 .dev-help { max-height: 85vh; overflow-y: auto; }
 .dev-help-role { margin: 16px 0 6px; font-size: var(--fs-body); font-weight: 600; color: var(--ink); }
 .dev-help-steps { margin: 0; padding-left: 1.4em; color: var(--ink-2); line-height: 1.7; }
@@ -38,6 +39,10 @@
   -webkit-mask: var(--i-arrow) center / contain no-repeat; mask: var(--i-arrow) center / contain no-repeat;
 }
 .dev-back:hover { color: var(--ink); }
+.dev-backrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin: -12px 0 10px; }
+.dev-backrow .dev-back { margin: 0; }
+.dev-case-no { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: var(--fs-small); }
+.dev-case-no .copy-btn { margin-left: 0; }
 .dev-hint { margin: -2px 0 10px; }
 .dev-section-hint { margin: -8px 0 18px; }
 .dev-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
@@ -56,7 +61,8 @@ input[type="tel"]:focus { outline: none; border-color: var(--primary); box-shado
 .dev-go { transform: rotate(-90deg); }
 
 /* 單頁上方：狀態、業務、版次、指紋 */
-.dev-title { font-size: clamp(1.375rem, 5.4vw, 1.75rem) !important; word-break: break-word; }
+.dev-title { word-break: break-word; text-wrap: balance; }
+.dev-title-more { margin-top: 4px; color: var(--ink-2); font-size: var(--fs-body-md); font-weight: 500; }
 .dev-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; color: var(--ink-2); font-size: var(--fs-small); }
 .dev-progress-card { padding: 4px 16px 16px; margin-bottom: 14px; }
 .dev-progress-card .urgency { justify-content: center; }
@@ -79,7 +85,6 @@ input[type="tel"]:focus { outline: none; border-color: var(--primary); box-shado
 .dev-return-note { margin: -6px 0 16px; }
 .dev-devonly { margin-top: 18px; padding-top: 6px; border-top: 1px dashed var(--line-strong); text-align: center; }
 .dev-devonly .reject-box { text-align: left; }
-.dev-demo { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line-strong); }
 /* 申請表單的 form-section 在電腦版會變左右兩欄；動作區比較窄，維持上下排列 */
 @media (min-width: 960px) {
   .dev-act .form-section { display: block; padding-top: 24px; }
@@ -90,9 +95,6 @@ input[type="tel"]:focus { outline: none; border-color: var(--primary); box-shado
 form.dev-form { padding: 4px 20px; }
 @media (min-width: 720px) { form.dev-form { padding: 8px 32px; } }
 
-/* 單選（同意開發／否決）沿用 chip 外觀，方框改圓點 */
-.dev-radio span::before { border-radius: 50%; }
-.dev-radio input:checked + span::before { background-size: 0; box-shadow: inset 0 0 0 4px var(--surface); }
 /* 確認聲明：像 chip 的大勾選框，文字可以換行 */
 .dev-confirm {
   position: relative; display: flex; align-items: flex-start; gap: 12px; margin: 0; padding: 14px;
@@ -110,12 +112,11 @@ form.dev-form { padding: 4px 20px; }
 .dev-block-title { margin: 18px 0 0; font-size: var(--fs-label); font-weight: 600; color: var(--ink-2); }
 .dev-block-title:first-child { margin-top: 0; }
 .dev-log-card .detail { margin-top: 6px; }
-.dev-hash { color: var(--ink-3); font-size: 0.6875rem; word-break: break-all; }
+.dev-hash { color: var(--ink-3); font-size: var(--fs-label-sm); word-break: break-all; }
 .dev-void { opacity: 0.6; }
 .dev-void .t-what { text-decoration: line-through; }
 
 /* 面板（沿用 sheet） */
-.dev-sheet-body textarea, .dev-sheet-body select { margin-top: 4px; }
 .dev-sheet-label { margin-top: 14px; }
 .dev-sheet-actions { grid-template-columns: 1fr 1.25fr; }
 .dev-sheet-actions button { white-space: normal; line-height: 1.3; padding: 8px 12px; }
@@ -143,7 +144,7 @@ form.dev-form { padding: 4px 20px; }
 .dev-place { --stamp: #1f3a60; --stamp-fill: rgba(31, 58, 96, 0.12); }
 .dev-box {
   position: absolute; display: flex; flex-direction: column; touch-action: none; cursor: move;
-  border: 2px solid var(--stamp); background: var(--stamp-fill); border-radius: 2px;
+  border: 2px solid var(--stamp); background: var(--stamp-fill); border-radius: 0;
   box-shadow: 0 0 0 9999px rgba(15, 16, 18, 0.08);
 }
 .dev-box-head { display: grid; grid-template-columns: repeat(3, 1fr); min-height: 16px; height: 32%; border-bottom: 1px dashed var(--stamp); }
@@ -158,16 +159,8 @@ form.dev-form { padding: 4px 20px; }
 /* 拉大小的圓點在右下角（框外一半）；「業務｜設計｜主管」字在上方，不會被蓋住 */
 .dev-box-handle {
   position: absolute; right: -14px; bottom: -14px; width: 28px; height: 28px; border-radius: 50%;
-  background: var(--stamp); border: 3px solid #fff; cursor: nwse-resize; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  background: var(--stamp); border: 3px solid #fff; cursor: nwse-resize; box-shadow: var(--shadow-pop);
 }
-
-.dev-sticky {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
-  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
-  background: var(--bar-glass); border-top: 1px solid var(--line);
-  -webkit-backdrop-filter: saturate(1.4) blur(10px); backdrop-filter: saturate(1.4) blur(10px);
-}
-.dev-sticky .dev-wide { display: flex; max-width: 608px; margin: 0 auto; }
 
 /* ---------- 手寫簽名板（全螢幕） ---------- */
 .sig-ov {
@@ -188,7 +181,7 @@ form.dev-form { padding: 4px 20px; }
 .sig-base { position: absolute; left: 8%; right: 8%; bottom: 26%; border-bottom: 1px dashed #b9bcc2; pointer-events: none; }
 .sig-ph {
   position: absolute; left: 0; right: 0; bottom: calc(26% + 12px); text-align: center; pointer-events: none;
-  color: #9a9ea6; font-size: 1.25rem; letter-spacing: 0.1em;
+  color: #5f6570; font-size: var(--fs-heading); letter-spacing: 0.1em;
 }
 .sig-foot { padding: 10px 16px 14px; }
 .sig-hint { text-align: center; color: var(--ink-3); font-size: var(--fs-small); margin-bottom: 10px; }
@@ -198,22 +191,22 @@ form.dev-form { padding: 4px 20px; }
 
 /* ---------- 全螢幕看圖 ---------- */
 .vw-ov {
-  position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: #1b1d21; color: #fff;
+  position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: #0f1012; color: #ececea;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   animation: fade 0.2s var(--ease) both;
 }
 .vw-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; }
 .vw-title { font-weight: 600; font-size: var(--fs-body-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vw-stage { position: relative; flex: 1; overflow: hidden; touch-action: none; background: #2a2d33; }
+.vw-stage { position: relative; flex: 1; overflow: hidden; touch-action: none; background: #1c1f23; }
 .vw-stage img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
 .vw-tools { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 8px; padding: 10px 16px 12px; max-width: 420px; width: 100%; margin: 0 auto; }
-.vw-ov .secondary { background: #2a2d33; color: #fff; border-color: #444851; }
-.vw-ov .secondary:hover:not(:disabled) { background: #363a41; border-color: #5a5f69; }
+.vw-ov .secondary { background: #262a2f; color: #ececea; border-color: #33373d; }
+.vw-ov .secondary:hover:not(:disabled) { background: #33373d; border-color: #767b83; }
 
 /* ---------- 機密圖面管制通知 ---------- */
 .ack { text-align: center; padding-top: 26px; }
 .ack-icon { display: flex; justify-content: center; color: var(--warn); }
-.ack-title { margin-top: 10px; font-size: 1.1875rem; font-weight: 600; letter-spacing: 0.02em; }
+.ack-title { margin-top: 10px; font-size: var(--fs-heading); font-weight: 600; letter-spacing: 0.02em; }
 .ack-body {
   margin-top: 12px; padding-bottom: 18px; border-bottom: 1px solid var(--line);
   text-align: left; color: var(--ink); font-size: var(--fs-body); line-height: 1.8;
@@ -253,16 +246,9 @@ form.dev-form { padding: 4px 20px; }
 .ack-check input { border-radius: var(--r-sm); }
 .ack-alt { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; margin-top: 6px; }
 .ack-alt .ack-back { margin-top: 0; }
-.dev-cancel-dev { display: block; margin: 16px auto 0; min-height: 44px; color: var(--danger); }
-
-/* 只有開發看得到的取消 */
-.dev-devonly { margin-top: 18px; padding-top: 6px; border-top: 1px dashed var(--line-strong); text-align: center; }
-.dev-devonly .dev-cancel-dev { margin-top: 6px; }
 
 .dev-upload + .dev-hint { margin-top: 8px; }
 
-/* 單號旁的複製按鈕（同我的申請） */
-#view-dev .page-head .eyebrow .copy-btn { margin-left: 4px; }
 #view-dev .search-bar { margin-bottom: 10px; }
 
 /* ---------- 多個品項（一張紀錄表、每個品項一張圖） ---------- */
@@ -279,6 +265,7 @@ form.dev-form { padding: 4px 20px; }
 .dev-add-item { width: 100%; margin-top: 12px; }
 .dev-item-list { margin: 0 0 6px; padding-left: 1.4em; }
 .dev-item-list li { padding: 3px 0; font-weight: 600; }
+.dev-item-single { margin: 0 0 6px; font-weight: 600; }
 .dev-preview-cap { display: flex; align-items: center; gap: 8px; margin: 14px 0 8px; font-weight: 600; }
 .dev-preview-cap:first-child { margin-top: 0; }
 .dev-act .detail dd { white-space: pre-line; }
@@ -333,8 +320,6 @@ form.dev-form { padding: 4px 20px; }
 .dev-decide-opt:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
 #m-step2 { margin-top: 14px; }
 
-/* 多品項標題：第一個品項名＋「等共 N 個品項」 */
-.dev-title-more { display: inline-block; margin-left: 8px; color: var(--ink-2); font-size: 0.6em; font-weight: 600; vertical-align: middle; }
 /* 品項跳轉列（縮圖） */
 .dev-jump { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 10px; margin-bottom: 4px; scrollbar-width: thin; }
 .dev-jump-btn, .dev-thumb {
@@ -342,14 +327,15 @@ form.dev-form { padding: 4px 20px; }
   border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--ink-2);
   font-size: var(--fs-small); font-weight: 600; cursor: pointer;
 }
-.dev-jump-btn img, .dev-thumb img { display: block; width: 72px; height: 48px; object-fit: contain; background: #fff; border-radius: 4px; }
+.dev-jump-btn img, .dev-thumb img { display: block; width: 72px; height: 48px; object-fit: contain; background: #fff; border-radius: calc(var(--r-sm) - 2px); }
 .dev-jump-btn:hover, .dev-thumb:hover { border-color: var(--primary); color: var(--primary); }
 /* 簽名區上方的縮圖 */
 .dev-thumbs { margin-bottom: 12px; }
 .dev-thumbs .dev-hint { margin: 0 0 6px; }
 .dev-thumbs-row { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
-/* 預覽畫好前先保留高度，畫面不會跳 */
-.dev-view.is-rendering { min-height: min(70vw, 520px); }
+/* 預覽畫好前：和圖面同比例的空白紙，中間寫「產生預覽中…」 */
+.dev-preview-skel { display: grid; place-items: center; }
+.dev-preview-skel .message { border: 0; background: transparent; }
 .dev-preview { max-width: 100%; }
 /* 電腦拖檔案進來 */
 .dev-form.is-drop { outline: 2px dashed var(--primary); outline-offset: 4px; }

@@ -59,6 +59,7 @@ Supabase secret key、LINE Channel secret、Channel access token **不可以**�
 27. `supabase/027_dev_dashboard_archive.sql`（開發確認第 4 步：看板資料、自動備份加入開發確認、結案 PDF 封存到 Google 雲端硬碟的函式、刪除帳號時開發確認紀錄的中文提示）
 28. `supabase/028_dev_multi_items.sql`（開發確認：一張紀錄表多個品項、每個品項一張圖；建案與改版不用設計簽名；業務不再改樣品名稱；封存每張圖。執行後請重新部署 `dev-archive` 並更新備份程式）
 29. `supabase/029_dev_sales_remind.sql`（開發確認：業務簽完名後，案子卡在主管或董事長時，業務也可以用 LINE 提醒一次；12 小時內只能提醒一次）
+30. `supabase/030_delivery_methods.sql`（文管發放方式改成三種：LINE／紙本或實體／其他；以前用 Email、雲端連結發放的紀錄照舊保留）
 
 ### 資料庫重點
 - 未登入的訪客沒有任何權限。
@@ -68,7 +69,7 @@ Supabase secret key、LINE Channel secret、Channel access token **不可以**�
   - `review_request(申請單id, 核准true/駁回false, 駁回原因)`：自動判斷是第一關或第二關
   - `withdraw_request(申請單id)`：第一關簽核前撤回
   - `claim_request(申請單id, 認領true/取消false)`：文管認領待發放的申請（只有認領的本人能取消；不影響其他文管發放）
-  - `deliver_request(申請單id, 發放方式, 其他說明, 連結／備註)`：文管發放結案；選「雲端連結」時必須附連結，會一起通知申請人
+  - `deliver_request(申請單id, 發放方式, 其他說明, 連結／備註)`：文管發放結案；發放方式為 LINE／紙本或實體／其他（選「其他」要說明），連結／備註選填，會一起通知申請人
   - `request_stats()`：統計儀表板
 - 每個動作寫入 `request_events`；要發的 LINE 通知寫入 `notifications`，由後端發送。
 
@@ -198,7 +199,7 @@ where display_name = '你的 LINE 名稱';
 - 外部套件 `@supabase/supabase-js` 鎖定版本（2.119.0）並加上 `integrity`（SRI）：CDN 上的檔案被竄改就不會執行。升級時要同時更新 `tests/package.json` 的版本與兩個頁面的 `integrity`（網頁測試會檢查三者一致）。LINE 的 LIFF SDK 依 LINE 官方建議使用 `edge/2`（由 LINE 自己的 CDN 提供，會自動更新修正）。
 - 建議在 Supabase → Authentication → Sign In / Providers 關閉「Allow new users to sign up」：本系統只用 LINE 登入（後端管理通道建立帳號，不受影響），關閉後外人無法用 Email 自行註冊空帳號。
 - 同仁離職或手機遺失：在管理設定把帳號**停用**，所有資料立即讀不到（主畫面 App 也一樣）。
-- 發放用的雲端連結：建議在 Google 雲端硬碟設成「只限指定人員／公司帳號」，不要用「知道連結的人都能看」。
+- 在連結／備註貼雲端連結時：建議在 Google 雲端硬碟設成「只限指定人員／公司帳號」，不要用「知道連結的人都能看」。
 
 ## 文管休假模式
 - 「文管發放」分頁上方的「休假模式」開關：開啟後不收「待發放」的 LINE 通知（省則數、不打擾），打開系統仍看得到清單、也能處理。

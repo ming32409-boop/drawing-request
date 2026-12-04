@@ -880,11 +880,10 @@ function runAppsScript(token) {
   if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/s8-issue.png', fullPage: true });
   await itD.locator('button.deliver').click();
   ok((await itD.locator('.field-error').textContent()).includes('發放方式'), 'requires delivery method');
-  await itD.locator('select.method').selectOption('雲端連結');
-  ok((await itD.locator('.note-label').textContent()).includes('雲端連結'), 'note field becomes cloud link field');
-  await itD.locator('button.deliver').click();
-  ok((await itD.locator('.field-error').textContent()).includes('雲端連結'), '雲端連結 requires a link');
-  if (process.env.SHOT_DIR) await itD.screenshot({ path: process.env.SHOT_DIR + '/e-cloud-link.png' });
+  ok(JSON.stringify(await itD.locator('select.method option').evaluateAll(os => os.map(o => o.value).filter(Boolean))) === '["LINE","紙本或實體","其他"]',
+     'delivery methods are LINE / 紙本或實體 / 其他');
+  ok((await itD.locator('.note-label').textContent()).includes('選填'), 'note field is optional');
+  if (process.env.SHOT_DIR) await itD.screenshot({ path: process.env.SHOT_DIR + '/e-methods.png' });
   await itD.locator('select.method').selectOption('其他');
   await itD.locator('button.deliver').click();
   ok((await itD.locator('.field-error').textContent()).includes('其他'), '其他 requires note');
@@ -907,9 +906,9 @@ function runAppsScript(token) {
   await asUser(ISS, 'select public.review_request($1, true)', [id3]);
   pg = await openAs(DCC2, PAGE + '#issue');
   await pg.waitForSelector('#view-issue:not([hidden]) .issue-item');
-  await asUser(DCC, `select public.deliver_request($1, '雲端連結', null, 'https://drive.example.invalid/rv3')`, [id3]);
+  await asUser(DCC, `select public.deliver_request($1, 'LINE', null, 'https://drive.example.invalid/rv3')`, [id3]);
   const it3 = pg.locator('.issue-item', { hasText: 'RV-0003' });
-  await it3.locator('select.method').selectOption('雲端連結');
+  await it3.locator('select.method').selectOption('LINE');
   await it3.locator('input.delivery-note-input').fill('https://drive.example.invalid/late');
   await it3.locator('button.deliver').click();
   await pg.waitForSelector('#issue-message.error');
@@ -948,7 +947,7 @@ function runAppsScript(token) {
   await it4b.waitFor();
   ok((await it4b.locator('.claim-state').textContent()).startsWith('示範文管 備檔中') && await it4b.locator('button.claim').count() === 0,
      'other dcc sees the claimer and cannot claim');
-  await it4b.locator('select.method').selectOption('Email');
+  await it4b.locator('select.method').selectOption('LINE');
   await it4b.locator('button.deliver').click();
   await pg.waitForSelector('#issue-message.success');
   ok((await pg.evaluate(() => window.__sheetLog)).some(m => m.includes('示範文管 正在處理')) &&

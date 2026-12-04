@@ -520,7 +520,9 @@
         '<p class="hint-text dev-section-hint">' + (isRev ? "有修改的品項按「換成修改後的圖面」。" :
           "選好圖面會自動讀出圖框上的「圖名」當作樣品名稱，可以修改。PDF 只取第 1 頁，檔案最大 20MB。") + '</p>' +
         '<div class="dev-items" id="f-items"></div>' +
-        (isRev ? "" : '<button type="button" class="secondary dev-add-item" id="f-add">＋ 再加一個品項</button>') +
+        (isRev ? '<p class="hint-text dev-hint">改版只能換圖，不能增加或移除品項；要增減品項，請取消此開發後重新建案。</p>'
+          : '<button type="button" class="secondary dev-add-item" id="f-add">＋ 再加一個品項</button>' +
+            '<p class="hint-text dev-hint" id="f-add-limit" hidden>已達 10 個品項上限。超過 10 個請分成兩個開發案。</p>') +
         '<p class="field-error" data-for="f-items"></p>') +
       (isRev
         ? section("02", "修改說明", field("f-revnote", "修改了什麼", '<textarea id="f-revnote" rows="3" maxlength="500" placeholder="例如：插銷孔位置下移 10mm"></textarea>', { req: true, hint: "會寫進簽核紀錄，業務重新確認時看得到。" }) +
@@ -566,7 +568,7 @@
         field("f-name-" + i, "樣品名稱", input("f-name-" + i, it.name, "text", ' maxlength="100" data-name="' + i + '" placeholder="選好圖面會自動帶入圖名"'), { req: true }) +
         '<div class="dev-item-place" data-place="' + i + '"' + (it.file ? "" : " hidden") + '>' +
         '<p class="hint-text dev-hint dev-place-hint" data-placemsg="' + i + '">' + placeMsg(it) + '</p>' +
-        '<div class="dev-place"><canvas aria-label="品項 ' + (i + 1) + ' 圖面預覽"></canvas><div class="dev-box">' +
+        '<div class="dev-place"><canvas aria-label="品項 ' + (i + 1) + ' 圖面預覽"></canvas><div class="dev-box" tabindex="0" role="group" aria-label="品項 ' + (i + 1) + ' 簽名框：方向鍵移動，Shift＋方向鍵調整大小">' +
         '<div class="dev-box-head"><span>業務</span><span>設計</span><span>主管</span></div><div class="dev-box-cells"><span></span><span></span><span></span></div>' +
         '<div class="dev-box-handle" aria-hidden="true"></div></div></div>' +
         '<div class="dev-zoom"><canvas aria-label="品項 ' + (i + 1) + ' 簽名框放大"></canvas><span class="dev-zoom-cap">放大確認：簽名會寫在藍框的三格裡</span></div>' +
@@ -584,7 +586,8 @@
     function paint() {
       listEl.innerHTML = d.items.map(itemHtml).join("");
       d.items.forEach(function (it, i) { if (it.canvas) bindPlace(i); });
-      var add = $("#f-add", view); if (add) add.hidden = d.items.length >= 10;
+      var add = $("#f-add", view), full = d.items.length >= 10;
+      if (add) { add.hidden = full; var lim = $("#f-add-limit", view); if (lim) lim.hidden = !full; }
     }
     function bindPlace(i) {
       var it = d.items[i], wrap = $('[data-place="' + i + '"]', view), cv = $("canvas", wrap), boxEl = $(".dev-box", wrap);
@@ -609,6 +612,16 @@
         if (dragging.mode === "move") { it.box.x = clamp(b.x + dx, 0, 1 - b.w); it.box.y = clamp(b.y + dy, 0, 1 - b.h); }
         else { it.box.w = clamp(b.w + dx, 0.06, 1 - b.x); it.box.h = clamp(b.h + dy, 0.04, 1 - b.y); }
         showBox();
+      });
+      // 鍵盤：方向鍵移動、Shift＋方向鍵調整大小（電腦上比拖曳精準）
+      boxEl.addEventListener("keydown", function (e) {
+        var k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!k) return;
+        e.preventDefault();
+        var st = e.altKey ? 0.002 : 0.005, b = it.box;
+        if (e.shiftKey) { b.w = clamp(b.w + k[0] * st, 0.06, 1 - b.x); b.h = clamp(b.h + k[1] * st, 0.04, 1 - b.y); }
+        else { b.x = clamp(b.x + k[0] * st, 0, 1 - b.w); b.y = clamp(b.y + k[1] * st, 0, 1 - b.h); }
+        it.boxFrom = "hand"; showBox();
+        var pm = $('[data-placemsg="' + i + '"]', view); if (pm) pm.innerHTML = placeMsg(it);
       });
       function endDrag() {
         if (dragging) { it.boxFrom = "hand"; var pm = $('[data-placemsg="' + i + '"]', view); if (pm) pm.innerHTML = placeMsg(it); }
@@ -686,6 +699,26 @@
     };
     paint();
     listEl.addEventListener("dev-repaint", paint);
+    // 電腦：一次拖進多個檔案，依序放到還沒有圖的品項，不夠就自動加品項（改版時只換對應的品項）
+    var form = $(".dev-form", view);
+    form.addEventListener("dragover", function (e) { if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], "Files") >= 0) { e.preventDefault(); form.classList.add("is-drop"); } });
+    form.addEventListener("dragleave", function (e) { if (e.target === form) form.classList.remove("is-drop"); });
+    form.addEventListener("drop", function (e) {
+      form.classList.remove("is-drop");
+      var files = e.dataTransfer && Array.prototype.slice.call(e.dataTransfer.files || []); if (!files || !files.length) return;
+      e.preventDefault();
+      var slot = e.target.closest && e.target.closest("[data-i]"), start = slot ? +slot.getAttribute("data-i") : -1;
+      var targets = [];
+      files.forEach(function (f, n) {
+        var i = start >= 0 && n === 0 ? start : -1;
+        if (i < 0) for (var j = 0; j < d.items.length; j++) { if (!d.items[j].file && targets.indexOf(j) < 0) { i = j; break; } }
+        if (i < 0 && !isRev && d.items.length < 10) { d.items.push(newItem()); i = d.items.length - 1; }
+        if (i >= 0) targets.push(i);
+      });
+      paint();
+      targets.forEach(function (i, n) { loadFile(i, files[n]); });
+      if (files.length > targets.length) flash("info", "最多 10 個品項，多的 " + (files.length - targets.length) + " 個檔案沒有加入。");
+    });
 
     $("#f-go", view).onclick = async function () {
       clearErrors();
@@ -817,11 +850,12 @@
     var items = P.currentItems(d), rev = items[0] || {};
     view.innerHTML =
       '<a class="dev-back" href="#dev' + (ui.tab === "all" ? "/all" : "") + '">返回</a>' +
-      '<div class="page-head"><span class="eyebrow mono">' + esc(c.case_no) + '</span><h2 class="dev-title">' + esc(c.sample_name) + '</h2>' +
+      '<div class="page-head"><span class="eyebrow mono">' + esc(c.case_no) + '</span><h2 class="dev-title">' +
+      (items.length > 1 ? esc(rev.sample_name) + '<span class="dev-title-more">等共 ' + items.length + ' 個品項</span>' : esc(c.sample_name)) + '</h2>' +
+      // 指紋（SHA-256）放在「簽核紀錄」；標題下方放大家看得懂的客戶與使用日期
       '<div class="dev-meta"><span class="badge status ' + (BADGE[c.status] || "") + '">' + esc(c.status) + '</span>' +
-      '<span>業務 ' + esc(c.sales_name) + '</span><span>版次 ' + c.rev + '</span>' +
-      (items.length > 1 ? '<span>' + items.length + ' 個品項</span>'
-        : '<span class="mono" title="圖面指紋 SHA-256">指紋 ' + esc(String(rev.sha256 || "").slice(0, 8)) + '</span>') + '</div></div>' +
+      '<span>業務 ' + esc(c.sales_name) + '</span>' + (c.customer ? '<span>客戶 ' + esc(c.customer) + '</span>' : "") +
+      '<span>版次 ' + c.rev + '</span>' + (items.length > 1 ? '<span>' + items.length + ' 個品項</span>' : "") + '</div></div>' +
       '<div class="card dev-progress-card">' + progressSteps(c, d.signatures.filter(function (s) { return !s.void && s.rev === c.rev; }).map(function (s) { return s.role; })) +
       urgencyHtml(c, (d.events.filter(function (e) { return e.action !== "同意機密聲明" && e.action !== "提醒"; }).pop() || {}).at) + '</div>' +
       flashBox() +
@@ -847,27 +881,56 @@
     gateViewed(d);
   }
 
+  // 畫好的預覽依「案號＋版次＋簽名數＋分頁」快取：切分頁、重新整理後不用再算一次，畫面也不會跳
+  function pageKey(d) {
+    return d.case.id + ":" + d.case.rev + ":" + d.case.status + ":" + d.signatures.filter(function (x) { return !x.void; }).length + ":" + (ui.sub === "form" ? "form" : "drawing");
+  }
   function renderPreview(d) {
     var v = $("#dev-view", view);
     if (ui.sub === "log") { v.innerHTML = logHtml(d); return; }
     var c = d.case;
     if (c.archived_at) { v.innerHTML = archivedNote(c); return; }
+    ui.pages = ui.pages || {};
+    var key = pageKey(d), hit = ui.pages[key];
+    if (hit) { showPages(d, v, hit); return; }
+    v.classList.add("is-rendering");     // 先保留圖面的高度，畫好時下面的按鈕不會被推下去
     assets(d).then(function (a) {
       if (!document.contains(v) || ui.d !== d) return;
       var multi = a.drawings.length > 1;
       var pages = ui.sub === "form" ? [{ cv: P.formCanvas(d, a.imgs), title: "紀錄表" }]
         : a.drawings.map(function (g) {
-          return { cv: P.drawingCanvas(d, g.canvas, a.imgs, a.logo, g.item),
+          return { cv: P.drawingCanvas(d, g.canvas, a.imgs, a.logo, g.item), name: g.item.sample_name,
             title: multi ? "品項 " + g.item.item_no + "：" + g.item.sample_name : "圖面（版次 " + c.rev + "）", caption: multi };
         });
-      v.innerHTML = pages.map(function (pg, i) {
-        pg.url = pg.cv.toDataURL("image/jpeg", 0.85);
-        return (pg.caption ? '<p class="dev-preview-cap" data-cap="' + i + '"><span class="dev-item-no">品項 ' + (i + 1) + ' / ' + pages.length + '</span>' + esc(a.drawings[i].item.sample_name) + '</p>' : "") +
-          '<button type="button" class="dev-preview" data-pg="' + i + '" aria-label="放大看' + esc(pg.title) + '"><img src="' + pg.url + '" alt="' + esc(pg.title) + '"><span class="dev-zoom-hint">點圖放大</span></button>';
-      }).join("");
-      $$(".dev-preview", v).forEach(function (b) { var pg = pages[+b.getAttribute("data-pg")]; b.onclick = function () { markViewed(d, +b.getAttribute("data-pg")); openViewer(pg.url, pg.title); }; });
-      if (multi && ui.sub !== "form") watchViewed(d, v);
+      pages.forEach(function (pg) { pg.url = pg.cv.toDataURL("image/jpeg", 0.85); pg.ratio = pg.cv.height / pg.cv.width; pg.cv = null; });
+      ui.pages = {}; ui.pages[key] = pages;   // 只留最近一份，省記憶體
+      showPages(d, v, pages);
     }).catch(function (e) { if (document.contains(v)) C.showMessage(v.firstChild || v, "error", "圖面讀取失敗：" + errText(e)); });
+  }
+
+  function showPages(d, v, pages) {
+    var multi = pages.length > 1 || pages[0] && pages[0].caption;
+    v.classList.remove("is-rendering");
+    v.innerHTML = (multi ? '<nav class="dev-jump" aria-label="跳到品項">' + pages.map(function (pg, i) {
+      return '<button type="button" class="dev-jump-btn" data-jump="' + i + '"><img src="' + pg.url + '" alt=""><span>品項 ' + (i + 1) + '</span></button>';
+    }).join("") + '</nav>' : "") + pages.map(function (pg, i) {
+      return (pg.caption ? '<p class="dev-preview-cap" data-cap="' + i + '" id="dev-pg-' + i + '"><span class="dev-item-no">品項 ' + (i + 1) + ' / ' + pages.length + '</span>' + esc(pg.name) + '</p>' : "") +
+        '<button type="button" class="dev-preview" data-pg="' + i + '" aria-label="放大看' + esc(pg.title) + '" style="aspect-ratio:1/' + pg.ratio.toFixed(4) + '"><img src="' + pg.url + '" alt="' + esc(pg.title) + '"><span class="dev-zoom-hint">點圖放大</span></button>';
+    }).join("");
+    $$(".dev-preview", v).forEach(function (b) { var pg = pages[+b.getAttribute("data-pg")]; b.onclick = function () { markViewed(d, +b.getAttribute("data-pg")); openViewer(pg.url, pg.title); }; });
+    $$("[data-jump]", v).forEach(function (b) { b.onclick = function () { var t = $("#dev-pg-" + b.getAttribute("data-jump"), v); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }; });
+    if (multi && ui.sub !== "form") watchViewed(d, v);
+    fillThumbs(d, ui.sub === "form" ? null : pages);
+  }
+  // 簽名區上方的縮圖：簽名前不用捲回最上面也能再看一次圖
+  function fillThumbs(d, pages) {
+    var box = $("#act-thumbs", view); if (!box) return;
+    if (!pages) { box.hidden = true; return; }
+    box.hidden = false;
+    $(".dev-thumbs-row", box).innerHTML = pages.map(function (pg, i) {
+      return '<button type="button" class="dev-thumb" data-th="' + i + '" aria-label="放大看' + esc(pg.title) + '"><img src="' + pg.url + '" alt=""><span>' + (pages.length > 1 ? "品項 " + (i + 1) : "圖面") + '</span></button>';
+    }).join("");
+    $$("[data-th]", box).forEach(function (b) { var i = +b.getAttribute("data-th"), pg = pages[i]; b.onclick = function () { markViewed(d, i); openViewer(pg.url, pg.title); }; });
   }
 
   // ---------- 多個品項：記錄業務看過哪幾張圖（每張都看過才能勾「已確認」） ----------
@@ -999,7 +1062,7 @@
         field("s-quote", "預計報價時間", input("s-quote", c.quote_date, "date")) +
         '<div class="field"><div class="choices"><label class="chip"><input type="checkbox" id="s-sample"' + (c.is_sample ? " checked" : "") + '><span>樣品</span></label></div></div>' +
         '</div></details>') +
-      section("02", "確認並簽名",
+      section("02", "確認並簽名", thumbsHtml() +
         '<div class="field"><label class="dev-confirm"><input type="checkbox" id="s-ok"><span>' + esc(confirmText(d, "的尺寸與規格，同意依此圖製作。")) + '</span></label>' +
         '<p class="hint-text dev-hint" id="s-seen" hidden></p>' +
         '<p class="field-error" data-for="s-ok"></p></div>' +
@@ -1017,6 +1080,9 @@
     return '<div class="field"><label>樣品名稱' + (items.length > 1 ? "（" + items.length + " 個品項）" : "") + '</label>' +
       '<ol class="dev-item-list">' + items.map(function (it) { return '<li>' + esc(it.sample_name) + '</li>'; }).join("") + '</ol>' +
       '<p class="hint-text dev-hint">樣品名稱由開發部依圖面填寫；名稱或圖面不對請按下方「退回修改」。</p></div>';
+  }
+  function thumbsHtml() {
+    return '<div class="dev-thumbs" id="act-thumbs" hidden><p class="hint-text dev-hint">簽名前再看一次（點圖放大）</p><div class="dev-thumbs-row"></div></div>';
   }
   function decideOpt(v, sub) {
     return '<label class="dev-decide-opt"><input type="radio" name="m-dec" value="' + v + '"><span><b>' + v + '</b><small>' + sub + '</small></span></label>';
@@ -1042,7 +1108,7 @@
         decideOpt("退回修改", "圖面要改。開發改版後會再送業務確認，不用簽名。") +
         decideOpt("否決", "本案不開發，直接結案。要寫原因並簽名。") + '</div>' +
         '<p class="field-error" data-for="m-dec"></p></fieldset>' +
-        '<div id="m-step2" hidden>' +
+        '<div id="m-step2" hidden>' + thumbsHtml() +
         '<div id="m-reason-wrap" hidden>' + field("m-reason", "否決原因", '<textarea id="m-reason" rows="2" maxlength="500"></textarea>', { req: true, hint: "會通知開發與業務。" }) + '</div>' +
         '<div class="field" id="m-chair-wrap" hidden><div class="choices"><label class="chip"><input type="checkbox" id="m-chair"><span>需董事長批示</span></label></div>' +
         '<p class="hint-text dev-hint">偶爾需要時才勾，勾了會再送董事長簽。</p></div>' +
@@ -1064,6 +1130,8 @@
         '<div class="dev-act-buttons"><button type="button" class="primary" id="c-sign">簽名批示</button></div>') + '</section>';
   }
 
+  // 開發可以提醒任何人；業務簽完後可以提醒主管或董事長
+  function canRemind(c) { return isDev() || (c.sales_id === me.id && (c.status === "待主管簽核" || c.status === "待董事長批示")); }
   function statusPanel(d) {
     var c = d.case, body = "";
     var reason = function (who, text) { return '<p class="external dev-reason">' + esc(who) + '：' + esc(text) + '</p>'; };
@@ -1098,8 +1166,8 @@
     } else {
       var waitWho = c.status === "待業務確認" ? c.sales_name : c.status === "待主管簽核" ? c.supervisor_name : "董事長";
       body = '<h3 class="dev-act-title">等 ' + esc(waitWho) + (c.status === "待業務確認" ? " 確認" : c.status === "待主管簽核" ? " 簽核" : " 批示") + '</h3>' +
-        '<p class="hint-text">對方會收到 LINE 通知。' + (isDev() ? "太久沒處理可以再提醒一次（12 小時內一次）。" : "") + '</p>' +
-        (isDev() ? '<div class="dev-act-buttons"><button type="button" class="secondary" id="d-remind">提醒一次</button></div>' : "");
+        '<p class="hint-text">對方會收到 LINE 通知。' + (canRemind(c) ? "太久沒處理可以再提醒一次（12 小時內一次）。" : "") + '</p>' +
+        (canRemind(c) ? '<div class="dev-act-buttons"><button type="button" class="secondary" id="d-remind">提醒一次</button></div>' : "");
     }
     if (isDev() && OPEN.indexOf(c.status) >= 0) {
       body += '<div class="dev-devonly"><button type="button" class="dev-text-btn dev-danger-text" id="d-cancel">取消此開發</button>' +

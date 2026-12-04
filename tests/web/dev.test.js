@@ -329,6 +329,12 @@ async function api(route) {
   await ps.click('[data-face="0"]');
   ok(await waitStatus(NO, '待主管簽核'), 'sales signed and sent to supervisor by LINE');
   ok((await pool.query("select customer, use_date::text u from public.dev_cases where id = $1", [CID])).rows[0].customer === '大明營造（示範）', 'form data saved');
+  // 業務簽完、等主管：可以自己提醒一次；標題下方顯示客戶，不顯示指紋
+  await ps.waitForSelector('#d-remind');
+  ok(!(await ps.locator('.dev-meta').innerText()).includes('指紋') && (await ps.locator('.dev-meta').innerText()).includes('客戶 大明營造'), 'case header shows the customer, not the fingerprint');
+  await ps.click('#d-remind');
+  await ps.waitForFunction(() => /再提醒/.test(document.querySelector('#dev-flash').textContent));
+  ok((await pool.query("select note from public.dev_events where case_id = $1 and action = '提醒'", [CID])).rows[0].note === '業務手動提醒', 'sales can remind the supervisor once');
   await ps.context().close();
 
   // ---------- 主管：同意開發 → 已簽認 → 自動產生並登記結案 PDF ----------
@@ -508,6 +514,7 @@ async function api(route) {
     ok((await pd.locator('.dev-meta').innerText()).includes('2 個品項'), 'case header shows item count');
     await pd.waitForSelector('.dev-preview img', { timeout: 15000 });
     ok(await pd.locator('.dev-preview').count() === 2 && await pd.locator('.dev-preview-cap').count() === 2, 'drawing tab shows both drawings with captions');
+    ok(await pd.locator('.dev-jump-btn').count() === 2 && (await pd.locator('.dev-title').innerText()).includes('等共 2 個品項'), 'multi-item: jump bar with thumbnails and 「等共 N 個品項」 title');
     // 業務看到品項（唯讀）
     const p = await login('sales', '#dev/c/' + NOM);
     await p.waitForSelector('.ack-backdrop'); await p.click('.ack-check:not(.ack-cancel)'); await p.click('#ack-go');
@@ -519,6 +526,7 @@ async function api(route) {
     await p.waitForSelector('.dev-preview img', { timeout: 15000 });
     await p.evaluate(() => window.scrollTo(0, 0));
     ok(await p.locator('#s-ok').isDisabled() && (await p.locator('#s-seen').innerText()).includes('沒看'), 'multi-item: confirm stays locked until every drawing is viewed');
+    ok(await p.locator('#act-thumbs .dev-thumb').count() === 2, 'multi-item: thumbnails right above the confirm checkbox');
     for (const el of await p.locator('.dev-preview').all()) { await el.scrollIntoViewIfNeeded(); await p.waitForTimeout(150); }
     await p.waitForFunction(() => !document.querySelector('#s-ok').disabled);
     ok(await p.locator('.dev-seen').count() === 2, 'multi-item: each drawing gets an 已看 mark');
@@ -577,6 +585,21 @@ async function api(route) {
         (await p.evaluate(issues)).forEach(x => bad.push(w + 'px ' + label + ': ' + x));
       }
       await ctx.close();
+      // 建案頁：載入圖面後（簽名框、放大圖）也不能撐出橫向捲動
+      if (w <= 414) {
+        global.CURRENT = U.dev;
+        const c2 = await b.newContext({ viewport: { width: w, height: 900 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+        await c2.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body:
+          `window.liff={init:async()=>{},isLoggedIn:()=>true,login:()=>{},logout:()=>{},getIDToken:()=>'fake',getDecodedIDToken:()=>({sub:'U'+'9'.repeat(32)})};` }));
+        await c2.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
+        await c2.route(SB + '/**', api);
+        const p2 = await c2.newPage();
+        await p2.goto(PAGE + '#dev/new'); await p2.waitForSelector('#f-file-0', { state: 'attached' });
+        await p2.setInputFiles('#f-file-0', titlePdf); await p2.waitForSelector('[data-place="0"]:not([hidden])');
+        await p2.waitForTimeout(300);
+        (await p2.evaluate(issues)).forEach(x => bad.push(w + 'px create: ' + x));
+        await c2.close();
+      }
     }
     ok(bad.length === 0, 'layout: no horizontal scroll or small tap targets at 7 widths' + (bad.length ? '  [' + bad.slice(0, 6).join('; ') + ']' : ''));
   }

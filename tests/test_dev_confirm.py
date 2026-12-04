@@ -212,6 +212,15 @@ expect_err(f"select dev_remind('{C8}')", U['s1'], '只有開發部', 'only dev c
 val(f"select dev_remind('{C8}')", U['dev1'])
 ok(notes(C8, '提醒') == '1', 'reminder notifies sales')
 expect_err(f"select dev_remind('{C8}')", U['dev2'], '12 小時內', 'reminder limited to once per 12 hours')
+# 業務簽完後可以提醒主管（029）；別的業務不行
+C9 = new_id(); val(create(C9, name='示範業務提醒'), U['dev1'])
+expect_err(f"select dev_remind('{C9}')", U['s1'], '只有開發部或這個案子的業務', 'sales cannot remind before signing')
+val(f"select dev_ack('{C9}', '同意')", U['s1']); val(sales_sign(C9), U['s1'])
+ok(status(C9) == '待主管簽核', 'remind test case is waiting for the supervisor')
+expect_err(f"select dev_remind('{C9}')", U['s2'], '只有開發部或這個案子的業務', 'other sales cannot remind')
+ok(val(f"select dev_remind('{C9}')", U['s1']) == '開發測試m1', 'sales can remind the supervisor after signing')
+ok(notes(C9, '提醒') == '1', 'sales reminder notifies the supervisor')
+ok(val(f"select note from dev_events where case_id='{C9}' and action='提醒'", role=None) == '業務手動提醒', 'sales reminder is logged as 業務手動提醒')
 
 # ---------- 只能新增 ----------
 expect_err(f"update dev_signatures set reason='改' where case_id='{C1}'", None, '只能新增', 'signatures cannot be updated (even by backend)', role='service_role')

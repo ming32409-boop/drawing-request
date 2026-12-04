@@ -161,7 +161,10 @@ async function api(route) {
       <table style="position:absolute;right:30px;bottom:30px;border-collapse:collapse;font-size:14px" border="1">
       <tr><td style="padding:4px 8px">圖名</td><td style="padding:4px 8px">示範插銷座 B 型</td></tr>
       <tr><td style="padding:4px 8px">圖號</td><td style="padding:4px 8px">DEMO-B-01</td></tr>
-      <tr><td style="padding:4px 8px">比例</td><td style="padding:4px 8px">1:5</td></tr></table></body></html>`);
+      <tr><td style="padding:4px 8px">比例</td><td style="padding:4px 8px">1:5</td></tr></table>
+      <table style="position:absolute;left:40px;bottom:30px;border-collapse:collapse;font-size:14px;text-align:center" border="1">
+      <tr><td style="width:70px;height:24px">業務</td><td style="width:70px">設計</td><td style="width:70px">主管</td></tr>
+      <tr><td style="height:56px"></td><td></td><td></td></tr></table></body></html>`);
     await pg.pdf({ path: titlePdf, width: '1060px', height: '620px', printBackground: true });
     await pg.close();
   }
@@ -245,12 +248,20 @@ async function api(route) {
   await pd.fill('#f-name-0', '示範輔助桿 0.25m（網頁測試）');
   await pd.fill('#f-func', '輕型輔助桿，要插銷孔。');
   await pd.fill('#f-dno', 'DEMO-WEB-01');
+  await pd.click('#f-go');
+  ok((await pd.locator('.field-error[data-for="f-boxok-0"]').innerText()).includes('放大圖'), 'create: must confirm the signature box against the zoomed view');
+  ok((await pd.locator('[data-placemsg="0"]').innerText()).includes('找不到'), 'image drawing: no stamp cells found, asks to drag the box');
+  ok(await pd.locator('[data-place="0"] .dev-zoom canvas').evaluate(c => c.width > 0 && c.height > 0), 'zoomed view of the signature box is drawn');
+  await pd.check('#f-boxok-0');
   ok(await errs(pd) === 0, 'create: errors clear after filling');
   if (SHOT) await pd.screenshot({ path: SHOT + '/dev-create.png', fullPage: true });
   // 送出成功時按鈕變成「已送出」（減少動態效果時不播紙飛機，和申請頁一樣）
   await pd.evaluate(() => { window.__sent = ''; new MutationObserver(() => { const b = document.querySelector('#f-go.is-sent'); if (b) window.__sent = b.textContent; })
     .observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] }); });
   await pd.click('#f-go');
+  await pd.waitForSelector('#confirm-sheet:not([hidden])');
+  ok((await pd.locator('#sheet-title').innerText()).includes('送給') && (await pd.locator('#sheet-body').innerText()).includes('1 張圖面'), 'create: asks to confirm the sales recipient before sending');
+  await pd.click('#confirm-sheet .sheet-ok');
   await pd.waitForFunction(() => window.__sent, null, { timeout: 10000 }).catch(() => {});
   ok(await pd.evaluate(() => window.__sent) === '已送出', 'send button switches to 已送出 (paper-plane animation class)');
   await pd.waitForSelector('.dev-meta');
@@ -375,8 +386,8 @@ async function api(route) {
   async function newCase(p, name) {
     await p.goto(PAGE + '#dev/new'); await p.waitForSelector('#f-go');
     await p.setInputFiles('#f-file-0', drawingPng); await p.waitForSelector('[data-place="0"]:not([hidden])');
-    await p.selectOption('#f-sales', U.sales); await p.fill('#f-name-0', name);
-    await p.click('#f-go'); await p.waitForSelector('.dev-meta');
+    await p.selectOption('#f-sales', U.sales); await p.fill('#f-name-0', name); await p.check('#f-boxok-0');
+    await p.click('#f-go'); await p.click('#confirm-sheet .sheet-ok'); await p.waitForSelector('.dev-meta');
     return (await p.locator('#view-dev .page-head .eyebrow').evaluate(e => e.firstChild.textContent)).trim();
   }
   const NO2 = await newCase(pd, '示範插銷座（網頁測試）');
@@ -404,6 +415,7 @@ async function api(route) {
   await pd.setInputFiles('#f-file-0', titlePdf); await pd.waitForSelector('[data-place="0"]:not([hidden])');
   ok(await pd.locator('#f-name-0').inputValue() === '示範插銷座（網頁測試）', 'revise: replacing the drawing keeps the item name');
   await pd.fill('#f-revnote', '插銷孔下移 10mm');
+  await pd.check('#f-boxok-0');
   await pd.click('#f-go');
   ok(await waitStatus(NO2, '待業務確認'), 'revised case goes back to sales');
   ok((await pool.query('select rev from public.dev_cases where case_no = $1', [NO2])).rows[0].rev === 2, 'revision number is 2');
@@ -474,9 +486,14 @@ async function api(route) {
     await pd.setInputFiles('#f-file-1', titlePdf); await pd.waitForSelector('[data-place="1"]:not([hidden])');
     ok(await pd.locator('#f-name-1').inputValue() === '示範插銷座 B 型', 'PDF drawing: 圖名 read from the title block');
     ok((await pd.locator('[data-msg="1"]').innerText()).includes('圖名'), 'tells the user the name came from the 圖名');
+    // 圖框上有「業務｜設計｜主管」章格：自動對準
+    ok((await pd.locator('[data-placemsg="1"]').innerText()).includes('已自動對準'), 'PDF drawing: stamp cells found and the box placed automatically');
+    const bx = await pd.locator('[data-place="1"] .dev-box').evaluate(e => ({ l: parseFloat(e.style.left), t: parseFloat(e.style.top), w: parseFloat(e.style.width) }));
+    ok(Math.abs(bx.l - 40 / 10.6) < 1.5 && Math.abs(bx.w - 210 / 10.6) < 2.5 && bx.t > 75, 'auto box sits on the 業務｜設計｜主管 cells ' + JSON.stringify(bx));
+    await pd.check('#f-boxok-0'); await pd.check('#f-boxok-1');
     await pd.selectOption('#f-sales', U.sales);
     if (SHOT) await pd.screenshot({ path: SHOT + '/dev-create-multi.png', fullPage: true });
-    await pd.click('#f-go'); await pd.waitForSelector('.dev-meta');
+    await pd.click('#f-go'); await pd.click('#confirm-sheet .sheet-ok'); await pd.waitForSelector('.dev-meta');
     NOM = (await pd.locator('#view-dev .page-head .eyebrow').evaluate(e => e.firstChild.textContent)).trim();
     const cm = (await pool.query('select id, sample_name from public.dev_cases where case_no = $1', [NOM])).rows[0];
     const rows = (await pool.query('select item_no, sample_name, file_name from public.dev_revisions where case_id = $1 order by item_no', [cm.id])).rows;
@@ -490,7 +507,15 @@ async function api(route) {
     await p.waitForSelector('.ack-backdrop'); await p.click('.ack-check:not(.ack-cancel)'); await p.click('#ack-go');
     await p.waitForSelector('#s-sign');
     ok(await p.locator('.dev-item-list li').count() === 2 && await p.locator('#s-name').count() === 0, 'sales sees the item list read-only');
-    await p.fill('#s-customer', '多品項營造（示範）'); await p.fill('#s-func', 'A、B 兩型插銷座。'); await p.fill('#s-use', '2027-03-31'); await p.check('#s-ok');
+    await p.fill('#s-customer', '多品項營造（示範）'); await p.fill('#s-func', 'A、B 兩型插銷座。'); await p.fill('#s-use', '2027-03-31');
+    // 每張圖都看過才能勾「已確認」
+    await p.waitForSelector('.dev-preview img', { timeout: 15000 });
+    await p.evaluate(() => window.scrollTo(0, 0));
+    ok(await p.locator('#s-ok').isDisabled() && (await p.locator('#s-seen').innerText()).includes('沒看'), 'multi-item: confirm stays locked until every drawing is viewed');
+    for (const el of await p.locator('.dev-preview').all()) { await el.scrollIntoViewIfNeeded(); await p.waitForTimeout(150); }
+    await p.waitForFunction(() => !document.querySelector('#s-ok').disabled);
+    ok(await p.locator('.dev-seen').count() === 2, 'multi-item: each drawing gets an 已看 mark');
+    await p.check('#s-ok');
     await p.click('#s-sign'); await sign(p);
     await p.waitForSelector('#q-sup'); await p.selectOption('#q-sup', U.sup); await p.click('[data-face="1"]');
     await p.waitForSelector('#m-sign');

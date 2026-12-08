@@ -29,6 +29,8 @@
   }
   function pct(a, b) { return b ? Math.round((a / b) * 1000) / 10 + "%" : "—"; }
   function ymd(d) { return d.toISOString().slice(0, 10); }
+  // 畫面上的日期和其他頁一樣用斜線（2026/12/05）；日期欄位的值仍是 2026-12-05，匯出檔不變
+  function slash(d) { return String(d).replace(/-/g, "/"); }
   function todayTaipei() { return C.todayTaipei(); }
 
   function rangeFor(preset) {
@@ -224,9 +226,9 @@
         n.appendChild(bar);
         n.appendChild(document.createTextNode(String(r.n)));
         var day = String(r.last_day).slice(0, 10);
-        // 今年的日期只顯示月-日，節省手機版空間
+        // 今年的日期只顯示月/日，節省手機版空間
         if (day.slice(0, 4) === todayTaipei().slice(0, 4)) day = day.slice(5);
-        return [i + 1, r.part, r.name || "", n, day];
+        return [i + 1, r.part, r.name || "", n, slash(day)];
       }), [0, 3], [null, "part", null, null, "nowrap"]);
   }
 
@@ -275,7 +277,7 @@
     if (res.error) { loadFailed(res.error, "無法載入開發確認看板："); return; }
     var d = res.data, k = d.counts, box = document.getElementById("dev-tiles");
     document.getElementById("range-text").textContent =
-      range[0] || range[1] ? (range[0] || "最早") + " 至 " + (range[1] || "今天") + " 建立的開發案" : "全部期間的開發案";
+      range[0] || range[1] ? (range[0] ? slash(range[0]) : "最早") + " 至 " + (range[1] ? slash(range[1]) : "今天") + " 建立的開發案" : "全部期間的開發案";
     box.replaceChildren();
     box.appendChild(tile("開發案", String(k.total), "期間內建立"));
     box.appendChild(tile("進行中", String(k.open), k.returned ? "其中 " + k.returned + " 件退回修改" : "等業務、主管或董事長"));
@@ -318,6 +320,7 @@
     toIn.value = range[1];
     C.hideMessage(msgEl);
     dash.classList.toggle("first-load", !loadedOnce[v]);
+    dash.classList.toggle("settled", !!loadedOnce[v]);   // 讀過的看板：數字與長條不再重播進場動畫
     dash.setAttribute("aria-busy", "true");
     try {
       if (await (v === "dev" ? loadDev(range, my) : loadReq(range, my))) loadedOnce[v] = true;
@@ -339,7 +342,7 @@
     if (res.error) { loadFailed(res.error); return; }
     var d = res.data;
     document.getElementById("range-text").textContent =
-      range[0] || range[1] ? (range[0] || "最早") + " 至 " + (range[1] || "今天") + " 送出的申請" : "全部期間的申請";
+      range[0] || range[1] ? (range[0] ? slash(range[0]) : "最早") + " 至 " + (range[1] ? slash(range[1]) : "今天") + " 送出的申請" : "全部期間的申請";
     renderTiles(d);
     renderMonthly(d);
     renderSpeed(d);
@@ -520,7 +523,6 @@
       var saved = null; try { saved = sessionStorage.getItem("dash-view"); } catch (e) { /* 不支援 */ }
       setView(!canReq ? "dev" : canDev && (saved === "dev" || /[?&]view=dev/.test(location.search)) ? "dev" : "req");
       await load();
-      setupReveal();
       if (canReq) loadUsage();   // 不等它：LINE 查詢較慢，不影響看板其他內容
       // 離開超過 5 分鐘再回來：重新載入（期間不變）
       C.onReturn(function () { load(); if (canReq) loadUsage(); }, 5 * 60 * 1000);
@@ -536,17 +538,6 @@
     presetButtons.forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.preset === p)); });
     applyBtn.hidden = p !== "custom";
   }
-  // 捲動到畫面內時，區塊由下往上淡入（不支援時直接顯示）
-  function setupReveal() {
-    if (!("IntersectionObserver" in window)) return;
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) {
-        if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
-      });
-    }, { rootMargin: "0px 0px -8% 0px" });
-    document.querySelectorAll(".bento .panel").forEach(function (p) { p.classList.add("reveal"); io.observe(p); });
-  }
-
   presetButtons.forEach(function (b) {
     b.addEventListener("click", function () {
       setPreset(b.dataset.preset);

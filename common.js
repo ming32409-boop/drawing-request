@@ -372,6 +372,9 @@
       var prev = listEl.previousElementSibling, has = !!prev && prev.classList.contains("skel-list");
       if (on && !has) listEl.insertAdjacentHTML("beforebegin", window.Common.skeletonList(n));
       if (!on && has) prev.remove();
+      // 卡片只在清單第一次出現（骨架換成內容）時浮上來；之後重新整理、換篩選直接換內容
+      if (on) listEl.classList.remove("settled");
+      else if (has) setTimeout(function () { listEl.classList.add("settled"); }, 600);
     },
     copyButton: function (text, label) {
       var btn = document.createElement("button");

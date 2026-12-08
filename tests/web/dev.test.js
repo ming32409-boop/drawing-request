@@ -420,6 +420,8 @@ async function api(route) {
     const c1 = p.locator('#view-dev .request-item').filter({ hasText: NO });
     ok(await c1.locator('.new-badge').count() === 1, 'sales sees 有新進度 after the supervisor signed');
     await p.click('#dev-refresh'); await p.waitForSelector('#view-dev .request-item');
+    ok(await p.evaluate(() => { const l = document.querySelector('#view-dev .request-list'); return l.classList.contains('settled') && getComputedStyle(l.querySelector('.request-item')).animationName === 'none'; }),
+       'dev list: refresh swaps the cards without replaying the entrance');
     ok(await p.locator('#view-dev .request-item').filter({ hasText: NO }).locator('.new-badge').count() === 0, 'after viewing the list, 有新進度 clears (refresh button works)');
     await p.fill('#dev-q', '找不到的關鍵字'); await p.click('#dev-search button[type=submit]');
     await p.waitForSelector('#view-dev .empty-state');
@@ -529,6 +531,7 @@ async function api(route) {
     await pd.fill('#f-name-0', '示範插銷座 A 型（多品項）');
     await pd.click('#f-add');
     ok(await pd.locator('.dev-item').count() === 2 && await pd.locator('.dev-item-del').count() === 2, 'add a second item (each can be removed)');
+    ok(await pd.locator('.dev-item-no').first().evaluate(e => getComputedStyle(e).borderRadius) === '6px', 'item number tag: 6px corners (not a pill)');
     ok(await pd.locator('#f-name-0').inputValue() === '示範插銷座 A 型（多品項）', 'adding an item keeps what was typed');
     await pd.setInputFiles('#f-file-1', drawingPng);
     await pd.waitForFunction(() => /其他品項相同/.test(document.querySelector('[data-msg="1"]').textContent));

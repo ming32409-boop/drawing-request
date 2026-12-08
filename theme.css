@@ -171,7 +171,7 @@ input, textarea { caret-color: var(--primary); }
   background: var(--surface); border-bottom: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; min-width: 0; min-height: 40px; color: inherit; text-decoration: none; }
-.brand-mark { width: 30px; height: 30px; flex: none; border-radius: 8px; box-shadow: 0 1px 2px rgba(20, 44, 88, 0.25); }
+.brand-mark { width: 30px; height: 30px; flex: none; border-radius: 8px; }
 .brand-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
 .brand-name, .brand-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand-name { font-size: 0.9375rem; font-weight: 600; letter-spacing: 0.01em; }
@@ -315,7 +315,7 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
 }
 .empty-title { font-size: var(--fs-heading); font-weight: 600; }
 .empty-hint { color: var(--ink-3); font-size: var(--fs-small); max-width: 24em; }
-.empty-action { margin-top: 14px; text-decoration: none; }
+.empty-action { margin-top: 16px; text-decoration: none; }
 
 /* ---------- 標籤（6px 圓角、字小、狀態一定有文字） ---------- */
 .badge {
@@ -344,7 +344,7 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
   padding: 0; background: rgba(15, 16, 18, 0.42); animation: fade 0.2s var(--ease) both;
 }
 .sheet {
-  width: 100%; max-width: 520px; padding: 22px 20px calc(18px + env(safe-area-inset-bottom));
+  width: 100%; max-width: 520px; padding: 24px 20px calc(16px + env(safe-area-inset-bottom));
   background: var(--surface); border-radius: var(--r-lg) var(--r-lg) 0 0; box-shadow: var(--shadow-pop);
   animation: sheet-up 0.28s var(--ease) both;
 }
@@ -363,7 +363,7 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
 .sheet-open, .sheet-open body { overflow: hidden; }
 @media (min-width: 720px) {
   .sheet-backdrop { align-items: center; padding: 24px; }
-  .sheet { border-radius: var(--r-lg); padding-bottom: 18px; }
+  .sheet { border-radius: var(--r-lg); padding-bottom: 16px; }
 }
 
 /* ---------- 複製按鈕：按下後圖示變打勾 ---------- */
@@ -397,11 +397,11 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
 }
 .app-login-card { width: 100%; max-width: 400px; text-align: center; animation: sheet-up 0.28s var(--ease) both; }
 .app-login-icon { display: block; width: 56px; height: 56px; margin: 0 auto; }
-.app-login-title { margin-top: 18px; font-size: var(--fs-title); font-weight: 600; letter-spacing: 0.01em; line-height: 1.3; }
-.app-login-sub { margin-top: 10px; color: var(--ink-2); font-size: var(--fs-body-md); line-height: 1.7; }
+.app-login-title { margin-top: 16px; font-size: var(--fs-title); font-weight: 600; letter-spacing: 0.01em; line-height: 1.3; }
+.app-login-sub { margin-top: 8px; color: var(--ink-2); font-size: var(--fs-body-md); line-height: 1.7; }
 .app-login-line { width: 100%; margin-top: 28px; }
 .app-login-or {
-  display: flex; align-items: center; gap: 12px; margin: 24px 0 14px; color: var(--ink-3);
+  display: flex; align-items: center; gap: 12px; margin: 24px 0 16px; color: var(--ink-3);
   font-size: var(--fs-small); letter-spacing: 0.04em;
 }
 .app-login-or::before, .app-login-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
@@ -411,21 +411,21 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
 }
 .app-login .app-login-code::placeholder { font-size: var(--fs-body-md); font-weight: 400; letter-spacing: 0.02em; text-transform: none; }
 .app-login-submit { min-width: 88px; }
-.app-login-help { margin-top: 14px; color: var(--ink-3); font-size: var(--fs-small); line-height: 1.65; text-align: left; }
-.app-login-error { margin-top: 14px; text-align: left; }
+.app-login-help { margin-top: 16px; color: var(--ink-3); font-size: var(--fs-small); line-height: 1.65; text-align: left; }
+.app-login-error { margin-top: 16px; text-align: left; }
 
 /* ---------- 加到手機主畫面：步驟面板 ---------- */
 .install-sheet { max-height: calc(100vh - 24px); overflow-y: auto; }
-.install-steps { counter-reset: step; list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 14px; }
+.install-steps { counter-reset: step; list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 16px; }
 .install-steps > li { counter-increment: step; display: grid; grid-template-columns: 26px 1fr; column-gap: 10px; align-items: start; }
 .install-steps > li::before {
   content: counter(step); grid-row: span 2; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
   background: var(--surface-3); color: var(--ink-2); font-family: var(--mono); font-size: var(--fs-label-sm); font-weight: 600;
 }
-.install-steps > li > :not(.install-step-text) { grid-column: 2; margin-top: 10px; }
+.install-steps > li > :not(.install-step-text) { grid-column: 2; margin-top: 8px; }
 .install-step-text { padding-top: 2px; color: var(--ink); font-size: var(--fs-body-md); line-height: 1.6; }
 .install-steps .primary, .install-steps .secondary { width: 100%; }
-.install-code-out { margin-top: 10px; }
+.install-code-out { margin-top: 8px; }
 .install-code-row {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 16px;
   border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-2);
@@ -455,13 +455,13 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
 .foot-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 4px; }
 
 /* 回報問題 */
-.report-what { width: 100%; margin-top: 14px; min-height: 84px; }
+.report-what { width: 100%; margin-top: 16px; min-height: 84px; }
 .report-preview {
-  margin: 10px 0 0; padding: 10px 12px; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  margin: 8px 0 0; padding: 10px 12px; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word;
   background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md);
   color: var(--ink-2); font-family: var(--mono); font-size: var(--fs-small); line-height: 1.65;
 }
-.report-status { margin-top: 10px; color: var(--ok); font-size: var(--fs-small); min-height: 1em; }
+.report-status { margin-top: 8px; color: var(--ok); font-size: var(--fs-small); min-height: 1em; }
 .report-status:empty { display: none; }
 
 /* 新版提示 */
@@ -481,14 +481,14 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
 .error-meta { color: var(--ink-3); font-family: var(--mono); font-size: var(--fs-overline); letter-spacing: 0.02em; }
 .error-msg { margin-top: 4px; font-weight: 600; font-size: var(--fs-body-md); line-height: 1.55; word-break: break-word; }
 .error-where { margin-top: 2px; color: var(--ink-3); font-size: var(--fs-small); }
-.error-detail { margin-top: 6px; font-size: var(--fs-small); color: var(--ink-3); }
+.error-detail { margin-top: 8px; font-size: var(--fs-small); color: var(--ink-3); }
 .error-detail summary { cursor: pointer; min-height: 32px; display: inline-flex; align-items: center; }
 .error-detail pre { margin: 4px 0 0; padding: 8px 10px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; background: var(--surface-2); border-radius: var(--r-sm); font-family: var(--mono); font-size: 0.75rem; white-space: pre-wrap; word-break: break-all; }
 @media (pointer: coarse) { .error-detail summary { min-height: 44px; } }
 
 /* ---------- 頁尾：外觀（跟著手機／淺色／深色） ---------- */
 .theme-pick {
-  display: inline-flex; align-items: center; gap: 2px; margin: 4px 0 6px; padding: 3px;
+  display: inline-flex; align-items: center; gap: 2px; margin: 4px 0 8px; padding: 3px;
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2);
 }
 .theme-pick-label { padding: 0 8px 0 6px; color: var(--ink-3); font-size: var(--fs-small); }

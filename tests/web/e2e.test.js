@@ -545,6 +545,9 @@ function runAppsScript(token) {
      'need date: 明天 fills tomorrow and is marked');
   await p.click('#need-date-chips [data-days=""]');
   ok(await p.inputValue('#need_date') === '' && (await p.getAttribute('#need-date-chips [data-days=""]', 'aria-pressed')) === 'true', 'need date: 不指定 clears it');
+  ok(await p.locator('#need-date-chips button').first().evaluate(e => getComputedStyle(e).borderRadius) === '10px' &&
+     await p.locator('.brand-mark').first().evaluate(e => getComputedStyle(e).boxShadow) === 'none',
+     'need date chips use 10px corners like the other choices; the app mark has no tinted shadow');
   await p.click('#need-date-chips [data-days="1"]');
   ok(await p.locator('#req-bar').isVisible() && (await p.textContent('#req-bar-text')) === '還有 1 項必填' &&
      (await p.textContent('#req-bar-go')) === '下一項：預計外發對象／原因', 'required bar: external use adds the note as the last required field');
@@ -741,6 +744,11 @@ function runAppsScript(token) {
   await p.click('#mine-message .message-link');
   await p.waitForSelector('#mine-message', { state: 'hidden' });
   ok(await p.locator('#mine-list .request-item').count() === 2, 'mine: 再試一次 reloads the list');
+  ok(await p.evaluate(() => { const l = document.getElementById('mine-list'), it = l.querySelector('.request-item');
+       const quiet = l.classList.contains('settled') && getComputedStyle(it).animationName === 'none';
+       l.classList.remove('settled'); const first = getComputedStyle(it).animationName; l.classList.add('settled');
+       return quiet && first === 'rise'; }),
+     'mine: cards rise in only the first time; refresh swaps them without replaying');
   await b.close();
 
   // 待啟用帳號
@@ -1163,6 +1171,8 @@ function runAppsScript(token) {
   { const t = await pg.evaluate(() => ['speed', 'pending', 'tiles', 'reject-summary'].map(id => document.getElementById(id).textContent).join('|'));
     ok(t.includes('部門主管') && t.includes('核發主管') && !t.includes('第一關') && !t.includes('第二關'), 'dashboard: stage names match the progress bar'); }
   ok((await pg.textContent('#top-items')).includes('HP-9') && (await pg.textContent('#top-items')).includes('HP-0'), 'top items lists part numbers');
+  ok(await pg.evaluate(() => { const d = [...document.querySelectorAll('#top-items td.nowrap')].map(td => td.textContent);
+       return d.length > 0 && d.every(t => /^(\d{4}\/)?\d{2}\/\d{2}$/.test(t)); }), 'dashboard: top items dates use slashes');
   ok((await pg.textContent('#external-targets')).includes('示範客戶B'), 'external targets listed');
   ok((await pg.textContent('#reject-reasons')).includes('資料不足（測試）'), 'reject reasons listed');
   ok((await pg.locator('#purpose .flag').count()) >= 1, 'external purposes tagged 外部');
@@ -1175,12 +1185,20 @@ function runAppsScript(token) {
   ok(!(await pg.locator('#tooltip').isHidden()) && (await pg.textContent('#tooltip')).includes('中位數'), 'keyboard focus shows tooltip');
   if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/s9-desktop.png', fullPage: true });
 
+  ok(await pg.evaluate(() => !document.getElementById('dash').classList.contains('settled') &&
+       getComputedStyle(document.querySelector('#tiles .tile')).animationName === 'fade'), 'dashboard: the first load plays the entrance');
   // 篩選：本月
   await pg.click('#filters [data-preset=month]');
   await pg.waitForFunction(() => document.querySelectorAll('#monthly .col').length === 1);
   ok(await pg.inputValue('#from') !== '' && await pg.locator('#monthly .col').count() === 1, 'preset 本月 refilters');
   ok(await pg.getAttribute('#filters [data-preset=month]', 'aria-pressed') === 'true' && await pg.locator('#apply-btn').isHidden(), 'preset button shows as selected');
   ok(await pg.locator('#dash .eyebrow').count() === 0 && !(await pg.getAttribute('#dash', 'class') || '').includes('first-load'), 'dashboard: no eyebrow above the title; first-load placeholders gone');
+  ok(await pg.evaluate(() => document.getElementById('dash').classList.contains('settled') &&
+       getComputedStyle(document.querySelector('#tiles .tile')).animationName === 'none' &&
+       getComputedStyle(document.querySelector('#monthly .bar')).animationName === 'none' && !document.querySelector('.reveal')),
+     'dashboard: a new period swaps numbers and bars without replaying the entrance; no scroll fade-in');
+  ok(/^\d{4}\/\d{2}\/01 至 \d{4}\/\d{2}\/\d{2} 送出的申請$/.test(await pg.textContent('#range-text')),
+     'dashboard: the period is written with slashes like the other pages (' + await pg.textContent('#range-text') + ')');
   let nSlow = 0;
   global.SLOW = u => u.pathname === '/rest/v1/rpc/dashboard_data' ? (nSlow++ === 0 ? 1500 : 1) : 0;
   await pg.click('#filters [data-preset=all]');   // 這次比較慢
@@ -1669,6 +1687,7 @@ function runAppsScript(token) {
     await pt.waitForFunction(() => document.querySelectorAll('.trp-results .trp-result').length === 2);
     const tags = await pt.locator('.trp-results .trp-tag').allTextContents();
     ok(tags.join(',') === '最新,2018 年版', 'test report: same spec shows newest first, older with year (' + tags.join(',') + ')');
+    ok(await pt.locator('.trp-results .trp-tag').first().evaluate(e => getComputedStyle(e).borderRadius) === '6px', 'test report tags: 6px corners (not pills)');
     await pt.fill('.trp-q', '');
     await pt.selectOption('.trp-material', 'STK540');
     await pt.waitForFunction(() => document.querySelectorAll('.trp-results .trp-result').length === 1);
@@ -1792,6 +1811,10 @@ function runAppsScript(token) {
           const c = document.createElement('canvas').getContext('2d'); c.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
           return c.measureText(i.placeholder).width <= i.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); }),
            `rwd ${w}px: search placeholder fits`);
+      }
+      if (view === 'mine') {   // 卡片內距：手機 16px、720px 以上 24px（DESIGN.md 間距刻度）
+        const pl = await p.locator('#mine-list .item-head').first().evaluate(e => parseFloat(getComputedStyle(e).paddingLeft));
+        ok(pl === (w >= 720 ? 24 : 16), `rwd ${w}px: card padding ${pl}px`);
       }
       if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/rwd-${view}-${w}.png`, fullPage: true });
       await p.context().close();

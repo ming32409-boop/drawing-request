@@ -379,7 +379,7 @@
   }
   function list(cases, emptyTitle, emptyHint) {
     if (!cases.length) return '<div class="empty-state"><p class="empty-title">' + esc(emptyTitle) + '</p>' + (emptyHint ? '<p class="empty-hint">' + esc(emptyHint) + '</p>' : "") + '</div>';
-    return '<ul class="request-list">' + cases.map(card).join("") + '</ul>';
+    return '<ul class="request-list' + (ui.listShown ? " settled" : "") + '">' + cases.map(card).join("") + '</ul>';
   }
   function byWait(a, b) { return String(a.waiting_since || a.updated_at) < String(b.waiting_since || b.updated_at) ? -1 : 1; }
   function byNew(a, b) { return String(a.updated_at) < String(b.updated_at) ? 1 : -1; }
@@ -481,6 +481,7 @@
             q ? "換個關鍵字，或切到「全部」。" : isDev() && f === "open" ? "圖面內部審核 OK 後，到「建立開發案」送給業務確認。" : "");
       }
       $(".skel-list", view).outerHTML = html;
+      if ($(".request-list", view)) ui.listShown = true;   // 之後換篩選、重新整理時卡片不再重播進場動畫
       $$("[data-f]", view).forEach(function (b) { b.onclick = function () { ui.filter = b.getAttribute("data-f"); renderList(tab); }; });
       var sf = $("#dev-search", view);
       if (sf) sf.onsubmit = function (e) { e.preventDefault(); ui.q = $("#dev-q", view).value.trim(); renderList(tab); };

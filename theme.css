@@ -87,7 +87,7 @@
   :root:where(:not([data-theme="light"])) {
     color-scheme: dark;
     --bg: #0f1012; --surface: #16181b; --surface-2: #1c1f23; --surface-3: #262a2f;
-    --line: #26292e; --line-strong: #33373d; --field: #767b83;
+    --line: #26292e; --line-strong: #4a5058; --field: #767b83;
     --ink: #ececea; --ink-2: #b3b8c0; --ink-3: #8d939c;
     --primary: #a4c0ea; --primary-hover: #b8cef0; --on-primary: #0f1a2c; --primary-soft: #1c2636;
     --series-1: #5b8ddf;
@@ -109,7 +109,7 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0f1012; --surface: #16181b; --surface-2: #1c1f23; --surface-3: #262a2f;
-  --line: #26292e; --line-strong: #33373d; --field: #767b83;
+  --line: #26292e; --line-strong: #4a5058; --field: #767b83;
   --ink: #ececea; --ink-2: #b3b8c0; --ink-3: #8d939c;
   --primary: #a4c0ea; --primary-hover: #b8cef0; --on-primary: #0f1a2c; --primary-soft: #1c2636;
   --series-1: #5b8ddf;
@@ -200,6 +200,13 @@ input, textarea { caret-color: var(--primary); }
 .pill-link svg { width: 15px; height: 15px; flex: none; }
 @media (pointer: coarse) { .pill-link, .brand { min-height: 44px; } }
 @media (max-width: 400px) { .brand-sub { display: none; } }
+/* 手機（<640px）：頂部列矮一點（52px），多留可視高度給 LINE 內建瀏覽器 */
+@media (max-width: 639px) { .app-bar { min-height: 52px; padding-top: 0; padding-bottom: 0; } }
+/* 375～420px 的手機：「管理看板」「申請頁」縮成「看板」「申請」（完整名稱仍給螢幕報讀器） */
+@media (max-width: 420px) {
+  .pill-link { padding: 0 10px; }
+  .pill-x { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 /* 很窄的手機：「管理看板」「申請頁」只留圖示（文字仍給螢幕報讀器） */
 @media (max-width: 360px) {
   .pill-link { width: 44px; padding: 0; justify-content: center; }

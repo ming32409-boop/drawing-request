@@ -37,7 +37,7 @@ colors:
   surface-dim-dark: "#1c1f23"
   surface-chip-dark: "#262a2f"
   outline-dark: "#26292e"
-  outline-strong-dark: "#33373d"
+  outline-strong-dark: "#4a5058"
   outline-field-dark: "#767b83"
   chart-1-dark: "#5b8ddf"
   success-dark: "#6ad3a0"
@@ -93,6 +93,12 @@ typography:
     fontSize: 13px
     fontWeight: 400
     lineHeight: 1.5
+  label-lg:
+    fontFamily: Geist, PingFang TC, Noto Sans TC, Microsoft JhengHei
+    fontSize: 15px
+    fontWeight: 600
+    lineHeight: 1.4
+    letterSpacing: 0.02em
   label-md:
     fontFamily: Geist, PingFang TC, Noto Sans TC, Microsoft JhengHei
     fontSize: 14px
@@ -145,6 +151,8 @@ components:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     height: 60px
+  app-bar-mobile:
+    height: 52px
   app-bar-dark:
     backgroundColor: "{colors.surface-dark}"
     textColor: "{colors.ink-dark}"
@@ -163,20 +171,19 @@ components:
   section-index-dark:
     textColor: "{colors.muted-dark}"
   helper-text:
-    backgroundColor: "{colors.surface}"
     textColor: "{colors.muted}"
     typography: "{typography.body-sm}"
   helper-text-dark:
-    backgroundColor: "{colors.surface-dark}"
     textColor: "{colors.muted-dark}"
   field-label:
-    backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     typography: "{typography.label-md}"
   card:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     rounded: "{rounded.lg}"
+    padding: "{spacing.md}"
+  card-desktop:
     padding: "{spacing.lg}"
   card-dark:
     backgroundColor: "{colors.surface-dark}"
@@ -191,11 +198,9 @@ components:
   divider-strong-dark:
     backgroundColor: "{colors.outline-strong-dark}"
   card-meta:
-    backgroundColor: "{colors.surface}"
     textColor: "{colors.secondary}"
     typography: "{typography.body-md}"
   card-meta-dark:
-    backgroundColor: "{colors.surface-dark}"
     textColor: "{colors.secondary-dark}"
   card-detail:
     backgroundColor: "{colors.surface-dim}"
@@ -210,7 +215,7 @@ components:
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
-    typography: "{typography.label-md}"
+    typography: "{typography.label-lg}"
     rounded: "{rounded.md}"
     height: 48px
     padding: 20px
@@ -220,13 +225,26 @@ components:
   button-secondary:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
+    typography: "{typography.label-lg}"
     rounded: "{rounded.md}"
-    height: 40px
+    height: 48px
+  button-small:
+    typography: "{typography.label-md}"
+    rounded: "{rounded.md}"
+    height: 36px
+  button-small-touch:
+    height: "{spacing.tap-min}"
+  button-secondary-border:
+    backgroundColor: "{colors.outline-strong}"
+    width: "{spacing.hairline}"
+  button-secondary-border-dark:
+    backgroundColor: "{colors.outline-strong-dark}"
   button-danger:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.error}"
+    typography: "{typography.label-lg}"
     rounded: "{rounded.md}"
-    height: "{spacing.tap-min}"
+    height: 48px
   button-danger-dark:
     backgroundColor: "{colors.surface-dark}"
     textColor: "{colors.error-dark}"
@@ -250,6 +268,14 @@ components:
     textColor: "{colors.ink}"
     rounded: "{rounded.md}"
     height: "{spacing.tap-min}"
+  checkbox-option-border:
+    backgroundColor: "{colors.outline-strong}"
+    width: "{spacing.hairline}"
+  checkbox-box-border:
+    backgroundColor: "{colors.outline-field}"
+    width: "{spacing.hairline}"
+  checkbox-box-border-dark:
+    backgroundColor: "{colors.outline-field-dark}"
   checkbox-option-selected:
     backgroundColor: "{colors.primary-container}"
     textColor: "{colors.primary}"
@@ -261,6 +287,8 @@ components:
     textColor: "{colors.muted}"
     typography: "{typography.body-md}"
     height: 48px
+  tab-mobile:
+    height: "{spacing.tap-min}"
   tab-active:
     backgroundColor: "{colors.neutral}"
     textColor: "{colors.ink}"
@@ -294,18 +322,24 @@ components:
     backgroundColor: "{colors.info-container-dark}"
     textColor: "{colors.info-dark}"
   status-issue:
+    typography: "{typography.label-sm}"
+    rounded: "{rounded.sm}"
     backgroundColor: "{colors.warning-container}"
     textColor: "{colors.warning}"
   status-issue-dark:
     backgroundColor: "{colors.warning-container-dark}"
     textColor: "{colors.warning-dark}"
   status-done:
+    typography: "{typography.label-sm}"
+    rounded: "{rounded.sm}"
     backgroundColor: "{colors.success-container}"
     textColor: "{colors.success}"
   status-done-dark:
     backgroundColor: "{colors.success-container-dark}"
     textColor: "{colors.success-dark}"
   status-rejected:
+    typography: "{typography.label-sm}"
+    rounded: "{rounded.sm}"
     backgroundColor: "{colors.error-container}"
     textColor: "{colors.error}"
   status-rejected-dark:
@@ -323,6 +357,17 @@ components:
     backgroundColor: "{colors.outline-field}"
     rounded: "{rounded.full}"
     size: 18px
+  progress-dot-closed:
+    backgroundColor: "{colors.success}"
+    textColor: "{colors.on-primary}"
+    rounded: "{rounded.full}"
+    size: 18px
+  progress-dot-closed-dark:
+    backgroundColor: "{colors.success-dark}"
+    textColor: "{colors.on-primary-dark}"
+  focus-ring:
+    backgroundColor: "{colors.primary}"
+    width: 3px
   progress-line:
     backgroundColor: "{colors.outline-strong}"
     height: 2px
@@ -342,13 +387,13 @@ components:
     rounded: "{rounded.lg}"
   chart-bar:
     backgroundColor: "{colors.chart-1}"
-    rounded: "{rounded.sm}"
+    rounded: 4px
     width: 24px
   chart-bar-dark:
     backgroundColor: "{colors.chart-1-dark}"
-  brand-dot:
+  line-mark:
     backgroundColor: "{colors.accent}"
-    size: 8px
+    size: 18px
   count-badge:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
@@ -396,10 +441,10 @@ components:
 - **Paper 紙（#f6f6f3）**：`neutral`，頁面底色。**White（#ffffff）**：`surface`，面板與輸入框。**Fog（#f1f1ed）**：`surface-dim`，展開的明細、分段軌道、滑過時的底色。**Pebble（#e7e7e2）**：`surface-chip`，小標籤、進度條未完成段。
 - **Hairline 細線**：`outline`（#e3e3de）面板外框與分隔線；`outline-strong`（#d2d3cd）次按鈕外框、表頭下緣；`outline-field`（#8a8e88）輸入框與核取方塊外框（白底上 3.3:1）。
 - **Selected 選中底色（#edf1f7）**：`primary-container`，選中的核取選項、筆數標籤。
-- **LINE Green（#06c755）**：`accent`。舊版品牌圖示的小圓點用色；v31 起的新 App 圖示不再使用，保留給需要標示「LINE」的地方。**不可以拿來當按鈕或文字底色**（白字對比只有 2.26:1）。
+- **LINE Green（#06c755）**：`accent`。v31 起 App 圖示不再使用（舊的 `brand-dot` 已移除），只保留給標示「LINE」的小圖示（`line-mark`）。**不可以拿來當按鈕或文字底色**（白字對比只有 2.26:1）。
 - **Chart Blue（#2f62b5）**：`chart-1`。圖表唯一的資料色（單一數列不需要圖例），已用 dataviz 驗證器檢查亮度區間、彩度與對 `surface` 的 3:1 對比。普魯士藍太深（亮度 0.35）不適合當資料色。
 - **狀態色**（文字色／底色，成對使用）：`info` 藍（簽核中）、`warning` 琥珀（待文管發放、外部用途）、`success` 綠（已發放結案）、`error` 紅（已駁回、必填、錯誤）。狀態一定同時有文字標示。
-- **深色模式**：預設跟隨系統設定；頁尾「外觀」可以手動切換「跟隨系統／淺色／深色」。每個顏色都有 `-dark` 版本，是為深色背景重新挑選的，不是自動反轉。深色的主色是淺藍（#a4c0ea），上面用深藍字（#0f1a2c）。
+- **深色模式**：預設跟隨系統設定；頁尾「外觀」可以手動切換「跟隨系統／淺色／深色」。深色底刻意用偏冷的藍灰（#0f1012、#16181b、#1c1f23），呼應普魯士藍，不跟淺色的暖白紙底同溫。深色的 `outline-strong`（#4a5058）比面板線（#26292e）亮一階，次按鈕、可展開方框在深底上看得出邊界（按鈕本身有文字，邊框只是輔助）。每個顏色都有 `-dark` 版本，是為深色背景重新挑選的，不是自動反轉。深色的主色是淺藍（#a4c0ea），上面用深藍字（#0f1a2c）。
 
 ## Typography
 
@@ -408,16 +453,19 @@ components:
 - **Headlines**：`headline-display`（看板大標，40px）、`headline-lg`（頁面標題，30px，手機上約 26px）、`headline-md`（區段與卡片標題，17px）。字重 600，字距略收。
 - **Numerals**：`numeral-hero`（看板唯一的大數字「申請總數」，64px）、`numeral-lg`（其他數字，32px）。單獨的大數字用比例數字（`proportional-nums`），表格與刻度用等寬數字（`tabular-nums`）才會上下對齊。單位（%、小時）縮小成標籤大小，放在數字右側。
 - **Body**：`body-lg`（16px，表單輸入一律 16px 以上，iPhone 才不會自動放大）、`body-md`、`body-sm`（說明文字）。
-- **Labels**：`label-md`（欄位標籤、按鈕，14px／500）、`label-sm`（狀態標籤，12px／600）。
+- **Labels**：`label-lg`（一般按鈕，15px／600）、`label-md`（欄位標籤、小按鈕，14px／500）、`label-sm`（狀態標籤，12px／600）。
 - **Mono**：`overline`（標題上方的小字、區段編號 01／02／03，12px，字距拉開）、`code-md`（單號、品號，14px／600）。
 
 ## Layout
 
 - **申請頁**：手機單欄，內容寬 640px，左右留 16px。電腦（960px 以上）內容寬 880px，表單改成「左欄區段標題（200px）＋右欄欄位」，送出鍵對齊右欄。
 - **管理看板**：最大寬度 1240px。重點數字是一整條「標題欄」：格子之間用 1px 細線，第一格（申請總數）放大並跨兩列。圖表用 12 欄不對稱格線（8＋4、5＋7、4＋4＋4），手機收成單欄。
-- **頂部列與分頁**：白色頂部列，下緣一條細線；分頁是貼齊頂端的文字分頁，目前分頁下方有 2px 藍色底線。內容的左右邊界和頁面內容對齊。
+- **頂部列與分頁**：白色頂部列（電腦 60px、手機 52px），下緣一條細線；右側固定是「頁面切換鈕」再「使用者」，使用者在最右上角。分頁是貼齊頂端的文字分頁（電腦 48px、手機 44px），目前分頁下方有 2px 藍色底線。內容的左右邊界和頁面內容對齊。
+- **卡片內距**：手機 16px（`spacing.md`），720px 以上 24px（`spacing.lg`）。清單卡片的「單號＋狀態」列下方有一條 `outline` 細線。
+- **無分頁的子頁**（開發確認的單頁、改版頁）：分頁下方第一列是「← 返回」與單號（右側可複製），和分頁之間只留 16–20px。
 - **響應式（RWD）斷點**：
   - **≤360px**（小手機）：分頁縮小字距；「管理看板」「申請頁」只留圖示（文字仍給螢幕報讀器）；單號自己一行，狀態標籤排到下一行（≤374px）。
+  - **≤420px**：「管理看板」「申請頁」縮成「看板」「申請」（完整名稱仍給螢幕報讀器）。
   - **≤400px**：頂部列隱藏副標；空間不夠時只縮短右側的使用者名字（加「…」），標題保持完整。
   - **≤480px**：看板的期間按鈕平均分滿一列，日期兩格一列，「套用」「匯出」排在下一列。
   - **720–959px**（平板）：看板圖表兩欄，趨勢圖與品號表跨滿。
@@ -447,14 +495,17 @@ components:
 
 ## Components
 
-- **主按鈕**：普魯士藍實色，高 48px（送出申請 52px，右側有箭頭，滑過時箭頭往右一點）。每一屏只有一個主按鈕。
-- **次按鈕**：白底、細框，用在「重新整理」「套用」「複製內容重新申請」。
-- **危險按鈕**：紅字、淡紅框，用在「駁回」「撤回」。一定會再確認或要求填原因。
+- **主按鈕**：普魯士藍實色，高 48px、15px／600（送出申請 52px，右側有箭頭，滑過時箭頭往右一點）。單一表單頁或看板頁全頁最多 1 個主按鈕；待辦清單頁（待我簽核、文管發放）每張卡片最多 1 個主按鈕。
+- **次按鈕**：白底、`outline-strong` 細框，高 48px，用在「重新整理」「套用」「複製內容重新申請」。小尺寸（`button-small`）高 36px，觸控裝置自動加高到 44px。
+- **危險按鈕**：紅字、淡紅框，高 48px（和主按鈕並排時同高），用在「駁回」「撤回」。一定會再確認或要求填原因。
+- **停用狀態**：所有按鈕停用時整顆變淡（不透明度 0.45），游標顯示「不能按」；例如登入碼不滿 8 碼、必須勾選的確認面板還沒勾。
+- **聚焦外框**（`focus-ring`）：鍵盤聚焦時 `primary` 外框加 3px 淡藍光圈。
 - **輸入框**：白底、`outline-field` 外框；聚焦時外框變藍並出現 3px 淡藍光圈；有錯時外框變紅，下方顯示「圖示＋紅字」說明。
-- **核取選項**：整顆可點，左側有核取方塊；選中後外框與文字變藍、底色淡藍、方塊填滿並打勾。
+- **核取選項**：整顆可點，`outline-strong` 外框，左側有 `outline-field` 外框的核取方塊；選中後外框與文字變藍、底色淡藍、方塊填滿並打勾。「申請資料別」手機上排成兩欄、寬螢幕一列四個，每顆等寬對齊。
+- **標籤用法**：膠囊形的小標籤（`tag`）只用在規則提示，例如「可複選」；「選填」只是灰色小字（`body-sm`、`muted`），不加框。
 - **狀態標籤**：小方角標籤，前面有同色圓點，文字永遠寫出狀態名稱。角色名稱和進度條一致：資料庫的「申請主管簽核中」在畫面上一律寫成「部門主管簽核中」（只改顯示，資料庫的值不變）。待我簽核的標籤寫出第幾關（「第 1/2 關・部門主管」「第 2/2 關・核發主管」），核准按鈕上方一行灰字寫「核准後將送交：…」。
 - **單號**（`doc-number`）：等寬、深色、14px／600，清單卡片和開發確認單頁的單號都一樣。單頁標題下的資訊寫成「標籤：值」，標籤灰色、值深色，項目之間用「・」隔開。
-- **進度**：四個圓點用連線串起（送出 → 部門主管 → 核發主管 → 文管發放），名稱寫在圓點下方。完成是藍色實心打勾，目前這關是藍色空心圈加中心點和淡藍光暈、文字加粗，被駁回是紅色打叉，尚未開始是灰色空心圈。
+- **進度**：四個圓點用連線串起（送出 → 部門主管 → 核發主管 → 文管發放），名稱寫在圓點下方。完成是藍色實心打勾，目前這關是藍色空心圈加中心點和淡藍光暈、文字加粗，被駁回是紅色打叉，尚未開始是灰色空心圈。已發放結案的單，整條改成 `success` 綠色實心打勾（深色用 `success-dark`，打勾用深色），藍色只留給還在進行中的單。
 - **查看明細**：簽核、發放卡片上「查看明細」是滿寬、至少 44px 的一整列，文字在左、箭頭在右。待我簽核的明細與「駁回／核准」之間有一條細線。
 - **摘要列**（簽核、發放卡片）：一律是「申請人（部門）・資料別・格式・用途」；外部用途另起一行寫「外發對象：…」，收合時也看得到。我的申請明細的主管欄寫出人名：還沒簽是「待簽核（主管名）」，簽過是「已核准（簽核人）」。
 - **含 3D 原始檔的核准**：按鈕寫「核准（含 3D）」；確認面板列出品號、申請人、用途、對象，要先勾選「我已確認用途與提供對象，同意釋出可編輯的 3D 檔」才能按，確定鈕維持藍色主按鈕（紅色只留給駁回、刪除）。
@@ -468,9 +519,30 @@ components:
 - **分段控制**（看板期間）：灰色軌道，選中的那一格變白浮起。
 - **空狀態**：清單沒有資料時，顯示細線圖示＋一句說明，而不是空白。
 
+### 開發確認
+
+業務、開發主管、董事長確認開發案圖面並簽名的分頁。
+
+- **清單**：和其他清單同樣的卡片；單號用 `doc-number`，狀態標籤寫開發案的狀態。
+- **單頁頂部**（`subpage-header`）：「← 返回」在左、單號＋複製在右；下面是品名標題（多品項時下一行寫「等共 N 個品項」），再下一行是狀態標籤與「業務：…・客戶：…・版次：…」。
+- **版次**（`version-tag`）：寫成「版次：N」，改版後舊版的簽名作廢、重新簽名。
+- **圖面預覽**（`drawing-preview`）：白底、`outline` 外框、大圓角，圖下方 40px 細條放「點圖放大，可雙指縮放」與「全螢幕檢視」；點圖開全螢幕檢視，可縮放、拖曳。
+- **簽名板**（`signature-pad`）：全螢幕的書寫面板；上方是標題與「不簽了，返回」，中間是寫字區（有基準線與「請在這裡手寫簽名」提示），下方是「清除重簽」與「完成簽名」（寫了字才能按）。手機橫放空間較大。簽名區上方可再看一次圖面縮圖。
+
+### 登入頁
+
+只有加到手機主畫面的 App（不在 LINE 裡）才會出現。
+
+- 置中的 App 圖示、標題「登入圖面資料申請」與一段說明；主要動作是藍色「用 LINE 登入」。
+- 分隔線「或輸入登入碼」下方是登入碼輸入框與「登入」次按鈕（規則見上方「登入碼」）；最下方一段灰字說明登入碼在哪裡取得。
+
+### 深色元件的寫法
+
+YAML 只列出深色模式下和淺色「不只是換成對應 `-dark` 顏色」的元件；其他元件的深色版一律由 `theme.css` 的語意變數（`--surface`、`--ink`…）自動切換，不必每個都寫 `-dark`。
+
 ## Do's and Don'ts
 
-- Do：每一屏只放一個藍色主按鈕。
+- Do：單一表單頁或看板頁全頁最多 1 個藍色主按鈕；待辦清單頁每張卡片最多 1 個。
 - Do：狀態一定「顏色＋文字」一起出現，不能只靠顏色。
 - Do：文字和背景至少 4.5:1，輸入框外框至少 3:1；新增顏色前先用 `npx @google/design.md lint DESIGN.md` 檢查。
 - Do：動畫只動 `transform` 和 `opacity`，0.2～0.4 秒；使用者設定「減少動態效果」時關閉。

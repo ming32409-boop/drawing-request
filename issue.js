@@ -168,7 +168,7 @@
     noteInput.autocomplete = "off";
     var noteHint = C.el("p", "hint-text note-hint");
     noteLabel.appendChild(document.createTextNode("連結／備註 "));
-    noteLabel.appendChild(C.el("span", "sub", "選填"));
+    noteLabel.appendChild(C.el("span", "sub opt", "選填"));
     noteInput.placeholder = "例如：放在開發部櫃台";
     noteHint.textContent = "會一起用 LINE 通知申請人，也會顯示在「我的申請」。";
     // 發放方式的錯誤緊接在選單下面，報讀器也會一起念

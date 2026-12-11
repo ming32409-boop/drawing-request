@@ -84,7 +84,7 @@
       var id = "item-" + cls + "-" + n;
       var l = el("label", null, label + " ");
       l.setAttribute("for", id);
-      l.appendChild(required ? el("span", "req", "*") : el("span", "sub", "選填"));
+      l.appendChild(required ? el("span", "req", "*") : el("span", "sub opt", "選填"));
       var input = el("input", "item-" + cls);
       input.type = "text";
       input.id = id;

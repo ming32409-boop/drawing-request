@@ -612,6 +612,10 @@ label, legend {
 #form-message .copy-btn { align-self: center; }
 /* 明細裡的單號列 */
 .doc-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+/* 手機：「複製」只留圖示（名稱仍給螢幕報讀器），單號和它排在同一行 */
+@media (max-width: 400px) { .doc-row .copy-word { display: none; } }
+.mine-filter { margin-bottom: 12px; }
+@media (min-width: 481px) { .mine-filter { width: fit-content; } }
 .doc-row .copy-btn, .delivery-note .copy-btn { margin-left: 0; }
 .delivery-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 @media (prefers-reduced-motion: reduce) { .form-actions .primary.is-sent::before { display: none; } }
@@ -858,18 +862,18 @@ label, legend {
 /* 還有幾項必填：貼在畫面下方，捲到底時停在送出鍵上面 */
 .req-bar {
   position: sticky; bottom: 0; z-index: 15; display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  margin: 0 -20px; padding: 8px 20px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line);
+  margin: 0 -20px; padding: 12px 20px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line-strong);
   background: var(--surface); box-shadow: 0 -4px 12px rgba(16, 24, 40, 0.06);
   font-size: var(--fs-small); color: var(--ink-2);
 }
 .req-bar[hidden] { display: none; }
 .req-bar-text { font-weight: 600; color: var(--ink); }
 .req-bar-go {
-  min-height: 40px; padding: 0 12px; border: 0; border-radius: var(--r-md); background: var(--primary-soft);
+  min-height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface);
   color: var(--primary); font: inherit; font-size: var(--fs-small); font-weight: 600; cursor: pointer;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
 }
-.req-bar-go:hover { background: color-mix(in srgb, var(--primary) 14%, var(--surface)); }
+.req-bar-go:hover { border-color: var(--primary); background: var(--primary-soft); }
 @media (pointer: coarse) { .req-bar-go { min-height: 44px; } form.is-typing .req-bar { display: none; } }
 /* 提示條出現時：捲動、跳到欄位都留出它的高度，不會被它蓋住 */
 html:has(.req-bar:not([hidden])) { scroll-padding-bottom: 72px; }

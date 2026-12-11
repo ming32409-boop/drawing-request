@@ -9,6 +9,7 @@
   var tip = document.getElementById("tooltip");
   var presetButtons = document.querySelectorAll("#filters [data-preset]");
   var applyBtn = document.getElementById("apply-btn");
+  var rangeEl = document.querySelector("#filters .range");
   var preset = "12m";
   var fromIn = document.getElementById("from");
   var toIn = document.getElementById("to");
@@ -83,6 +84,8 @@
       v.textContent = value;
     }
     t.appendChild(v);
+    // 0 件的格子數字變淡，一眼看出哪裡有事
+    if (m ? Number(m[1].replace(/,/g, "")) === 0 : value === "0") t.classList.add("is-zero");
     if (hint) t.appendChild(el("div", "hint", hint));
     return t;
   }
@@ -164,10 +167,11 @@
     // 依寬度決定每幾個月標一次，避免標籤擠在一起（每個標籤約需 44px）
     var fit = Math.max(3, Math.floor((box.clientWidth || 320) / 44));
     var step = Math.max(1, Math.ceil(rows.length / fit));
+    var roomy = (box.clientWidth || 320) / rows.length >= 28;
     rows.forEach(function (r, i) {
       var col = el("div", "col");
-      // 數字標示：只標最大值與最後一個月，避免每根都有數字
-      if (r.total === max || i === rows.length - 1) col.appendChild(el("span", "num", String(r.total)));
+      // 數字標示：欄寬夠（約 28px 以上）就每根都標；太窄只標最大值與最後一個月
+      if (r.total > 0 && (roomy || r.total === max || i === rows.length - 1)) col.appendChild(el("span", "num", String(r.total)));
       var bar = el("div", "bar");
       bar.style.height = (r.total / max) * 85 + "%";
       if (r.total > 0) bar.style.minHeight = "2px";
@@ -189,7 +193,7 @@
       return {
         label: STAGE_LABEL[s], n: Number(x.avg_hours),
         text: fmtHours(x.avg_hours) + "（" + fmtHours(x.median_hours) + "）",
-        tag: stages.length > 1 && s === slowest ? "最久" : "",
+        tag: stages.length > 1 && s === slowest ? "耗時最久" : "",
         tip: STAGE_LABEL[s] + "\n平均 " + fmtHours(x.avg_hours) + "\n中位數 " + fmtHours(x.median_hours) + "\n最長 " + fmtHours(x.max_hours) + "\n共 " + x.n + " 件",
       };
     }), { empty: "期間內還沒有完成任何一關。" });
@@ -217,10 +221,15 @@
       { empty: "期間內沒有填寫外發對象的外部用途申請。" });
   }
 
+  // 最常被調閱的品號：先列前 8 名，其餘按「顯示全部」再展開
+  var TOP_ITEMS = 8;
   function renderItems(d) {
-    var max = d.top_items.length ? d.top_items[0].n : 1;
-    table(document.getElementById("top-items"), ["#", "品號", "名稱（最近一次）", "次數", "最近申請"],
-      d.top_items.map(function (r, i) {
+    var box = document.getElementById("top-items");
+    var all = d.top_items, max = all.length ? all[0].n : 1;
+    var shown = all.length > TOP_ITEMS ? all.slice(0, TOP_ITEMS) : all;
+    function draw(list) {
+      table(box, ["#", "品號", "名稱（最近一次）", "次數", "最近申請"],
+      list.map(function (r, i) {
         var n = el("span");
         var bar = el("span", "item-bar");
         bar.style.width = Math.max(4, (r.n / max) * 60) + "px";
@@ -231,6 +240,18 @@
         if (day.slice(0, 4) === todayTaipei().slice(0, 4)) day = day.slice(5);
         return [i + 1, r.part, r.name || "", n, slash(day)];
       }), [0, 3], [null, "part", null, null, "nowrap"]);
+    }
+    draw(shown);
+    if (shown.length < all.length) {
+      var more = el("button", "more-btn", "顯示全部（" + all.length + "）");
+      more.type = "button";
+      more.addEventListener("click", function () {
+        draw(all);
+        var cell = box.querySelectorAll("tbody tr")[TOP_ITEMS];
+        if (cell) { cell.tabIndex = -1; cell.focus({ preventScroll: true }); }
+      });
+      box.appendChild(more);
+    }
   }
 
   // 各產品分類：最多列 12 類，其餘合併成「其他」；品號對不到主檔的另外說明
@@ -257,6 +278,8 @@
         tip: r.tip ? r.label + "\n" + r.tip : r.label + "\n" + r.items + " 筆產品・" + r.requests + " 張申請",
       };
     }), { empty: Number(c.total) ? "期間內的品號都不在產品主檔。" : "期間內沒有資料。" });
+    // 分類少時改單欄、限制寬度，長條不會拉到整頁寬
+    box.classList.toggle("is-few", rows.length > 0 && rows.length <= 4);
     var un = Number(c.unmatched) || 0;
     note.hidden = !un;
     note.textContent = un ? "另有 " + un + " 筆品號不在產品主檔（手動輸入或主檔還沒有），未列入分類。可到「管理設定 → 產品主檔」更新。" : "";
@@ -538,6 +561,7 @@
     preset = p;
     presetButtons.forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.preset === p)); });
     applyBtn.hidden = p !== "custom";
+    rangeEl.hidden = p !== "custom";   // 快速選項時不顯示日期欄（日期仍在背景更新）
   }
   presetButtons.forEach(function (b) {
     b.addEventListener("click", function () {

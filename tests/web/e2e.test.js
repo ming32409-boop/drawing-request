@@ -220,7 +220,8 @@ async function api(route) {
     }
     if (m && rpcArgs[m[1]]) {
       const rows = await asUser(uid, `select public.${m[1]}(${rpcArgs[m[1]]}) as v`, [q.postData()]);
-      return reply(rows[0].v);
+      // global.PATCH_RPC[名稱](結果)：改寫回傳內容，測試資料量不夠時用（例如品號超過 8 個）
+      return reply(global.PATCH_RPC && global.PATCH_RPC[m[1]] ? global.PATCH_RPC[m[1]](rows[0].v) : rows[0].v);
     }
     return reply({ message: 'unexpected ' + u.pathname }, 500);
   } catch (e) { return reply({ code: e.code, message: e.message }, 400); }
@@ -555,7 +556,7 @@ function runAppsScript(token) {
      'need date chips use 10px corners like the other choices; the app mark has no tinted shadow');
   await p.click('#need-date-chips [data-days="1"]');
   ok(await p.locator('#req-bar').isVisible() && (await p.textContent('#req-bar-text')) === '還有 1 項必填' &&
-     (await p.textContent('#req-bar-go')) === '下一項：預計外發對象／原因', 'required bar: external use adds the note as the last required field');
+     (await p.textContent('#req-bar-go')) === '跳至：預計外發對象／原因 ↓', 'required bar: external use adds the note as the last required field');
   await p.click('#req-bar-go');
   ok(await p.locator('#external_note').evaluate(e => e === document.activeElement), 'required bar: 下一項 jumps to the field');
   await p.fill('#external_note', '示範客戶（虛構）');
@@ -1133,6 +1134,25 @@ function runAppsScript(token) {
   const itM = pg.locator('.request-item', { hasText: 'RV-0001' });
   await itM.locator('.item-head[aria-expanded="true"]').waitFor();
   ok(true, 'deep link expands the request in 我的申請');
+  { // 5 張以上才有狀態篩選（全部／進行中／已發放／已駁回），只在畫面上隱藏
+    const n = await pg.locator('#mine-list .request-item').count();
+    ok(n >= 5 && await pg.locator('#mine-filter').isVisible() && await pg.getAttribute('#mine-filter [data-status=""]', 'aria-pressed') === 'true',
+       'mine: status filter appears with 5+ requests (' + n + ')');
+    const visible = () => pg.evaluate(() => [...document.querySelectorAll('#mine-list .request-item')].filter(li => !li.hidden).map(li => li.dataset.status));
+    await pg.click('#mine-filter [data-status="已駁回"]');
+    const rej = await visible();
+    ok(rej.length > 0 && rej.every(x => x === '已駁回') && await pg.getAttribute('#mine-filter [data-status="已駁回"]', 'aria-pressed') === 'true',
+       'mine: 已駁回 shows only rejected requests (' + rej.length + ')');
+    await pg.click('#mine-filter [data-status="進行中"]');
+    const open = await visible();
+    ok(open.every(x => ['申請主管簽核中', '核發主管簽核中', '待文管發放'].includes(x)) && (open.length > 0 || await pg.locator('#mine-filter-empty').isVisible()),
+       'mine: 進行中 shows only requests still in progress (' + open.length + ')');
+    await pg.click('#mine-filter [data-status=""]');
+    ok((await visible()).length === n && await pg.locator('#mine-filter-empty').isHidden(), 'mine: 全部 shows everything again');
+  }
+  await itM.locator('.doc-row').waitFor();
+  ok(await itM.evaluate(li => { const r = li.querySelector('.doc-row'), a = r.querySelector('.doc-no').getBoundingClientRect(), b = r.querySelector('.copy-btn').getBoundingClientRect();
+       return Math.abs((a.top + a.height / 2) - (b.top + b.height / 2)) < 4; }), 'mine detail: doc number and 複製 sit on one row');
   ok((await itM.locator('.progress li').evaluateAll(l => l.map(x => x.className).join(','))) === 'done,done,done,done', 'progress stepper: all done after delivery');
   ok((await itM.locator('.badge.status').textContent()) === '已發放結案', 'applicant sees 已發放結案');
   ok(await itM.locator('.progress').evaluate(o => { const li = o.querySelector('li.done');
@@ -1187,11 +1207,26 @@ function runAppsScript(token) {
   const total = (await pool.query(`select count(*)::int n from public.requests where (created_at at time zone 'Asia/Taipei')::date >= date_trunc('month', (now() at time zone 'Asia/Taipei') - interval '11 months')`)).rows[0].n;
   ok(await pg.locator('#tiles .tile .value').first().textContent() === String(total), 'tile total matches DB (' + total + ')');
   ok(await pg.locator('#monthly .col').count() === 12, '12 monthly columns for 近 12 個月');
+  ok(await pg.evaluate(() => { const cols = [...document.querySelectorAll('#monthly .col')];
+       return cols.every(c => !!c.querySelector('.num') === (c.querySelector('.bar').style.height !== '0%')) &&
+         cols.filter(c => c.querySelector('.num')).every(c => c.querySelector('.num').textContent !== '0') &&
+         getComputedStyle(document.getElementById('monthly')).backgroundImage.includes('linear-gradient'); }),
+     'dashboard (desktop): every non-zero month is labelled with its count; 3 reference lines behind the bars');
+  ok(await pg.evaluate(() => [...document.querySelectorAll('#tiles .tile')].every(t =>
+       (parseFloat(t.querySelector('.value').textContent) === 0) === t.classList.contains('is-zero'))),
+     'dashboard: only tiles whose number is 0 are greyed');
+  ok(await pg.evaluate(() => { const t = document.querySelector('#tiles .tile'), r = t.getBoundingClientRect(),
+       l = t.querySelector('.label').getBoundingClientRect(), h = t.querySelector('.hint').getBoundingClientRect();
+       return Math.abs((l.top - r.top) - (r.bottom - h.bottom)) <= 2; }), 'dashboard: 申請總數 content is vertically centred');
+  ok(await pg.textContent('#usage-title .usage-scope') === '不隨上方篩選變動', 'LINE usage card says it ignores the period filter');
   // 各產品分類調閱次數：期間內的逐筆品項對到主檔類別；對不到的另外說明
   await pg.waitForSelector('#by-category .hbar');
   const catDb = (await pool.query(`select count(*)::int n from public.request_items ri join public.products p on p.code = ri.code`)).rows[0].n;
   const catTxt = await pg.textContent('#by-category');
   ok(catTxt.includes('示範類別') && catTxt.includes(catDb + ' 筆'), 'category panel shows 示範類別 (' + catDb + ' 筆)');
+  ok(await pg.evaluate(() => { const b = document.getElementById('by-category'), n = b.querySelectorAll('.hbar').length;
+       return b.classList.contains('is-few') === (n <= 4) && (n > 4 || b.getBoundingClientRect().width <= 560); }),
+     'category panel: few categories stay in one narrow column');
   ok(await pg.locator('#category-note').isVisible() && (await pg.textContent('#category-note')).includes('不在產品主檔'), 'category panel explains unmatched codes');
   if (process.env.SHOT_DIR) await pg.locator('.panel[aria-labelledby="t-category"]').screenshot({ path: process.env.SHOT_DIR + '/category.png' });
   // 本月 LINE 用量：正常、超過 80%、用完、讀取失敗
@@ -1241,6 +1276,7 @@ function runAppsScript(token) {
 
   ok(await pg.evaluate(() => !document.getElementById('dash').classList.contains('settled') &&
        getComputedStyle(document.querySelector('#tiles .tile')).animationName === 'fade'), 'dashboard: the first load plays the entrance');
+  ok(await pg.evaluate(() => [...document.querySelectorAll('#speed .tag')].every(t => t.textContent === '耗時最久')), 'speed: the slowest stage is tagged 耗時最久');
   // 篩選：本月
   await pg.click('#filters [data-preset=month]');
   await pg.waitForFunction(() => document.querySelectorAll('#monthly .col').length === 1);
@@ -1253,6 +1289,23 @@ function runAppsScript(token) {
      'dashboard: a new period swaps numbers and bars without replaying the entrance; no scroll fade-in');
   ok(/^\d{4}\/\d{2}\/01 至 \d{4}\/\d{2}\/\d{2} 送出的申請$/.test(await pg.textContent('#range-text')),
      'dashboard: the period is written with slashes like the other pages (' + await pg.textContent('#range-text') + ')');
+  // 快選期間不顯示日期欄；「自訂」才出現；匯出是白底次按鈕
+  ok(await pg.locator('#filters .range').isHidden() && await pg.evaluate(() => { const c = document.getElementById('export-btn').classList;
+       return c.contains('secondary') && !c.contains('primary'); }), 'dashboard: presets hide the date fields; 匯出 Excel is a secondary button');
+  await pg.click('#filters [data-preset=custom]');
+  ok(await pg.locator('#from').isVisible() && await pg.locator('#apply-btn').isVisible() && await pg.evaluate(() => document.activeElement.id === 'from'),
+     'dashboard: 自訂 shows the dates and 套用, focus on 起日');
+  // 最常被調閱的品號：超過 8 個先列 8 個＋「顯示全部（N）」
+  global.PATCH_RPC = { dashboard_data: v => Object.assign(v, { top_items: Array.from({ length: 12 }, (_, i) =>
+    ({ part: 'ZZ-' + String(i + 1).padStart(3, '0'), name: '示範零件', n: 20 - i, last_day: '2026-01-02' })) }) };
+  await pg.click('#filters [data-preset="3m"]');
+  await pg.waitForFunction(() => document.querySelectorAll('#top-items tbody tr').length === 8);
+  ok(await pg.textContent('#top-items .more-btn') === '顯示全部（12）' && await pg.locator('#filters .range').isHidden(), 'top items: first 8 + 顯示全部（12）');
+  await pg.click('#top-items .more-btn');
+  ok(await pg.locator('#top-items tbody tr').count() === 12 && await pg.locator('#top-items .more-btn').count() === 0, 'top items: 顯示全部 lists all 12');
+  global.PATCH_RPC = null;
+  await pg.click('#filters [data-preset=month]');
+  await pg.waitForFunction(() => document.querySelectorAll('#monthly .col').length === 1 && !document.getElementById('dash').hasAttribute('aria-busy'));
   let nSlow = 0;
   global.SLOW = u => u.pathname === '/rest/v1/rpc/dashboard_data' ? (nSlow++ === 0 ? 1500 : 1) : 0;
   await pg.click('#filters [data-preset=all]');   // 這次比較慢
@@ -1876,6 +1929,11 @@ function runAppsScript(token) {
         ok((w < 640 ? m[0] === 52 : m[0] >= 60 && m[0] <= 61) && m[1] === (w < 640 ? 44 : 48) && m[2] === (w < 640 ? 2 : 1) && m[3] === 1,
            `rwd ${w}px: app bar ${m[0]}px, tabs ${m[1]}px, data types in ${m[2]} equal-width row(s)`);
       }
+      if (view === 'dash' && w <= 480) {   // 手機：期間按鈕 3×2
+        ok(await p.evaluate(() => { const b = [...document.querySelectorAll('#filters .seg-period button')];
+             return new Set(b.map(x => Math.round(x.getBoundingClientRect().top))).size === 2 && new Set(b.map(x => Math.round(x.getBoundingClientRect().left))).size === 3; }),
+           `rwd ${w}px: period presets in a 3×2 grid`);
+      }
       if (view === 'dash') {   // 「申請頁」：>420 完整、361～420 縮成「申請」、≤360 只留圖示；使用者固定最右
         const t = await p.evaluate(() => { const a = document.querySelector('.app-bar-right .pill-link'), x = a.querySelector('.pill-x'), tx = a.querySelector('.pill-text');
           return [x.getBoundingClientRect().width > 1, tx.getBoundingClientRect().width > 1, a.textContent.trim()]; });
@@ -2020,6 +2078,11 @@ function runAppsScript(token) {
     await pg.click('.app-login-submit');
     await pg.waitForFunction(() => document.querySelector('.app-login-error').textContent.includes('已過期'));
     ok(true, 'pwa app: wrong code shows error');
+    ok(await pg.evaluate(() => { const b = document.querySelector('.app-login-line'), i = b.querySelector('svg.line-icon'), t = b.querySelector('span');
+         const bi = i.getBoundingClientRect(), bt = t.getBoundingClientRect(), cs = getComputedStyle(b);
+         return b.classList.contains('primary') && t.textContent === '用 LINE 登入' && bi.width === 18 && Math.round(bt.left - bi.right) === 8 &&
+           getComputedStyle(i).color === cs.color && i.getAttribute('aria-hidden') === 'true'; }),
+       'pwa app: 用 LINE 登入 stays blue with an 18px white LINE mark on the left');
     await pg.click('.app-login-line');
     ok(await pg.evaluate(() => window.__lineLogin) === 1, 'pwa app: 用 LINE 登入 starts LINE login');
     await pg.fill('.app-login-code', global.PWA_CODE.toLowerCase().replace('-', ''));

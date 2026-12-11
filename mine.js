@@ -143,6 +143,7 @@
     opts = opts || {};
     var li = C.el("li", "request-item");
     li.dataset.doc = r.doc_no;
+    li.dataset.status = r.status;
     var head = C.el("button", "item-head");
     head.type = "button";
     head.setAttribute("aria-expanded", "false");
@@ -257,6 +258,10 @@
       if (!res.data.length) { C.showEmpty(msgEl, "還沒有申請紀錄", "送出申請後，簽核進度會顯示在這裡。", { text: "填寫申請", href: "#new" }); return; }
       C.clearLoadMessage(msgEl);
       res.data.forEach(function (r) { listEl.appendChild(renderItem(r, { updated: updated[r.doc_no] })); });
+      // 5 張以上才出現狀態篩選；要跳到某張單時先回到「全部」
+      filterEl.hidden = res.data.length < 5;
+      if (filterEl.hidden || (C.pendingDoc && C.pendingDoc.tab === "mine")) filter = "";
+      applyFilter();
       C.revealDoc("mine", listEl, msgEl);
     } catch (err) {
       C.showRetry(msgEl, "無法載入：" + C.describeError(err), load);
@@ -266,12 +271,34 @@
     }
   }
 
+  // 狀態篩選：只在畫面上隱藏，不重新讀取
+  var FILTER_GROUPS = {
+    "進行中": ["申請主管簽核中", "核發主管簽核中", "待文管發放"],
+    "已發放結案": ["已發放結案"],
+    "已駁回": ["已駁回"],
+  };
+  var filter = "", filterEl = null, filterEmpty = null;
+  function applyFilter() {
+    var shown = 0, group = FILTER_GROUPS[filter];
+    filterEl.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.status === filter)); });
+    Array.prototype.forEach.call(listEl.children, function (li) {
+      li.hidden = !!group && group.indexOf(li.dataset.status) < 0;
+      if (!li.hidden) shown++;
+    });
+    filterEmpty.hidden = !listEl.children.length || shown > 0;
+  }
+
   function init(context) {
     ctx = context;
     listEl = document.getElementById("mine-list");
     msgEl = document.getElementById("mine-message");
     refreshBtn = document.getElementById("mine-refresh");
     refreshBtn.addEventListener("click", function () { C.hideMessage(msgEl); load(); });
+    filterEl = document.getElementById("mine-filter");
+    filterEmpty = document.getElementById("mine-filter-empty");
+    filterEl.querySelectorAll("button").forEach(function (b) {
+      b.addEventListener("click", function () { filter = b.dataset.status; applyFilter(); });
+    });
     if (location.hash !== "#mine") checkUpdates();
   }
 

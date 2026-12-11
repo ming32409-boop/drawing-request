@@ -18,9 +18,9 @@
   <meta name="apple-mobile-web-app-title" content="圖面申請">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <script>try{var t=localStorage.getItem("app-theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.content=t==="dark"?"#16181b":"#ffffff";});}}catch(e){}</script>
-  <link rel="stylesheet" href="theme.css?v=60">
-  <link rel="stylesheet" href="style.css?v=60">
-  <link rel="stylesheet" href="dev.css?v=60">
+  <link rel="stylesheet" href="theme.css?v=61">
+  <link rel="stylesheet" href="style.css?v=61">
+  <link rel="stylesheet" href="dev.css?v=61">
 </head>
 <body>
   <header class="app-bar">
@@ -215,8 +215,15 @@
         <h2>我的申請</h2></div>
         <button type="button" id="mine-refresh" class="secondary small">重新整理</button>
       </div>
+      <div class="status-filter mine-filter" id="mine-filter" role="group" aria-label="狀態" hidden>
+        <button type="button" data-status="" aria-pressed="true">全部</button>
+        <button type="button" data-status="進行中" aria-pressed="false">進行中</button>
+        <button type="button" data-status="已發放結案" aria-pressed="false">已發放</button>
+        <button type="button" data-status="已駁回" aria-pressed="false">已駁回</button>
+      </div>
       <div id="mine-message" class="message" role="status" aria-live="polite" hidden></div>
       <ul id="mine-list" class="request-list"></ul>
+      <p id="mine-filter-empty" class="result-count" hidden>沒有這個狀態的申請。</p>
     </section>
 
     <!-- 待我簽核 -->
@@ -411,22 +418,22 @@
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
-  <script src="config.js?v=60"></script>
-  <script src="auth.js?v=60"></script>
-  <script src="common.js?v=60"></script>
-  <script src="support.js?v=60"></script>
-  <script src="items.js?v=60"></script>
-  <script src="trpicker.js?v=60"></script>
-  <script src="form.js?v=60"></script>
-  <script src="mine.js?v=60"></script>
-  <script src="review.js?v=60"></script>
-  <script src="issue.js?v=60"></script>
-  <script src="search.js?v=60"></script>
-  <script src="testreport-import.js?v=60"></script>
-  <script src="admin.js?v=60"></script>
-  <script src="devpdf.js?v=60"></script>
-  <script src="dev.js?v=60"></script>
-  <script src="app.js?v=60"></script>
-  <script src="pwa.js?v=60"></script>
+  <script src="config.js?v=61"></script>
+  <script src="auth.js?v=61"></script>
+  <script src="common.js?v=61"></script>
+  <script src="support.js?v=61"></script>
+  <script src="items.js?v=61"></script>
+  <script src="trpicker.js?v=61"></script>
+  <script src="form.js?v=61"></script>
+  <script src="mine.js?v=61"></script>
+  <script src="review.js?v=61"></script>
+  <script src="issue.js?v=61"></script>
+  <script src="search.js?v=61"></script>
+  <script src="testreport-import.js?v=61"></script>
+  <script src="admin.js?v=61"></script>
+  <script src="devpdf.js?v=61"></script>
+  <script src="dev.js?v=61"></script>
+  <script src="app.js?v=61"></script>
+  <script src="pwa.js?v=61"></script>
 </body>
 </html>

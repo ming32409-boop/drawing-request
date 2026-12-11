@@ -102,10 +102,8 @@
     // 摘要：要發什麼、什麼格式、急不急；發放表單直接可填，完整明細收在「查看明細」
     var deptName = (r.department ? r.department.name : "") + (r.department_other ? "（" + r.department_other + "）" : "");
     box.appendChild(C.el("p", "item-summary", C.itemsSummary(r)));
-    box.appendChild(C.el("p", "item-meta", (r.applicant ? r.applicant.display_name : "") + "（" + deptName + "）・" +
-      r.data_types.join("、") + "・" + r.formats.map(function (f) {
-        return f === "其他" && r.format_other ? "其他（" + r.format_other + "）" : f;
-      }).join("、")));
+    box.appendChild(C.appendFormats(C.el("p", "item-meta", (r.applicant ? r.applicant.display_name : "") + "（" + deptName + "）・" +
+      r.data_types.join("、") + "・"), r));
     var u = C.urgency(r.stage2_at || r.created_at, r.need_date);
     li.urgency = u;
     box.appendChild(u.el);
@@ -120,7 +118,7 @@
     row(dl, "需求格式", r.formats.map(function (f) {
       return f === "其他" && r.format_other ? "其他（" + r.format_other + "）" : f;
     }).join("、"));
-    row(dl, "需要日期", r.need_date ? String(r.need_date).slice(0, 10) : "");
+    row(dl, "需要日期", C.dateText(r.need_date));
     row(dl, "外發對象／備註", r.external_note);
     var s1 = r.stage1_by_profile ? r.stage1_by_profile.display_name : "";
     var s2 = r.stage2_by_profile ? r.stage2_by_profile.display_name : "";

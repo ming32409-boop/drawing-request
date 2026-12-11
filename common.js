@@ -609,6 +609,19 @@
       "已駁回": "s-rejected",
       "已撤回": "s-withdrawn",
     },
+    // 畫面上顯示的狀態名稱：資料庫的狀態值不變（SQL 與程式判斷都用原字串），只改顯示用語
+    STATUS_LABEL: { "申請主管簽核中": "部門主管簽核中" },
+    statusLabel: function (s) { return window.Common.STATUS_LABEL[s] || s; },
+    // 只有日期的欄位（需要日期）：資料庫給 2026-12-20，畫面一律寫斜線
+    dateText: function (d) { return d ? String(d).slice(0, 10).replace(/-/g, "/") : ""; },
+    // 摘要列的需求格式：每個格式各自不斷行（「3D 原始檔」不會被拆成兩行），格式之間可以換行
+    appendFormats: function (p, r) {
+      r.formats.forEach(function (f, i) {
+        if (i) p.appendChild(document.createTextNode("、"));
+        p.appendChild(window.Common.el("span", "fmt", f === "其他" && r.format_other ? "其他（" + r.format_other + "）" : f));
+      });
+      return p;
+    },
     // 網頁版本（取自 <script src="common.js?v=數字">），顯示在頁尾，回報問題時用來確認是不是舊版
     version: (function () {
       var s = document.querySelector('script[src*="common.js?v="]');
@@ -625,13 +638,13 @@
       });
     },
   };
-  // ---------- 外觀：跟著手機／淺色／深色（記在這支手機，申請頁與管理看板共用） ----------
+  // ---------- 外觀：跟隨系統／淺色／深色（記在這支手機，申請頁與管理看板共用） ----------
   function applyTheme(t) {
     var root = document.documentElement;
     if (t === "light" || t === "dark") root.setAttribute("data-theme", t); else root.removeAttribute("data-theme");
     var dark = t === "dark" || (t !== "light" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
     document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
-      // 跟著手機時還原成兩個 media 條件各自的顏色
+      // 跟隨系統時還原成兩個 media 條件各自的顏色
       m.content = t === "light" || t === "dark" ? (dark ? "#16181b" : "#ffffff") : (/dark/.test(m.media) ? "#16181b" : "#ffffff");
     });
   }

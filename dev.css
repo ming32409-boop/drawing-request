@@ -41,7 +41,8 @@
 .dev-back:hover { color: var(--ink); }
 .dev-backrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin: -12px 0 8px; }
 .dev-backrow .dev-back { margin: 0; }
-.dev-case-no { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: var(--fs-small); }
+/* 單號：和清單卡片的單號一樣（doc-number：深色、等寬 14px／600） */
+.dev-case-no { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: var(--fs-label); font-weight: 600; }
 .dev-case-no .copy-btn { margin-left: 0; }
 .dev-hint { margin: -2px 0 8px; }
 .dev-section-hint { margin: -8px 0 16px; }
@@ -64,6 +65,9 @@ input[type="tel"]:focus { outline: none; border-color: var(--primary); box-shado
 .dev-title { word-break: break-word; text-wrap: balance; }
 .dev-title-more { margin-top: 4px; color: var(--ink-2); font-size: var(--fs-body-md); font-weight: 500; }
 .dev-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 8px; color: var(--ink-2); font-size: var(--fs-small); }
+.dev-meta-k { color: var(--ink-3); font-weight: 400; }
+.dev-meta-v { color: var(--ink); font-weight: 500; }
+.dev-meta-pair + .dev-meta-pair::before { content: "・"; color: var(--ink-3); }
 .dev-progress-card { padding: 4px 16px 16px; margin-bottom: 16px; }
 .dev-progress-card .urgency { justify-content: center; }
 #dev-flash { margin-bottom: 12px; }

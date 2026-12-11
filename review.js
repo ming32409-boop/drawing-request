@@ -47,7 +47,8 @@
   }
 
   function renderItem(r) {
-    var stage = r.status === "申請主管簽核中" ? "第一關・部門主管" : "第二關・核發主管";
+    var first = r.status === "申請主管簽核中";
+    var stage = first ? "第 1/2 關・部門主管" : "第 2/2 關・核發主管";
     var li = C.el("li", "request-item review-item");
     li.dataset.doc = r.doc_no;
     var box = C.el("div", "review-body");
@@ -62,9 +63,9 @@
     // 摘要：誰申請、要什麼、急不急；動作按鈕直接可按，完整明細收在「查看明細」
     var deptName = (r.department ? r.department.name : "") + (r.department_other ? "（" + r.department_other + "）" : "");
     box.appendChild(C.el("p", "item-summary", C.itemsSummary(r)));
-    box.appendChild(C.el("p", "item-meta", (r.applicant ? r.applicant.display_name : "") + "（" + deptName + "）・" +
-      (r.purpose + (r.purpose_other ? "（" + r.purpose_other + "）" : "")) + "・" + r.formats.join("、")));
-    var u = C.urgency(r.status === "申請主管簽核中" ? r.created_at : (r.stage1_at || r.created_at), r.need_date);
+    box.appendChild(C.appendFormats(C.el("p", "item-meta", (r.applicant ? r.applicant.display_name : "") + "（" + deptName + "）・" +
+      (r.purpose + (r.purpose_other ? "（" + r.purpose_other + "）" : "")) + "・"), r));
+    var u = C.urgency(first ? r.created_at : (r.stage1_at || r.created_at), r.need_date);
     li.urgency = u;
     box.appendChild(u.el);
     if (C.hasSource(r)) { li.classList.add("has-source"); box.appendChild(C.sourceAlert("review")); }
@@ -78,7 +79,7 @@
     row(dl, "需求格式", r.formats.map(function (f) {
       return f === "其他" && r.format_other ? "其他（" + r.format_other + "）" : f;
     }).join("、"));
-    row(dl, "需要日期", r.need_date ? String(r.need_date).slice(0, 10) : "");
+    row(dl, "需要日期", C.dateText(r.need_date));
     row(dl, "外發對象／備註", r.external_note);
     if (r.status === "核發主管簽核中") {
       var who = r.stage1_by_profile ? r.stage1_by_profile.display_name : "";
@@ -99,6 +100,8 @@
     rejectBtn.type = "button";
     actions.appendChild(rejectBtn);
     actions.appendChild(approveBtn);
+    // 核准後交給誰：主管按之前就知道下一步
+    box.appendChild(C.el("p", "hint-text review-next", "核准後將送交：" + (first ? "核發主管" : "文管發放")));
     box.appendChild(actions);
 
     var rejectBox = C.el("div", "reject-box");

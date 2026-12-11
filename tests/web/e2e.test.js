@@ -671,12 +671,12 @@ function runAppsScript(token) {
   ok((await first.textContent()).includes(doc2), 'newest first');
   ok(await p.evaluate(() => !window.__xss) && await p.locator('.request-item img').count() === 0, 'HTML in items rendered as text');
   const second = p.locator('.request-item').nth(1);
-  ok((await second.locator('.external-badge').count()) === 1 && (await second.locator('.badge.status').textContent()) === '申請主管簽核中', 'external badge + status');
+  ok((await second.locator('.external-badge').count()) === 1 && (await second.locator('.badge.status').textContent()) === '部門主管簽核中', 'external badge + status');
   ok((await second.locator('.progress li').evaluateAll(l => l.map(x => x.className).join(','))) === 'done,current,todo,todo', 'progress stepper: waiting for dept manager');
   await second.locator('.item-head').click();
   await second.locator('.timeline li').first().waitFor();
   ok((await second.locator('.timeline').textContent()).includes('送出'), 'events timeline shows 送出');
-  { const t = await second.locator('.detail').textContent(); ok(t.includes('品管課') && t.includes(tomorrow) && !t.includes('T00:00'), 'detail shows department and need date');
+  { const t = await second.locator('.detail').textContent(); ok(t.includes('品管課') && t.includes(tomorrow.replace(/-/g, '/')) && !t.includes(tomorrow) && !t.includes('T00:00'), 'detail shows department and need date (with slashes)');
     ok(t.includes('部門主管待簽核') && t.includes('核發主管等部門主管核准') && !t.includes('第一關') && !t.includes('第二關'),
        'detail uses the same stage names as the progress bar'); }
   await shot(p, 'd-mine');
@@ -874,6 +874,10 @@ function runAppsScript(token) {
   await pg.waitForFunction(() => !document.getElementById('review-list').textContent.includes('已更新'));
   const n0 = notifyCalls;
   const itA = pg.locator('.review-item', { hasText: 'RV-0001' });
+  ok((await itA.locator('.badge.status').textContent()) === '第 1/2 關・部門主管' && (await itA.locator('.review-next').textContent()) === '核准後將送交：核發主管',
+     'stage1 card: badge says 1/2 and the hint names the next approver');
+  ok(await itA.evaluate(li => { const f = [...li.querySelectorAll('.item-meta .fmt')]; return f.length > 0 && f.every(x => getComputedStyle(x).whiteSpace === 'nowrap'); }),
+     'review summary: each format stays on one line');
   // 3D 原始檔：卡片紅色標記與提醒；沒有的卡片不顯示
   const itB0 = pg.locator('.review-item', { hasText: 'RV-0002' });
   ok(await itA.locator('.source-badge').isVisible() && await itA.locator('.source-alert').isVisible() && (await itA.getAttribute('class')).includes('has-source') &&
@@ -940,7 +944,8 @@ function runAppsScript(token) {
   pg = await openAs(ISS, PAGE + '#review');
   await pg.waitForSelector('#view-review:not([hidden]) .review-item');
   const itI = pg.locator('.review-item', { hasText: 'RV-0001' });
-  ok((await itI.textContent()).includes('第二關') && (await itI.textContent()).includes('已核准（示範主管）'), 'issuer sees stage2 with stage1 approver');
+  ok((await itI.locator('.badge.status').textContent()) === '第 2/2 關・核發主管' && (await itI.textContent()).includes('已核准（示範主管）'), 'issuer sees stage2 with stage1 approver');
+  ok((await itI.locator('.review-next').textContent()) === '核准後將送交：文管發放', 'stage2 card says where the request goes next');
   await itI.locator('button.approve').click();
   await pg.waitForSelector('#review-message.success');
   ok((await pool.query(`select status from public.requests where items like 'RV-0001%'`)).rows[0].status === '待文管發放', 'issuer approve -> 待文管發放');
@@ -988,6 +993,8 @@ function runAppsScript(token) {
   await pg.waitForFunction(() => document.querySelector('#issue-away .away-status').textContent === '');
   ok((await awayOf(DCC)).a === null && await pg.locator('#issue-away .away-date').isHidden(), 'away: switch off ends leave');
   const itD = pg.locator('.issue-item', { hasText: 'RV-0001' });
+  ok(await itD.evaluate(li => { const f = [...li.querySelectorAll('.item-meta .fmt')]; return f.length > 0 && f.every(x => getComputedStyle(x).whiteSpace === 'nowrap'); }),
+     'issue summary: each format stays on one line');
   ok((await itD.textContent()).includes('已核准（示範主管）') && (await itD.textContent()).includes('示範核發主管'), 'shows both approvers');
   if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/s8-issue.png', fullPage: true });
   await itD.locator('button.deliver').click();
@@ -1165,6 +1172,13 @@ function runAppsScript(token) {
   global.QUOTA_FAIL = false; global.QUOTA = null;
   await pg.reload(); await pg.waitForSelector('#monthly .col');
 
+  { // 申請總數＝簽核中＋待發放＋已發放＋駁回＋撤回；撤回的件數寫在總數下方
+    const t = await pg.evaluate(() => [...document.querySelectorAll('#tiles .tile')].map(x => [x.querySelector('.value').textContent, x.querySelector('.hint') ? x.querySelector('.hint').textContent : '']));
+    const m = /^期間內送出（含 (\d+) 件已撤回）$/.exec(t[0][1]);
+    const rejected = +(/^(\d+) \//.exec(t[4][1]) || [0, 0])[1];
+    ok(m && +t[0][0] === +t[1][0] + +t[2][0] + +t[3][0] + rejected + +m[1], 'total tile explains the withdrawn gap: ' + t[0].join(' ') + ' / ' + t.slice(1, 5).map(x => x[0]).join('+'));
+    ok(await pg.evaluate(() => { const r = document.querySelector('.app-bar-right'); return r.lastElementChild.id === 'who' && r.firstElementChild.classList.contains('pill-link'); }),
+       'dashboard header: page link first, signed-in user at the far right'); }
   ok(await pg.locator('#tiles .tile').first().locator('.unit').count() === 0 && (await pg.locator('#tiles .tile .unit').allTextContents()).join('|').includes('%'), 'tile units: plain counts have no unit, percentages do');
   ok(await pg.locator('#speed .hbar').count() === 3 && await pg.locator('#speed .tag').count() === 1, 'speed: 3 stages, one marked 最久');
   ok((await pg.locator('#speed .hbar', { hasText: '核發主管' }).locator('.tag').count()) === 1, 'stage2 (8h) is the slowest');
@@ -1269,7 +1283,7 @@ function runAppsScript(token) {
   // 減少動態效果時，背景色在下一格畫面才換好：讀之前先等兩格
   const bg = () => pg.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(getComputedStyle(document.body).backgroundColor)))));
   const lightBg = await bg();
-  ok(await pg.locator('[data-theme-opt="auto"]').getAttribute('aria-checked') === 'true', 'theme: defaults to 跟著手機 (light background kept)');
+  ok(await pg.locator('[data-theme-opt="auto"]').getAttribute('aria-checked') === 'true' && (await pg.locator('[data-theme-opt="auto"]').textContent()) === '跟隨系統', 'theme: defaults to 跟隨系統 (light background kept)');
   await pg.click('[data-theme-opt="dark"]');
   ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'dark' && await bg() !== lightBg, 'theme: 深色 switches the page to dark');
   ok(await pg.evaluate(() => document.querySelector('meta[name="theme-color"]').content) === '#16181b', 'theme: browser bar colour follows the choice');

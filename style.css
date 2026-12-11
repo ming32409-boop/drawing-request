@@ -184,6 +184,7 @@ label, legend {
 .item-summary { margin-top: 8px; font-size: var(--fs-body); font-weight: 500; word-break: break-word; }
 .item-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
 .item-meta { color: var(--ink-3); font-size: var(--fs-small); }
+.item-meta .fmt { white-space: nowrap; }
 .item-time { white-space: nowrap; }
 /* 查詢換條件：舊結果先變淡（超過 0.2 秒才變，查得快就不閃） */
 #search-list { transition: opacity 0.15s var(--ease); }
@@ -273,6 +274,8 @@ label, legend {
 .item-detail > .danger, .item-detail > .copy-request { margin-top: 16px; min-height: 44px; }
 
 /* 待我簽核 */
+.review-next { margin-top: 16px; text-align: right; }
+.review-next + .review-actions { margin-top: 8px; }
 .review-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin-top: 16px; }
 .review-actions button { width: 100%; }
 .review-actions .danger { padding-left: 12px; padding-right: 12px; }

@@ -74,7 +74,7 @@
     if (!m.length) return;
     document.getElementById("req-bar-text").textContent = "還有 " + m.length + " 項必填";
     var go = document.getElementById("req-bar-go");
-    go.textContent = "下一項：" + FIELD_NAMES[m[0]];
+    go.textContent = "跳至：" + FIELD_NAMES[m[0]] + " ↓";   // 只跳到欄位，不是送出
     go.dataset.for = m[0];
   }
 

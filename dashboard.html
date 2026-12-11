@@ -17,8 +17,8 @@
   <meta name="apple-mobile-web-app-title" content="圖面申請">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <script>try{var t=localStorage.getItem("app-theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.content=t==="dark"?"#16181b":"#ffffff";});}}catch(e){}</script>
-  <link rel="stylesheet" href="theme.css?v=60">
-  <link rel="stylesheet" href="dashboard.css?v=60">
+  <link rel="stylesheet" href="theme.css?v=61">
+  <link rel="stylesheet" href="dashboard.css?v=61">
 </head>
 <body>
   <div class="viz-root">
@@ -59,7 +59,7 @@
               <button type="button" data-view="req" aria-pressed="true">圖面申請</button>
               <button type="button" data-view="dev" aria-pressed="false">開發確認</button>
             </div>
-            <div class="seg" role="group" aria-label="期間">
+            <div class="seg seg-period" role="group" aria-label="期間">
               <button type="button" data-preset="month" aria-pressed="false">本月</button>
               <button type="button" data-preset="3m" aria-pressed="false">3 個月</button>
               <button type="button" data-preset="12m" aria-pressed="true">12 個月</button>
@@ -68,13 +68,13 @@
               <button type="button" data-preset="custom" aria-pressed="false">自訂</button>
             </div>
             <div class="filters-row">
-              <div class="range">
+              <div class="range" hidden>
                 <input type="date" id="from" aria-label="起日">
                 <span class="range-sep" aria-hidden="true">–</span>
                 <input type="date" id="to" aria-label="迄日">
                 <button type="submit" id="apply-btn" class="secondary small" hidden>套用</button>
               </div>
-              <button type="button" id="export-btn" class="primary small export-btn">
+              <button type="button" id="export-btn" class="secondary small export-btn">
                 <span class="export-icon" aria-hidden="true">
                   <svg class="dl" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.8 7.5L8 10.7l3.2-3.2M3 13.5h10"/></svg>
                   <svg class="ring" viewBox="0 0 20 20"><circle class="ring-track" cx="10" cy="10" r="8"/><circle class="ring-arc" cx="10" cy="10" r="8"/></svg>
@@ -91,7 +91,7 @@
         <!-- 本月 LINE 通知用量（不受上方期間篩選影響） -->
         <section id="line-usage" class="usage" aria-labelledby="usage-title" hidden>
           <div class="usage-top">
-            <h2 id="usage-title" class="usage-title">本月 LINE 通知</h2>
+            <h2 id="usage-title" class="usage-title">本月 LINE 通知<span class="usage-scope">不隨上方篩選變動</span></h2>
             <span id="usage-num" class="usage-num"></span>
           </div>
           <div id="usage-meter" class="meter" role="progressbar" aria-labelledby="usage-title" aria-valuemin="0"><div class="meter-fill"></div></div>
@@ -200,11 +200,11 @@
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
-  <script src="config.js?v=60"></script>
-  <script src="auth.js?v=60"></script>
-  <script src="common.js?v=60"></script>
-  <script src="support.js?v=60"></script>
-  <script src="dashboard.js?v=60"></script>
-  <script src="pwa.js?v=60"></script>
+  <script src="config.js?v=61"></script>
+  <script src="auth.js?v=61"></script>
+  <script src="common.js?v=61"></script>
+  <script src="support.js?v=61"></script>
+  <script src="dashboard.js?v=61"></script>
+  <script src="pwa.js?v=61"></script>
 </body>
 </html>

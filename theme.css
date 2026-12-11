@@ -414,7 +414,8 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
 .app-login-icon { display: block; width: 56px; height: 56px; margin: 0 auto; }
 .app-login-title { margin-top: 16px; font-size: var(--fs-title); font-weight: 600; letter-spacing: 0.01em; line-height: 1.3; }
 .app-login-sub { margin-top: 8px; color: var(--ink-2); font-size: var(--fs-body-md); line-height: 1.7; }
-.app-login-line { width: 100%; margin-top: 28px; }
+.app-login-line { width: 100%; margin-top: 28px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.app-login-line .line-icon { flex: none; }
 .app-login-or {
   display: flex; align-items: center; gap: 12px; margin: 24px 0 16px; color: var(--ink-3);
   font-size: var(--fs-small); letter-spacing: 0.04em;

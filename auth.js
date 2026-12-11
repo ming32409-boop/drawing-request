@@ -136,7 +136,13 @@
         '<img class="app-login-icon" src="icon.svg" alt="" width="56" height="56">' +
         '<h2 id="app-login-title" class="app-login-title">登入圖面資料申請</h2>' +
         '<p class="app-login-sub">第一次在這個主畫面 App 使用，請選一種方式登入。登入後會記住，之後點圖示就能直接用。</p>' +
-        '<button type="button" class="primary app-login-line">用 LINE 登入</button>' +
+        '<button type="button" class="primary app-login-line">' +
+        // 白色單色的對話框圖示：按鈕維持主色藍，不用 LINE 綠
+        '<svg class="line-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">' +
+        '<mask id="line-icon-cut"><rect width="24" height="24" fill="#fff"/>' +
+        '<path d="M6.6 9v4.1h2.5M10.4 9v4.1M12.3 13.1V9l2.8 4.1V9M18.4 9h-2.3v4.1h2.3M16.1 11.05h2.1" fill="none" stroke="#000" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></mask>' +
+        '<path fill="currentColor" mask="url(#line-icon-cut)" d="M12 3C6.48 3 2 6.6 2 11.04c0 3.98 3.55 7.31 8.34 7.94.33.07.77.22.88.5.1.25.07.65.03.9l-.14.85c-.04.25-.2.98.86.53 1.06-.45 5.72-3.37 7.8-5.77C21.2 14.4 22 12.82 22 11.04 22 6.6 17.52 3 12 3z"/>' +
+        '</svg><span>用 LINE 登入</span></button>' +
         '<div class="app-login-or"><span>或輸入登入碼</span></div>' +
         '<form class="app-login-form" novalidate>' +
         '<label for="app-login-code" class="visually-hidden">登入碼</label>' +

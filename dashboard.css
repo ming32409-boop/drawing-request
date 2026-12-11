@@ -45,10 +45,11 @@
 .range input[type="date"] { flex: 1 1 0; width: auto; min-height: 40px; padding: 6px 10px; font-size: 16px; }
 .range-sep { color: var(--ink-3); }
 #export-btn { margin-left: auto; }
-/* 手機：期間按鈕平均分滿一列；日期兩格一列，「套用」與「匯出」排在下一列 */
+/* 手機：期間按鈕排成 3×2；日期兩格一列，「套用」與「匯出」排在下一列 */
 @media (max-width: 480px) {
   .seg { width: 100%; }
   .seg button { flex: 1 1 auto; padding: 0 6px; }
+  .seg-period { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .range { display: contents; }
   .range input[type="date"] { flex: 1 1 40%; min-width: 0; }
 }
@@ -85,6 +86,7 @@
   font-variant-numeric: proportional-nums;      /* 單獨的大數字用比例數字，看起來比較緊實 */
 }
 .tile .unit { margin-left: 3px; font-size: var(--fs-label); font-weight: 500; letter-spacing: 0; color: var(--ink-3); }
+.tile.is-zero .value, .tile.is-zero .unit { color: var(--ink-3); }
 .tile .hint { margin-top: 8px; font-size: var(--fs-label-sm); color: var(--ink-3); line-height: 1.45; text-wrap: pretty; }
 /* 主角：申請總數（整頁唯一的大數字） */
 .tile:first-child { grid-column: 1 / -1; padding: 16px; }
@@ -98,8 +100,8 @@
   .tiles { grid-template-columns: 1.35fr repeat(3, minmax(0, 1fr)); }
   .tile { padding: 20px 24px; }
   .tile .value { font-size: 2rem; }
-  .tile:first-child { grid-column: 1; grid-row: span 2; padding: 20px 24px; }
-  .tile:first-child .value { margin-top: auto; padding-top: 24px; font-size: 4rem; }
+  .tile:first-child { grid-column: 1; grid-row: span 2; justify-content: center; padding: 20px 24px; }
+  .tile:first-child .value { margin-top: 8px; font-size: 4rem; }
 }
 
 /* ---------- 圖表區（12 欄不對稱格線） ---------- */
@@ -136,6 +138,7 @@
 
 /* ---------- 橫條圖：名稱與數值一列，長條在下 ---------- */
 .hbars { display: flex; flex-direction: column; gap: 2px; }
+.hbars.is-few { max-width: 560px; }
 .hbar {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name val" "track track";
   gap: 6px 12px; padding: 8px 10px; margin: 0 -10px; border-radius: var(--r-md);
@@ -157,7 +160,13 @@
 .hbar .tag { margin-left: 8px; background: var(--warn-bg); color: var(--warn); display: inline-block; }
 
 /* ---------- 直條圖（每月） ---------- */
-.colchart { display: flex; align-items: stretch; gap: 2px; height: 240px; padding-top: 8px; border-bottom: 1px solid var(--line-strong); }
+.colchart {
+  display: flex; align-items: stretch; gap: 2px; height: 240px; padding-top: 8px; border-bottom: 1px solid var(--line-strong);
+  /* 三條淡淡的水平參考線，幫助比較長條高度 */
+  background: linear-gradient(to top, transparent calc(25% - 1px), var(--line) calc(25% - 1px), var(--line) 25%, transparent 25%,
+    transparent calc(50% - 1px), var(--line) calc(50% - 1px), var(--line) 50%, transparent 50%,
+    transparent calc(75% - 1px), var(--line) calc(75% - 1px), var(--line) 75%, transparent 75%);
+}
 .colchart .col {
   flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0;
   border-radius: 6px 6px 0 0; transition: background-color 0.2s var(--ease);
@@ -168,7 +177,7 @@
   transform-origin: center bottom; animation: grow-y 0.4s var(--ease) both;
 }
 @keyframes grow-y { from { transform: scaleY(0); } to { transform: none; } }
-.colchart .num { font-size: var(--fs-label-sm); font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
+.colchart .num { font-size: var(--fs-label-sm); font-weight: 600; color: var(--ink-2); margin-bottom: 4px; font-variant-numeric: tabular-nums; }
 .col-labels { display: flex; gap: 2px; margin-top: 8px; }
 /* 月份標籤可以超出自己的欄寬（只隔幾個月標一次，不會互相重疊） */
 .col-labels span { flex: 1 1 0; display: flex; justify-content: center; font-family: var(--mono); font-size: var(--fs-label-sm); color: var(--ink-3); min-width: 0; white-space: nowrap; }
@@ -234,6 +243,8 @@ table.data td.part { white-space: nowrap; max-width: 14em; overflow: hidden; tex
 }
 .usage-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
 .usage-title { font-size: var(--fs-label); font-weight: 600; color: var(--ink-2); }
+.usage-scope { margin-left: 8px; font-size: var(--fs-label-sm); font-weight: 500; color: var(--ink-3); }
+@media (max-width: 379px) { .usage-scope { display: block; margin: 2px 0 0; } }
 .usage-num { font-size: var(--fs-body); font-weight: 600; font-variant-numeric: tabular-nums; }
 .meter { height: 8px; margin-top: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
 .meter-fill { height: 100%; width: 0; border-radius: 4px; background: var(--primary); transform-origin: left center; animation: grow-x 0.4s var(--ease) both; }
@@ -268,7 +279,7 @@ table.data td.part { white-space: nowrap; max-width: 14em; overflow: hidden; tex
 
 /* 各產品分類：電腦上兩欄排列 */
 @media (min-width: 960px) {
-  .hbars.two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; row-gap: 2px; grid-auto-flow: row; }
+  .hbars.two-col:not(.is-few) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; row-gap: 2px; grid-auto-flow: row; }
 }
 .category-note { margin: 12px 0 0; }
 
@@ -281,3 +292,13 @@ table.data td.part { white-space: nowrap; max-width: 14em; overflow: hidden; tex
 }
 .dash-foot .link-btn svg { width: 16px; height: 16px; flex: none; }
 .dash-foot .link-btn:hover { color: var(--ink); background: var(--surface-2); }
+
+/* 最常被調閱的品號：前 8 名之後的「顯示全部」 */
+/* 和「表格檢視」同一種外框小按鈕 */
+.more-btn {
+  display: inline-flex; align-items: center; margin-top: 12px; min-height: 32px; padding: 0 10px;
+  border-radius: var(--r-md); border: 1px solid var(--line-strong); background: transparent;
+  color: var(--ink-2); font-size: var(--fs-small); font-weight: 500; transition: background-color 0.2s var(--ease);
+}
+.more-btn:hover { background: var(--surface-2); }
+@media (pointer: coarse) { .more-btn { min-height: 44px; } }

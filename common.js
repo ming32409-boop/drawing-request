@@ -126,20 +126,33 @@
     awayControl: function (client, user, self, onSaved) {
       var C = window.Common;
       var box = C.el("div", "away-box");
-      var row = C.el("label", "switch-row compact");
-      var text = C.el("span", "switch-text");
-      text.appendChild(C.el("span", "switch-title", "休假模式"));
-      text.appendChild(C.el("span", "switch-desc", (self ? "開啟後你" : "開啟後") + "不會收到「待發放」的 LINE 通知；打開系統仍可處理。所有文管都休假時，通知照常發給全部文管。"));
-      row.appendChild(text);
-      var sw = C.el("input", "switch away-switch");
-      sw.type = "checkbox";
-      sw.setAttribute("role", "switch");
-      row.appendChild(sw);
-      box.appendChild(row);
+      var DESC = "不會收到「待發放」的 LINE 通知；打開系統仍可處理。所有文管都休假時，通知照常發給全部文管。";
+      var sw = null, barText = null, barBtn = null;
+      if (self) {
+        // 文管自己：平常只是一條細工具列，按「設定休假」要再確認，避免滑過去誤開、漏接通知
+        var bar = C.el("div", "away-bar");
+        barText = C.el("span", "away-bar-text");
+        barBtn = C.el("button", "secondary small away-toggle");
+        barBtn.type = "button";
+        bar.appendChild(barText);
+        bar.appendChild(barBtn);
+        box.appendChild(bar);
+      } else {
+        var row = C.el("label", "switch-row compact");
+        var text = C.el("span", "switch-text");
+        text.appendChild(C.el("span", "switch-title", "休假模式"));
+        text.appendChild(C.el("span", "switch-desc", "開啟後" + DESC));
+        row.appendChild(text);
+        sw = C.el("input", "switch away-switch");
+        sw.type = "checkbox";
+        sw.setAttribute("role", "switch");
+        row.appendChild(sw);
+        box.appendChild(row);
+      }
 
       var dateRow = C.el("div", "away-until");
       var id = "away-until-" + user.id;
-      var lab = C.el("label", "away-until-label", "休假到（含當天，不填＝直到關掉）");
+      var lab = C.el("label", "away-until-label", "休假到（含當天，不填＝" + (self ? "直到按「恢復通知」" : "直到關掉") + "）");
       lab.setAttribute("for", id);
       var date = C.el("input", "away-date");
       date.type = "date";
@@ -153,7 +166,14 @@
 
       function paint() {
         var on = C.isAway(user.away_until);
-        sw.checked = on;
+        if (sw) sw.checked = on;
+        if (barText) {
+          barText.replaceChildren();
+          if (on) { barText.appendChild(C.el("strong", null, "休假模式開啟中")); barText.appendChild(document.createTextNode("・已暫停待發放通知")); }
+          else barText.textContent = "接收 LINE 待發放通知中";
+          barBtn.textContent = on ? "恢復通知" : "設定休假";
+          barBtn.className = "secondary small away-toggle";   // 藍色主按鈕留給卡片上的「確認已發放」
+        }
         box.classList.toggle("is-on", on);
         dateRow.hidden = !on;
         date.min = C.todayTaipei();
@@ -161,13 +181,14 @@
         status.className = "away-status";
         status.textContent = C.awayText(user.away_until);
       }
+      var ctl = sw || barBtn;
       async function save(until) {
-        sw.disabled = true;
+        ctl.disabled = true;
         date.disabled = true;
         var args = { p_until: until };
         if (!self) args.p_user_id = user.id;
         var res = await client.rpc("set_away", args);
-        sw.disabled = false;
+        ctl.disabled = false;
         date.disabled = false;
         if (res.error) {
           paint();
@@ -179,7 +200,11 @@
         paint();
         if (onSaved) onSaved(until);
       }
-      sw.addEventListener("change", function () { save(sw.checked ? "infinity" : null); });
+      if (sw) sw.addEventListener("change", function () { save(sw.checked ? "infinity" : null); });
+      else barBtn.addEventListener("click", async function () {
+        if (C.isAway(user.away_until)) { save(null); return; }
+        if (await C.confirm({ title: "開啟休假模式？", body: "開啟後你" + DESC, ok: "開啟休假模式" })) save("infinity");
+      });
       date.addEventListener("change", function () {
         if (date.value && date.value < C.todayTaipei()) { date.value = ""; return; }
         save(date.value || "infinity");
@@ -305,6 +330,7 @@
         sheet.innerHTML =
           '<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" aria-describedby="sheet-body">' +
           '<h3 id="sheet-title" class="sheet-title"></h3><p id="sheet-body" class="sheet-body"></p>' +
+          '<label class="sheet-check" hidden><input type="checkbox" class="sheet-check-box"><span class="sheet-check-text"></span></label>' +
           '<div class="sheet-actions"><button type="button" class="secondary sheet-cancel">取消</button>' +
           '<button type="button" class="primary sheet-ok"></button></div></div>';
         document.body.appendChild(sheet);
@@ -313,6 +339,13 @@
       sheet.querySelector(".sheet-title").textContent = opts.title || "確定嗎？";
       sheet.querySelector(".sheet-body").textContent = opts.body || "";
       sheet.querySelector(".sheet-body").hidden = !opts.body;
+      // opts.check：要先勾選這句話才能按確定（例如釋出 3D 原始檔）
+      var checkRow = sheet.querySelector(".sheet-check"), checkBox = sheet.querySelector(".sheet-check-box");
+      checkRow.hidden = !opts.check;
+      checkBox.checked = false;
+      sheet.querySelector(".sheet-check-text").textContent = opts.check || "";
+      okBtn.disabled = Boolean(opts.check);
+      function onCheck() { okBtn.disabled = !checkBox.checked; }
       okBtn.textContent = opts.ok || "確定";
       okBtn.className = (opts.danger ? "danger-solid" : "primary") + " sheet-ok";
       cancelBtn.textContent = opts.cancel || "取消";
@@ -321,7 +354,7 @@
       sheet.hidden = false;
       document.documentElement.classList.add("sheet-open");
       // 危險動作預設停在「取消」，避免手滑
-      (opts.danger ? cancelBtn : okBtn).focus();
+      (opts.check ? checkBox : opts.danger ? cancelBtn : okBtn).focus();
       return new Promise(function (resolve) {
         function close(result) {
           sheet.hidden = true;
@@ -329,6 +362,7 @@
           okBtn.removeEventListener("click", onOk);
           cancelBtn.removeEventListener("click", onCancel);
           sheet.removeEventListener("click", onBackdrop);
+          checkBox.removeEventListener("change", onCheck);
           document.removeEventListener("keydown", onKey, true);
           if (before && before.focus && document.contains(before)) before.focus();
           resolve(result);
@@ -338,14 +372,17 @@
         function onBackdrop(e) { if (e.target === sheet) close(false); }
         function onKey(e) {
           if (e.key === "Escape") { e.preventDefault(); close(false); }
-          if (e.key === "Tab") {   // 焦點只在兩個按鈕之間切換
+          if (e.key === "Tab") {   // 焦點只在對話框裡（勾選框、取消、確定）切換
             e.preventDefault();
-            (document.activeElement === okBtn ? cancelBtn : okBtn).focus();
+            var list = [checkBox, cancelBtn, okBtn].filter(function (x) { return !x.disabled && !(x === checkBox && checkRow.hidden); });
+            var i = list.indexOf(document.activeElement);
+            list[(i + (e.shiftKey ? list.length - 1 : 1)) % list.length].focus();
           }
         }
         okBtn.addEventListener("click", onOk);
         cancelBtn.addEventListener("click", onCancel);
         sheet.addEventListener("click", onBackdrop);
+        checkBox.addEventListener("change", onCheck);
         document.addEventListener("keydown", onKey, true);
       });
     },
@@ -614,6 +651,22 @@
     statusLabel: function (s) { return window.Common.STATUS_LABEL[s] || s; },
     // 只有日期的欄位（需要日期）：資料庫給 2026-12-20，畫面一律寫斜線
     dateText: function (d) { return d ? String(d).slice(0, 10).replace(/-/g, "/") : ""; },
+    // 簽核、發放卡片的摘要列：申請人（部門）・資料別・格式・用途；外部用途再加一行外發對象（收合時也看得到）
+    requestMeta: function (r) {
+      var C = window.Common, frag = document.createDocumentFragment();
+      var dept = (r.department ? r.department.name : "") + (r.department_other ? "（" + r.department_other + "）" : "");
+      var p = C.el("p", "item-meta", (r.applicant ? r.applicant.display_name : "") + "（" + dept + "）・" + r.data_types.join("、") + "・");
+      C.appendFormats(p, r);
+      p.appendChild(document.createTextNode("・" + r.purpose + (r.purpose_other ? "（" + r.purpose_other + "）" : "")));
+      frag.appendChild(p);
+      if (r.is_external && r.external_note) {
+        var to = C.el("p", "item-meta item-to");
+        to.appendChild(C.el("span", "item-to-k", "外發對象："));
+        to.appendChild(document.createTextNode(r.external_note));
+        frag.appendChild(to);
+      }
+      return frag;
+    },
     // 摘要列的需求格式：每個格式各自不斷行（「3D 原始檔」不會被拆成兩行），格式之間可以換行
     appendFormats: function (p, r) {
       r.formats.forEach(function (f, i) {

@@ -61,10 +61,8 @@
     box.appendChild(top);
 
     // 摘要：誰申請、要什麼、急不急；動作按鈕直接可按，完整明細收在「查看明細」
-    var deptName = (r.department ? r.department.name : "") + (r.department_other ? "（" + r.department_other + "）" : "");
     box.appendChild(C.el("p", "item-summary", C.itemsSummary(r)));
-    box.appendChild(C.appendFormats(C.el("p", "item-meta", (r.applicant ? r.applicant.display_name : "") + "（" + deptName + "）・" +
-      (r.purpose + (r.purpose_other ? "（" + r.purpose_other + "）" : "")) + "・"), r));
+    box.appendChild(C.requestMeta(r));
     var u = C.urgency(first ? r.created_at : (r.stage1_at || r.created_at), r.need_date);
     li.urgency = u;
     box.appendChild(u.el);
@@ -94,7 +92,7 @@
     box.appendChild(more);
 
     var actions = C.el("div", "review-actions");
-    var approveBtn = C.el("button", "primary approve", "核准");
+    var approveBtn = C.el("button", "primary approve", C.hasSource(r) ? "核准（含 3D）" : "核准");
     approveBtn.type = "button";
     var rejectBtn = C.el("button", "danger reject", "駁回");
     rejectBtn.type = "button";
@@ -142,10 +140,16 @@
 
     var buttons = [approveBtn, rejectBtn, confirmReject];
     approveBtn.addEventListener("click", async function () {
-      if (!(await C.confirm({ title: "核准 " + r.doc_no + "？", body: (C.hasSource(r) ? "【含 3D 原始檔】可直接修改與重製，請確認用途與對象。\n" : "") +
-        C.itemsSummary(r) + "\n" +
-        (r.applicant ? r.applicant.display_name : "") + "・" + r.purpose + (r.is_external ? "（外部用途）" : ""),
-        ok: C.hasSource(r) ? "核准（含原始檔）" : "核准" }))) return;
+      var src = C.hasSource(r);
+      // 含 3D 原始檔：列出品號、用途、對象，並要勾選確認才能核准
+      var body = src
+        ? "【含 3D 原始檔】可直接修改與重製。\n品號：" + C.itemsSummary(r) + "\n申請人：" + (r.applicant ? r.applicant.display_name : "") +
+          "\n用途：" + r.purpose + (r.purpose_other ? "（" + r.purpose_other + "）" : "") + (r.is_external ? "（外部用途）" : "") +
+          (r.external_note ? "\n對象：" + r.external_note : "")
+        : C.itemsSummary(r) + "\n" + (r.applicant ? r.applicant.display_name : "") + "・" + r.purpose + (r.is_external ? "（外部用途）" : "");
+      if (!(await C.confirm({ title: "核准 " + r.doc_no + "？", body: body,
+        check: src ? "我已確認用途與提供對象，同意釋出可編輯的 3D 檔" : "",
+        ok: src ? "核准（含 3D）" : "核准" }))) return;
       act(r, true, null, buttons);
     });
     rejectBtn.addEventListener("click", function () {

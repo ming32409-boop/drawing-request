@@ -13,7 +13,10 @@
     "delivery_method", "delivery_method_other", "delivery_note", "delivered_at", "claimed_at",
     "claimed_by_profile:profiles!requests_claimed_by_fkey(display_name)",
     "request_items(seq, code, name, note, from_master)", "test_report_other", "material_note", "request_test_reports(report_id, category, name, source, test_date)",
-    "department:departments(name)",
+    "stage1_by_profile:profiles!requests_stage1_by_fkey(display_name)",
+    "stage2_by_profile:profiles!requests_stage2_by_fkey(display_name)",
+    // 部門主管的名字：還沒簽時顯示「待簽核（王小明）」，讓申請人知道在等誰
+    "department:departments(name, manager:profiles!departments_manager_id_fkey(display_name))",
   ].join(", ");
 
   // ---------- 新進度（這台手機上記住每張單上次看到的狀態） ----------
@@ -56,9 +59,20 @@
     return other ? value + "（" + other + "）" : value;
   }
 
+  // 結果後面加上簽核人：「已核准（王小明）」；查詢頁的資料沒有簽核人時只寫結果
+  function withSigner(result, who, reason) {
+    var name = who && who.display_name;
+    return result + (name && (result === "已核准" || result === "已駁回") ? "（" + name + "）" : "") + (reason ? "：" + reason : "");
+  }
+  // 部門主管欄：還沒簽時寫出在等哪位主管
+  function stage1Text(r) {
+    var mgr = r.department && r.department.manager && r.department.manager.display_name;
+    if (r.stage1_result === "待簽核" && r.status === "申請主管簽核中") return "待簽核" + (mgr ? "（" + mgr + "）" : "");
+    return withSigner(r.stage1_result, r.stage1_by_profile, r.stage1_reason);
+  }
   // 核發主管欄：還沒輪到時寫「等部門主管核准」；部門主管駁回或已撤回時不顯示這一欄
   function stage2Text(r) {
-    if (r.stage2_result !== "待第一關簽核") return r.stage2_result + (r.stage2_reason ? "：" + r.stage2_reason : "");
+    if (r.stage2_result !== "待第一關簽核") return withSigner(r.stage2_result, r.stage2_by_profile, r.stage2_reason);
     return r.status === "已駁回" || r.status === "已撤回" ? "" : "等部門主管核准";
   }
 
@@ -178,7 +192,7 @@
     row(dl, "需求格式", formatsText(r));
     row(dl, "需要日期", C.dateText(r.need_date));
     row(dl, "外發對象／備註", r.external_note);
-    row(dl, "部門主管", r.stage1_result + (r.stage1_reason ? "：" + r.stage1_reason : ""));
+    row(dl, "部門主管", stage1Text(r));
     row(dl, "核發主管", stage2Text(r));
     if (r.delivered_at) {
       row(dl, "發放方式", withOther(r.delivery_method, r.delivery_method_other));

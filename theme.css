@@ -351,6 +351,14 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
 @keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 .sheet-title { font-size: var(--fs-heading); font-weight: 600; line-height: 1.4; }
 .sheet-body { margin-top: 8px; color: var(--ink-2); font-size: var(--fs-body-md); white-space: pre-line; word-break: break-word; }
+/* 必須勾選才能確定（例如核准含 3D 原始檔） */
+.sheet-check {
+  display: flex; align-items: flex-start; gap: 12px; margin-top: 16px; padding: 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-2);
+  color: var(--ink); font-size: var(--fs-body-md); font-weight: 500; line-height: 1.5; cursor: pointer;
+}
+.sheet-check[hidden] { display: none; }
+.sheet-check input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--primary); }
 .sheet-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; margin-top: 20px; }
 .sheet-actions button { width: 100%; }
 .danger-solid {
@@ -407,7 +415,7 @@ button.message-link::after { display: none; }   /* 按鈕是就地動作，不�
 .app-login-or::before, .app-login-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .app-login-form { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .app-login .app-login-code {
-  text-align: center; font-family: var(--mono); font-size: 1.25rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
+  padding: 0 14px; text-align: left; font-family: var(--mono); font-size: 1.25rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
 }
 .app-login .app-login-code::placeholder { font-size: var(--fs-body-md); font-weight: 400; letter-spacing: 0.02em; text-transform: none; }
 .app-login-submit { min-width: 88px; }

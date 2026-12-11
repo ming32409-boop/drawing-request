@@ -131,10 +131,14 @@ form.dev-form { padding: 4px 20px; }
   background: #fff; overflow: hidden; cursor: zoom-in;
 }
 .dev-preview img { display: block; width: 100%; height: auto; }
-.dev-zoom-hint {
-  position: absolute; right: 10px; bottom: 10px; padding: 4px 10px; border-radius: var(--r-sm);
-  background: rgba(22, 24, 29, 0.72); color: #fff; font-size: var(--fs-label-sm); font-weight: 600;
+/* 圖下方的細條：左邊說明、右邊「全螢幕檢視」 */
+.dev-zoom-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 0 12px;
+  border-top: 1px solid var(--line); background: var(--surface-2); font-size: var(--fs-small); text-align: left;
 }
+.dev-zoom-tip { color: var(--ink-3); }
+.dev-zoom-go { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--primary); font-weight: 600; }
+.dev-zoom-go svg { width: 14px; height: 14px; }
 
 /* ---------- 建案：上傳與簽名框 ---------- */
 .dev-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

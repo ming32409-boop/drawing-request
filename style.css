@@ -274,7 +274,8 @@ label, legend {
 .item-detail > .danger, .item-detail > .copy-request { margin-top: 16px; min-height: 44px; }
 
 /* 待我簽核 */
-.review-next { margin-top: 16px; text-align: right; }
+/* 明細與「駁回／核准」之間用細線隔開，避免展開明細後誤按駁回 */
+.review-next { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); text-align: right; }
 .review-next + .review-actions { margin-top: 8px; }
 .review-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin-top: 16px; }
 .review-actions button { width: 100%; }
@@ -417,13 +418,13 @@ label, legend {
 .u-over { background: var(--danger-bg); color: var(--danger); box-shadow: none; }
 
 /* 「查看明細」：卡片預設只顯示摘要與動作 */
+/* 整列都能點（滿寬、至少 44px），文字在左、箭頭在右 */
 .detail-toggle {
-  display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; min-height: 36px; padding: 0 4px 0 0;
-  border: 0; background: none; color: var(--primary); font-size: var(--fs-label); font-weight: 600;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 8px; min-height: 44px; padding: 0;
+  border: 0; background: none; color: var(--primary); font-size: var(--fs-label); font-weight: 600; text-align: left;
 }
 .detail-toggle .chev { width: 24px; height: 24px; color: var(--primary); border-color: var(--line); }
 .detail-toggle[aria-expanded="true"] .chev { transform: rotate(180deg); }
-@media (pointer: coarse) { .detail-toggle { min-height: 44px; } }
 .card-detail { animation: fade 0.25s var(--ease) both; }
 .review-body .card-detail .detail { margin-top: 4px; }
 
@@ -469,7 +470,16 @@ label, legend {
 .claim-state { font-size: var(--fs-small); color: var(--ink-3); }
 .claim-state.is-mine { color: var(--primary); font-weight: 600; }
 .claim-state.is-other { color: var(--warn); font-weight: 600; }
-.claim-row .small { flex: none; }
+.claim-row .small, .claim-row button { flex: none; }
+/* 還沒人認領：白底、較深外框，文字深色，按鈕一般高度（44px） */
+.claim-row.is-open { padding: 8px 8px 8px 12px; background: var(--surface); border: 1px solid var(--field); }
+.claim-row.is-open .claim-state { color: var(--ink-2); line-height: 1.5; }
+.claim-row.is-open .claim-state strong { color: var(--ink); font-weight: 600; }
+.claim-row .claim { min-height: 44px; }
+/* 自己認領：淡藍底；取消認領是文字鈕 */
+.claim-row.is-mine { background: var(--primary-soft); padding-top: 0; padding-bottom: 0; }
+.claim-row.is-mine .unclaim { padding: 0 8px; }
+.claim-row.is-other { background: var(--warn-bg); }
 .claim-note { margin-top: 8px; padding: 6px 10px; border-radius: var(--r-sm); background: var(--warn-bg); color: var(--warn); font-size: var(--fs-small); font-weight: 600; }
 
 /* ---------- 產品明細（逐筆卡片＋搜尋） ---------- */
@@ -647,8 +657,16 @@ label, legend {
 /* 文管休假模式 */
 .issue-away { margin-bottom: 16px; }
 .issue-away:empty { display: none; }
-.issue-away .away-box { padding: 12px 16px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card); }
+/* 平常：一條細工具列（44–48px）；開啟時變成琥珀色橫幅，下面才出現日期 */
+.issue-away .away-box { padding: 4px 4px 4px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card); }
+.issue-away .away-box.is-on { padding: 8px 8px 12px 16px; background: var(--warn-bg); border-color: var(--warn); box-shadow: none; }
 .away-box.is-on { border-color: var(--warn); }
+.away-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.away-bar-text { color: var(--ink-2); font-size: var(--fs-small); }
+.is-on .away-bar-text { color: var(--warn); }
+.is-on .away-bar-text strong { font-weight: 600; }
+.away-bar .away-toggle { flex: none; }
+.issue-away .is-on .away-until { margin-top: 8px; padding-right: 8px; }
 .user-edit .away-box { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .away-box .switch-row { padding-top: 0; }
 .away-until { display: grid; gap: 6px; margin-top: 12px; }

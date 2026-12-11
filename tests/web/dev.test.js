@@ -380,6 +380,9 @@ async function api(route) {
   await pm.waitForSelector('input[name="m-dec"]');
   // 看圖畫面：Esc 關閉，焦點回到原本的圖
   await pm.waitForSelector('.dev-preview img', { timeout: 15000 });
+  ok(await pm.evaluate(() => { const b = document.querySelector('.dev-preview'), img = b.querySelector('img').getBoundingClientRect(), bar = b.querySelector('.dev-zoom-bar').getBoundingClientRect();
+       return !b.querySelector('.dev-zoom-hint') && bar.top >= img.bottom - 1 && bar.height >= 36 && b.textContent.includes('全螢幕檢視'); }),
+     'zoom hint sits in a strip under the drawing (does not cover the title block)');
   await pm.focus('.dev-preview'); await pm.keyboard.press('Enter');
   await pm.waitForSelector('.vw-ov');
   ok(await pm.waitForFunction(() => document.querySelector('.vw-ov').contains(document.activeElement), null, { timeout: 2000 }).then(() => true, () => false), 'viewer: focus moves into the viewer');

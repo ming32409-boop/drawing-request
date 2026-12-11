@@ -984,7 +984,10 @@
       return '<button type="button" class="dev-jump-btn" data-jump="' + i + '"><img src="' + pg.url + '" alt=""><span>品項 ' + (i + 1) + '</span></button>';
     }).join("") + '</nav>' : "") + pages.map(function (pg, i) {
       return (pg.caption ? '<p class="dev-preview-cap" data-cap="' + i + '" id="dev-pg-' + i + '"><span class="dev-item-no">品項 ' + (i + 1) + ' / ' + pages.length + '</span>' + esc(pg.name) + '</p>' : "") +
-        '<button type="button" class="dev-preview" data-pg="' + i + '" aria-label="放大看' + esc(pg.title) + '" style="aspect-ratio:1/' + pg.ratio.toFixed(4) + '"><img src="' + pg.url + '" alt="' + esc(pg.title) + '"><span class="dev-zoom-hint">點圖放大</span></button>';
+        // 提示放在圖下方的細條，不蓋住圖面右下角的標題欄
+        '<button type="button" class="dev-preview" data-pg="' + i + '" aria-label="放大看' + esc(pg.title) + '"><img src="' + pg.url + '" alt="' + esc(pg.title) + '" style="aspect-ratio:1/' + pg.ratio.toFixed(4) + '">' +
+        '<span class="dev-zoom-bar" aria-hidden="true"><span class="dev-zoom-tip">點圖放大，可雙指縮放</span><span class="dev-zoom-go">全螢幕檢視' +
+        '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9"/></svg></span></span></button>';
     }).join("");
     $$(".dev-preview", v).forEach(function (b) { var pg = pages[+b.getAttribute("data-pg")]; b.onclick = function () { markViewed(d, +b.getAttribute("data-pg")); openViewer(pg.url, pg.title); }; });
     $$("[data-jump]", v).forEach(function (b) { b.onclick = function () { var t = $("#dev-pg-" + b.getAttribute("data-jump"), v); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }; });

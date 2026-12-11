@@ -37,7 +37,8 @@ const AUTO_SHEET = `(() => {
     if (s.dataset.seen === '1' || !window.__autoSheet) return;
     s.dataset.seen = '1';
     window.__sheetLog.push(s.querySelector('.sheet-title').textContent + '\\n' + s.querySelector('.sheet-body').textContent);
-    setTimeout(() => s.querySelector('.sheet-ok').click(), 0);
+    const c = s.querySelector('.sheet-check');   // 要勾選才能確定的面板：自動勾選
+    setTimeout(() => { if (c && !c.hidden) c.querySelector('input').click(); s.querySelector('.sheet-ok').click(); }, 0);
   }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
 })();`;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
@@ -194,11 +195,15 @@ async function api(route) {
     if (u.pathname === '/rest/v1/requests') {
       if (global.MINE_DELAY) await new Promise(r => setTimeout(r, global.MINE_DELAY));
       if (global.MINE_FAIL) { global.MINE_FAIL = 0; return reply({ message: 'simulated failure', code: 'XX000' }, 500); }
-      return reply(await asUser(uid, `select ${REQ_COLS}, case when d.id is null then null else json_build_object('name', d.name) end as department,
+      return reply(await asUser(uid, `select ${REQ_COLS}, case when d.id is null then null else json_build_object('name', d.name,
+            'manager', case when dm.id is null then null else json_build_object('display_name', dm.display_name) end) end as department,
+          case when s1.id is null then null else json_build_object('display_name', s1.display_name) end as stage1_by_profile,
+          case when s2.id is null then null else json_build_object('display_name', s2.display_name) end as stage2_by_profile,
           r.claimed_at, case when cp.id is null then null else json_build_object('display_name', cp.display_name) end as claimed_by_profile,
           (select json_agg(json_build_object('seq', ri.seq, 'code', ri.code, 'name', ri.name, 'note', ri.note, 'from_master', ri.from_master) order by ri.seq)
           from public.request_items ri where ri.request_id = r.id) as request_items
         from public.requests r left join public.departments d on d.id = r.department_id left join public.profiles cp on cp.id = r.claimed_by
+        left join public.profiles dm on dm.id = d.manager_id left join public.profiles s1 on s1.id = r.stage1_by left join public.profiles s2 on s2.id = r.stage2_by
         where r.applicant_id = $1 order by r.created_at desc limit $2`, [p.get('applicant_id').slice(3), Number(p.get('limit'))]));
     }
     if (u.pathname === '/rest/v1/request_events') {
@@ -677,7 +682,7 @@ function runAppsScript(token) {
   await second.locator('.timeline li').first().waitFor();
   ok((await second.locator('.timeline').textContent()).includes('送出'), 'events timeline shows 送出');
   { const t = await second.locator('.detail').textContent(); ok(t.includes('品管課') && t.includes(tomorrow.replace(/-/g, '/')) && !t.includes(tomorrow) && !t.includes('T00:00'), 'detail shows department and need date (with slashes)');
-    ok(t.includes('部門主管待簽核') && t.includes('核發主管等部門主管核准') && !t.includes('第一關') && !t.includes('第二關'),
+    ok(t.includes('部門主管待簽核（示範主管）') && t.includes('核發主管等部門主管核准') && !t.includes('第一關') && !t.includes('第二關'),
        'detail uses the same stage names as the progress bar'); }
   await shot(p, 'd-mine');
   await p.evaluate(() => { window.__autoSheet = false; });
@@ -883,7 +888,21 @@ function runAppsScript(token) {
   ok(await itA.locator('.source-badge').isVisible() && await itA.locator('.source-alert').isVisible() && (await itA.getAttribute('class')).includes('has-source') &&
      await itB0.locator('.source-badge').count() === 0 && await itB0.locator('.source-alert').count() === 0, '3D source: review card flagged in red, others not');
   if (process.env.SHOT_DIR) await itA.screenshot({ path: process.env.SHOT_DIR + '/source-review.png' });
+  // 含 3D 核准：按鈕寫明含 3D；確認面板列出品號／用途，要先勾選才能核准（按鈕維持藍色主按鈕）
+  ok((await itA.locator('button.approve').textContent()) === '核准（含 3D）' && (await itB0.locator('button.approve').textContent()) === '核准', '3D source: approve button says 含 3D');
+  await pg.evaluate(() => { window.__autoSheet = false; });
   await itA.locator('button.approve').click();
+  await pg.waitForSelector('#confirm-sheet:not([hidden])');
+  ok(await pg.locator('#confirm-sheet .sheet-check').isVisible() && await pg.locator('#confirm-sheet .sheet-ok').isDisabled() &&
+     (await pg.locator('#confirm-sheet .sheet-ok').getAttribute('class')).includes('primary') &&
+     /品號：[\s\S]*用途：/.test(await pg.textContent('#confirm-sheet .sheet-body')) &&
+     await pg.evaluate(() => document.activeElement.classList.contains('sheet-check-box')), '3D approve: summary shown, must tick the box first');
+  if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/source-approve-sheet.png' });
+  await pg.click('#confirm-sheet .sheet-check');
+  ok(await pg.locator('#confirm-sheet .sheet-ok').isEnabled(), '3D approve: ticking the box enables 核准');
+  await pg.evaluate(() => { window.__sheetLog.push(document.querySelector('#confirm-sheet .sheet-title').textContent + '\n' + document.querySelector('#confirm-sheet .sheet-body').textContent); });
+  await pg.click('#confirm-sheet .sheet-ok');
+  await pg.evaluate(() => { window.__autoSheet = true; });
   await pg.waitForSelector('#review-message.success');
   await pg.waitForFunction(() => document.querySelectorAll('.review-item').length === 1);
   ok((await pool.query(`select status, stage1_by from public.requests where items like 'RV-0001%'`)).rows[0].status === '核發主管簽核中', 'approve stage1 updates DB');
@@ -974,9 +993,20 @@ function runAppsScript(token) {
   ok(await pg.locator('#view-issue').isVisible() && await pg.textContent('#issue-count') === '1', 'dcc: ?tab=issue opens, count 1');
   // 休假模式：開啟（直到關掉）→ 選日期 → 關掉；待發放通知略過休假中的文管
   const awayOf = async id => (await pool.query(`select to_char(away_until, 'YYYY-MM-DD') a, away_until = 'infinity' inf from public.profiles where id = $1`, [id])).rows[0];
-  ok(await pg.locator('#issue-away .away-switch').isVisible() && !(await pg.locator('#issue-away .away-switch').isChecked()), 'away: dcc sees 休假模式 off');
-  await pg.locator('#issue-away .away-switch').check();
+  ok(await pg.locator('#issue-away .away-switch').count() === 0 && (await pg.textContent('#issue-away .away-bar-text')) === '接收 LINE 待發放通知中' &&
+     (await pg.textContent('#issue-away .away-toggle')) === '設定休假' && (await pg.locator('#issue-away .away-box').evaluate(b => b.getBoundingClientRect().height)) <= 56,
+     'away: off is a slim bar (接收通知中 + 設定休假)');
+  if (process.env.SHOT_DIR) await pg.locator('#issue-away').screenshot({ path: process.env.SHOT_DIR + '/away-off.png' });
+  await pg.evaluate(() => { window.__autoSheet = false; });
+  await pg.click('#issue-away .away-toggle');
+  await pg.waitForSelector('#confirm-sheet:not([hidden])');
+  await pg.click('#confirm-sheet .sheet-cancel');
+  ok((await awayOf(DCC)).a === null, 'away: cancelling the confirmation keeps notifications on');
+  await pg.evaluate(() => { window.__autoSheet = true; });
+  await pg.click('#issue-away .away-toggle');
   await pg.waitForFunction(() => document.querySelector('#issue-away .away-status').textContent.includes('直到關掉'));
+  ok((await pg.textContent('#issue-away .away-bar-text')).startsWith('休假模式開啟中') && (await pg.textContent('#issue-away .away-toggle')) === '恢復通知',
+     'away: on shows the amber banner with 恢復通知');
   ok((await awayOf(DCC)).inf === true && await pg.locator('#issue-away .away-date').isVisible(), 'away: switch on saves 直到關掉 and shows date');
   const until = (await pool.query(`select to_char((now() at time zone 'Asia/Taipei')::date + 5, 'YYYY-MM-DD') d`)).rows[0].d;
   await pg.fill('#issue-away .away-date', until);
@@ -989,7 +1019,7 @@ function runAppsScript(token) {
   const awayRecips = (await pool.query(`select recipient_id from public.notifications where kind = '待發放' and request_id = $1`, [reqForAway])).rows.map(r => r.recipient_id);
   ok(!awayRecips.includes(DCC) && awayRecips.includes(DCC2), 'away: 待發放 notice skips the dcc on leave');
   await pool.query(`delete from public.notifications where kind = '待發放' and request_id = $1`, [reqForAway]);
-  await pg.locator('#issue-away .away-switch').uncheck();
+  await pg.click('#issue-away .away-toggle');
   await pg.waitForFunction(() => document.querySelector('#issue-away .away-status').textContent === '');
   ok((await awayOf(DCC)).a === null && await pg.locator('#issue-away .away-date').isHidden(), 'away: switch off ends leave');
   const itD = pg.locator('.issue-item', { hasText: 'RV-0001' });
@@ -1060,13 +1090,17 @@ function runAppsScript(token) {
   pg = await openAs(DCC, PAGE + '?tab=issue');
   const it4 = pg.locator('.issue-item', { hasText: 'RV-0004' });
   await it4.waitFor();
-  ok((await it4.locator('.claim-state').textContent()) === '尚未有人處理', 'unclaimed request shows 尚未有人處理');
+  ok((await it4.locator('.claim-state').textContent()).startsWith('尚未認領・') && (await it4.locator('.claim-row').getAttribute('class')).includes('is-open') &&
+     (await it4.locator('button.claim').evaluate(b => b.getBoundingClientRect().height)) >= 44 && await it4.locator('select.method').isEnabled(),
+     'unclaimed request: prominent 尚未認領 row, 44px button, delivery fields still usable');
+  if (process.env.SHOT_DIR) await it4.screenshot({ path: process.env.SHOT_DIR + '/claim-open.png' });
   await it4.locator('button.claim').click();
   await pg.waitForFunction(() => [...document.querySelectorAll('.issue-item .claim-state')].some(e => e.textContent.startsWith('你正在處理')));
   ok((await pool.query(`select claimed_by from public.requests where id=$1`, [id4])).rows[0].claimed_by === DCC, 'claim saved');
+  ok((await pg.locator('.issue-item', { hasText: 'RV-0004' }).locator('.claim-row').getAttribute('class')).includes('is-mine'), 'claimed by me: row turns light blue');
   if (process.env.SHOT_DIR) await pg.locator('.issue-item', { hasText: 'RV-0004' }).screenshot({ path: process.env.SHOT_DIR + '/claim-mine.png' });
   await pg.locator('.issue-item', { hasText: 'RV-0004' }).locator('button.unclaim').click();
-  await pg.waitForFunction(() => [...document.querySelectorAll('.issue-item .claim-state')].some(e => e.textContent === '尚未有人處理'));
+  await pg.waitForFunction(() => [...document.querySelectorAll('.issue-item .claim-state')].some(e => e.textContent.startsWith('尚未認領')));
   await pg.locator('.issue-item', { hasText: 'RV-0004' }).locator('button.claim').click();
   await pg.waitForFunction(() => [...document.querySelectorAll('.issue-item .claim-state')].some(e => e.textContent.startsWith('你正在處理')));
   ok(true, 'unclaim and claim again');
@@ -1380,6 +1414,9 @@ function runAppsScript(token) {
   ok(await firstItem.getAttribute('data-doc') === urgentDoc && (await firstItem.locator('.u-over').textContent()).includes('今天就要'),
      'urgent request (needed today) sorted first with red chip');
   ok(await firstItem.locator('.card-detail').isHidden() && await firstItem.locator('button.approve').isVisible(), 'card shows summary and actions, details collapsed');
+  ok(await firstItem.evaluate(li => { const t = li.querySelector('.detail-toggle').getBoundingClientRect(), b = li.querySelector('.review-body').getBoundingClientRect();
+       const n = li.querySelector('.review-next'); return t.height >= 44 && t.width >= b.width - 40 && getComputedStyle(n).borderTopStyle === 'solid'; }),
+     'detail toggle is a full-width 44px row; a divider separates details from the buttons');
   await firstItem.locator('.detail-toggle').click();
   ok(await firstItem.locator('.card-detail').isVisible() && (await firstItem.locator('.detail-toggle').textContent()).includes('收起'), 'details expand on tap');
   if (process.env.SHOT_DIR) await pu.screenshot({ path: process.env.SHOT_DIR + '/review-urgency.png', fullPage: true });
@@ -1955,9 +1992,12 @@ function runAppsScript(token) {
     await pg.waitForSelector('.app-login');
     ok(await pg.locator('#install-open').isHidden(), 'pwa app: no install link inside the installed app');
     if (process.env.SHOT_DIR) await pg.screenshot({ path: process.env.SHOT_DIR + '/pwa-login.png' });
+    ok(!(await pg.evaluate(() => document.activeElement && document.activeElement.classList.contains('app-login-code'))) && await pg.locator('.app-login-submit').isDisabled(),
+       'pwa app: code box is not auto-focused; 登入 disabled while empty');
     await pg.fill('.app-login-code', 'abc');
-    await pg.click('.app-login-submit');
-    ok((await pg.textContent('.app-login-error')).includes('8 碼'), 'pwa app: short code rejected before sending');
+    ok(await pg.locator('.app-login-submit').isDisabled() && await pg.locator('.app-login-error').isHidden(), 'pwa app: short code cannot be sent');
+    await pg.fill('.app-login-code', 'abcd-efg h');
+    ok(await pg.inputValue('.app-login-code') === 'ABCD-EFGH' && await pg.locator('.app-login-submit').isEnabled(), 'pwa app: 8 characters (any case, dash or space) enables 登入');
     await pg.fill('.app-login-code', 'ZZZZ-ZZZZ');
     await pg.click('.app-login-submit');
     await pg.waitForFunction(() => document.querySelector('.app-login-error').textContent.includes('已過期'));

@@ -142,7 +142,7 @@
         '<label for="app-login-code" class="visually-hidden">登入碼</label>' +
         '<input type="text" id="app-login-code" class="app-login-code" inputmode="text" autocapitalize="characters" ' +
         'autocomplete="one-time-code" autocorrect="off" spellcheck="false" placeholder="例如 ABCD-EFGH">' +
-        '<button type="submit" class="secondary app-login-submit">登入</button>' +
+        '<button type="submit" class="secondary app-login-submit" disabled>登入</button>' +
         '</form>' +
         '<p class="app-login-help">登入碼在 LINE 裡取得：打開「圖面資料申請」→ 頁面最下方「加到手機主畫面」→「取得登入碼」。</p>' +
         '<div class="message error app-login-error" role="alert" hidden></div>' +
@@ -160,10 +160,13 @@
       }
       showError(initialError ? "LINE 登入沒有完成：" + initialError + "。可以改用登入碼。" : "");
 
+      // 滿 8 碼才能按「登入」（大小寫、橫線都不用管，會自動整理）
+      function syncSubmit() { submit.disabled = input.value.replace(/[^0-9A-Z]/g, "").length !== 8; }
       input.addEventListener("input", function () {
         var f = formatCode(input.value);
         if (f !== input.value) input.value = f;
         showError("");
+        syncSubmit();
       });
 
       lineBtn.addEventListener("click", async function () {
@@ -194,12 +197,12 @@
           resolve(session);
         } catch (err) {
           showError(err.message || "登入失敗，請再試一次。");
-          submit.disabled = false;
           submit.textContent = "登入";
+          syncSubmit();
           input.select();
         }
       });
-      input.focus();
+      // 不自動聚焦輸入框：大多數人會按「用 LINE 登入」，自動跳出鍵盤反而擋住畫面
     });
   }
 

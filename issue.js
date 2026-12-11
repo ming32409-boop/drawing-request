@@ -33,19 +33,26 @@
     var mine = r.claimed_by === ctx.profile.id;
     var when = r.claimed_at ? "（" + C.formatTime(r.claimed_at).slice(5) + "）" : "";
     if (!r.claimed_by) {
-      row.appendChild(C.el("span", "claim-state", "尚未有人處理"));
-      var b = C.el("button", "secondary small claim", "我來處理");
+      // 還沒人認領：用明顯的提示列，提醒先認領再備檔（發放欄位照常可用）
+      row.classList.add("is-open");
+      var st = C.el("span", "claim-state");
+      st.appendChild(C.el("strong", null, "尚未認領"));
+      st.appendChild(document.createTextNode("・先按「我來處理」，其他文管就不會重複備檔"));
+      row.appendChild(st);
+      var b = C.el("button", "secondary claim", "我來處理");
       b.type = "button";
       b.addEventListener("click", function () { claim(r, true, b); });
       row.appendChild(b);
     } else if (mine) {
+      row.classList.add("is-mine");
       row.appendChild(C.el("span", "claim-state is-mine", "你正在處理" + when));
-      var u = C.el("button", "secondary small unclaim", "取消認領");
+      var u = C.el("button", "link-btn unclaim", "取消認領");
       u.type = "button";
       u.addEventListener("click", function () { claim(r, false, u); });
       row.appendChild(u);
     } else {
       var name = r.claimed_by_profile ? r.claimed_by_profile.display_name : "其他文管";
+      row.classList.add("is-other");
       row.appendChild(C.el("span", "claim-state is-other", name + " 備檔中" + when));
     }
     return row;
@@ -100,10 +107,8 @@
     if (C.hasSource(r)) li.classList.add("has-source");
 
     // 摘要：要發什麼、什麼格式、急不急；發放表單直接可填，完整明細收在「查看明細」
-    var deptName = (r.department ? r.department.name : "") + (r.department_other ? "（" + r.department_other + "）" : "");
     box.appendChild(C.el("p", "item-summary", C.itemsSummary(r)));
-    box.appendChild(C.appendFormats(C.el("p", "item-meta", (r.applicant ? r.applicant.display_name : "") + "（" + deptName + "）・" +
-      r.data_types.join("、") + "・"), r));
+    box.appendChild(C.requestMeta(r));
     var u = C.urgency(r.stage2_at || r.created_at, r.need_date);
     li.urgency = u;
     box.appendChild(u.el);

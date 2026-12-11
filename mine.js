@@ -141,7 +141,7 @@
       li.classList.add("is-updated");
     }
     if (flags) top.appendChild(flags);
-    top.appendChild(C.el("span", "badge status " + (C.STATUS_CLASS[r.status] || ""), r.status));
+    top.appendChild(C.el("span", "badge status " + (C.STATUS_CLASS[r.status] || ""), C.statusLabel(r.status)));
     head.appendChild(top);
     head.appendChild(C.el("p", "item-summary", C.itemsSummary(r)));
     var metaRow = C.el("div", "item-meta-row");
@@ -176,7 +176,7 @@
     row(dl, "申請資料別", r.data_types.join("、"));
     row(dl, "申請用途", withOther(r.purpose, r.purpose_other));
     row(dl, "需求格式", formatsText(r));
-    row(dl, "需要日期", r.need_date ? String(r.need_date).slice(0, 10) : "");
+    row(dl, "需要日期", C.dateText(r.need_date));
     row(dl, "外發對象／備註", r.external_note);
     row(dl, "部門主管", r.stage1_result + (r.stage1_reason ? "：" + r.stage1_reason : ""));
     row(dl, "核發主管", stage2Text(r));

@@ -141,7 +141,8 @@
   function renderTiles(d) {
     var k = d.kpi, box = document.getElementById("tiles");
     box.replaceChildren();
-    box.appendChild(tile("申請總數", String(k.total), "期間內送出的申請"));
+    // 加總對不上時說明差額：撤回的單不在其他任何一格
+    box.appendChild(tile("申請總數", String(k.total), Number(k.withdrawn) ? "期間內送出（含 " + k.withdrawn + " 件已撤回）" : "期間內送出的申請"));
     box.appendChild(tile("簽核中", String(k.in_review), "等部門主管或核發主管"));
     box.appendChild(tile("待文管發放", String(k.to_issue), "核發主管已核准"));
     box.appendChild(tile("已發放結案", String(k.issued), "文管已發放"));

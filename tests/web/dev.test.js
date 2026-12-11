@@ -362,7 +362,11 @@ async function api(route) {
   ok((await pool.query("select customer, use_date::text u from public.dev_cases where id = $1", [CID])).rows[0].customer === '大明營造（示範）', 'form data saved');
   // 業務簽完、等主管：可以自己提醒一次；標題下方顯示客戶，不顯示指紋
   await ps.waitForSelector('#d-remind');
-  ok(!(await ps.locator('.dev-meta').innerText()).includes('指紋') && (await ps.locator('.dev-meta').innerText()).includes('客戶 大明營造'), 'case header shows the customer, not the fingerprint');
+  ok(!(await ps.locator('.dev-meta').innerText()).includes('指紋') && (await ps.locator('.dev-meta').innerText()).includes('客戶：大明營造'), 'case header shows the customer, not the fingerprint');
+  ok(await ps.evaluate(() => { const n = getComputedStyle(document.querySelector('.dev-case-no')), k = getComputedStyle(document.querySelector('.dev-meta-k')), v = getComputedStyle(document.querySelector('.dev-meta-v'));
+       return n.fontWeight === '600' && n.fontSize === '14px' && n.color !== k.color && v.color === n.color && /^業務：.+客戶：.+版次：\d+$/.test(document.querySelector('.dev-meta-info').textContent) &&
+         getComputedStyle(document.querySelectorAll('.dev-meta-pair')[1], '::before').content === '"・"'; }),
+     'case header: case number uses the doc-number style; meta reads 標籤：值・…');
   await ps.click('#d-remind');
   await ps.waitForFunction(() => /再提醒/.test(document.querySelector('#dev-flash').textContent));
   ok((await pool.query("select note from public.dev_events where case_id = $1 and action = '提醒'", [CID])).rows[0].note === '業務手動提醒', 'sales can remind the supervisor once');

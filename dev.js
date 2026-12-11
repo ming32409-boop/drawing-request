@@ -122,6 +122,10 @@
     return '<div class="dev-backrow"><a class="dev-back" href="' + href + '">返回</a>' +
       (no ? '<span class="dev-case-no"><span class="mono">' + esc(no) + '</span></span>' : "") + '</div>';
   }
+  // 單頁標題下的「標籤：值」：標籤灰、值深色，項目之間用「・」隔開
+  function metaPair(label, value) {
+    return '<span class="dev-meta-pair"><span class="dev-meta-k">' + label + '：</span><span class="dev-meta-v">' + esc(String(value)) + '</span></span>';
+  }
   function addCopy(no) { var cn = $(".dev-case-no", view); if (cn) cn.appendChild(C.copyButton(no, "複製")); }
   // 讀取單頁時的骨架：標題、進度、圖面的位置先畫出來
   function caseSkeleton() {
@@ -914,8 +918,7 @@
       (items.length > 1 ? '<p class="dev-title-more">等共 ' + items.length + ' 個品項</p>' : "") +
       // 指紋（SHA-256）放在「簽核紀錄」；標題下方放大家看得懂的客戶與使用日期
       '<div class="dev-meta"><span class="badge status ' + (BADGE[c.status] || "") + '">' + esc(c.status) + '</span>' +
-      '<span>業務 ' + esc(c.sales_name) + '</span>' + (c.customer ? '<span>客戶 ' + esc(c.customer) + '</span>' : "") +
-      '<span>版次 ' + c.rev + '</span></div></div>' +
+      '<span class="dev-meta-info">' + metaPair("業務", c.sales_name) + (c.customer ? metaPair("客戶", c.customer) : "") + metaPair("版次", c.rev) + '</span></div></div>' +
       '<div class="card dev-progress-card">' + progressSteps(c, d.signatures.filter(function (s) { return !s.void && s.rev === c.rev; }).map(function (s) { return s.role; })) +
       urgencyHtml(c, (d.events.filter(function (e) { return e.action !== "同意機密聲明" && e.action !== "提醒"; }).pop() || {}).at) + '</div>' +
       flashBox() +

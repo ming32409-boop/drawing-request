@@ -1035,7 +1035,8 @@ function runAppsScript(token) {
      'delivery method: marked required, error right under the select and linked to it');
   ok(JSON.stringify(await itD.locator('select.method option').evaluateAll(os => os.map(o => o.value).filter(Boolean))) === '["LINE","紙本或實體","其他"]',
      'delivery methods are LINE / 紙本或實體 / 其他');
-  ok((await itD.locator('.note-label').textContent()).includes('選填'), 'note field is optional');
+  ok((await itD.locator('.note-label').textContent()).includes('選填') && await itD.locator('.note-label .sub.opt').evaluate(e => getComputedStyle(e).boxShadow === 'none' && getComputedStyle(e).backgroundColor === 'rgba(0, 0, 0, 0)'),
+     'note field is optional (選填 is plain grey text, not a tag)');
   if (process.env.SHOT_DIR) await itD.screenshot({ path: process.env.SHOT_DIR + '/e-methods.png' });
   await itD.locator('select.method').selectOption('其他');
   await itD.locator('button.deliver').click();
@@ -1134,6 +1135,11 @@ function runAppsScript(token) {
   ok(true, 'deep link expands the request in 我的申請');
   ok((await itM.locator('.progress li').evaluateAll(l => l.map(x => x.className).join(','))) === 'done,done,done,done', 'progress stepper: all done after delivery');
   ok((await itM.locator('.badge.status').textContent()) === '已發放結案', 'applicant sees 已發放結案');
+  ok(await itM.locator('.progress').evaluate(o => { const li = o.querySelector('li.done');
+       const probe = document.createElement('i'); probe.style.color = 'var(--ok)'; document.body.appendChild(probe); const want = getComputedStyle(probe).color; probe.remove();
+       return o.classList.contains('is-closed') && getComputedStyle(li, '::after').backgroundColor === want; }),
+     'closed request: progress dots turn success green (blue stays for open requests)');
+  ok(await itM.locator('.item-top').evaluate(e => getComputedStyle(e).borderBottomStyle === 'solid' && getComputedStyle(e).borderBottomWidth === '1px'), 'card: thin line under the number and status row');
   ok((await itM.locator('.detail').textContent()).includes('其他（現場交付（測試））'), 'applicant sees delivery method');
   const it3M = pg.locator('.request-item', { hasText: 'RV-0003' });
   await it3M.locator('.item-head').click();
@@ -1862,6 +1868,18 @@ function runAppsScript(token) {
           const c = document.createElement('canvas').getContext('2d'); c.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
           return c.measureText(i.placeholder).width <= i.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); }),
            `rwd ${w}px: search placeholder fits`);
+      }
+      if (view === 'new') {   // 頂部列、分頁高度：手機 52／44，電腦 60／48；申請資料別手機兩欄、寬螢幕一列四個
+        const m = await p.evaluate(() => [document.querySelector('.app-bar').offsetHeight, document.querySelector('#tabs a').offsetHeight,
+          new Set([...document.querySelectorAll('#data_types .chip')].map(x => Math.round(x.getBoundingClientRect().top))).size,
+          new Set([...document.querySelectorAll('#data_types .chip')].map(x => Math.round(x.getBoundingClientRect().width))).size]);
+        ok((w < 640 ? m[0] === 52 : m[0] >= 60 && m[0] <= 61) && m[1] === (w < 640 ? 44 : 48) && m[2] === (w < 640 ? 2 : 1) && m[3] === 1,
+           `rwd ${w}px: app bar ${m[0]}px, tabs ${m[1]}px, data types in ${m[2]} equal-width row(s)`);
+      }
+      if (view === 'dash') {   // 「申請頁」：>420 完整、361～420 縮成「申請」、≤360 只留圖示；使用者固定最右
+        const t = await p.evaluate(() => { const a = document.querySelector('.app-bar-right .pill-link'), x = a.querySelector('.pill-x'), tx = a.querySelector('.pill-text');
+          return [x.getBoundingClientRect().width > 1, tx.getBoundingClientRect().width > 1, a.textContent.trim()]; });
+        ok(t[2] === '申請頁' && (w > 420 ? t[0] && t[1] : w > 360 ? !t[0] && t[1] : !t[1]), `rwd ${w}px: page link label ` + (w > 420 ? '申請頁' : w > 360 ? '申請' : 'icon only'));
       }
       if (view === 'mine') {   // 卡片內距：手機 16px、720px 以上 24px（DESIGN.md 間距刻度）
         const pl = await p.locator('#mine-list .item-head').first().evaluate(e => parseFloat(getComputedStyle(e).paddingLeft));

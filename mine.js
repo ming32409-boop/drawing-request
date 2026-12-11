@@ -132,7 +132,7 @@
       ["文管發放", s3],
     ];
     var words = { done: "已完成", current: "進行中", todo: "尚未開始", rejected: "已駁回" };
-    var ol = C.el("ol", "progress");
+    var ol = C.el("ol", "progress" + (r.status === "已發放結案" ? " is-closed" : ""));   // 已結案：整條改綠色，藍色只留給進行中
     ol.setAttribute("aria-label", "進度：" + steps.map(function (s) { return s[0] + words[s[1]]; }).join("，"));
     steps.forEach(function (s) { ol.appendChild(C.el("li", s[1], s[0])); });
     return ol;

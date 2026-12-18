@@ -373,7 +373,7 @@ function runAppsScript(token) {
   ok(await p.textContent('#app-foot .app-version') === '版本 v' + pageVer, 'footer shows version v' + pageVer);
   if (process.env.SHOT_DIR) await p.screenshot({ path: process.env.SHOT_DIR + '/d-top.png' });
   ok(await p.locator('#view-new').isVisible(), 'default tab is 新增申請');
-  ok((await p.$$eval('#department option', o => o.map(x => x.textContent))).join(',') === '請選擇,開發部,品管課,採購課,業務部,製造部,其他', 'department options from DB');
+  ok((await p.$$eval('#department option', o => o.map(x => x.textContent))).join(',') === '請選擇,開發部,品管課,採購課,業務處,製造部,其他', 'department options from DB');
 
   // 空白送出
   const before = calls.length;

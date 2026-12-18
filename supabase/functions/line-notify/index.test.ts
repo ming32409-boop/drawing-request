@@ -250,7 +250,7 @@ Deno.test("dev_records_line_errors_for_retry", async () => {
 Deno.test("dev_message_texts_and_links", () => {
   assertEquals(devLink("DEV-20261203-001"), "https://liff.line.me/2012594772-22NJxRHt?tab=dev&case=DEV-20261203-001");
   const kinds: [string, string][] = [
-    ["待業務確認", "【待確認】"], ["待主管簽核", "【待簽核】業務 示範業務"], ["待董事長批示", "【待批示】"],
+    ["待業務確認", "【待確認】"], ["待主管簽核", "【待簽核】業務 示範業務"], ["待董事長批示", "【待批示】有一個開發案請最高主管批示"],
     ["已簽認", "可交工固製作"], ["退回修改", "【退回修改】"], ["主管否決", "【主管否決】"], ["業務取消", "【業務取消】"], ["提醒", "【提醒】"],
   ];
   for (const [kind, want] of kinds) {

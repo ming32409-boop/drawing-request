@@ -11,6 +11,8 @@
   var HEAD_RATIO = 0.32;            // 章格上方「業務｜設計｜主管」字的高度比例
   var CELLS = ["sales", "design", "supervisor"];
   var CELL_LABEL = { sales: "業務", design: "設計", supervisor: "主管" };
+  // 資料庫內部仍是「董事長」字樣（狀態代碼、既有紀錄），印到 PDF 前換成「最高主管」
+  function RL(v) { return typeof v === "string" ? v.replace(/董事長/g, "最高主管") : v; }
   var PDFJS = "vendor/pdfjs-3.11.174/";
   var MAXPX = 2400;
 
@@ -331,7 +333,7 @@
   function progressLines(d) {
     var lines = (d.events || []).filter(function (e) { return e.action !== "同意機密聲明"; }).map(function (e) {
       var t = tw(e.at);
-      return pad(t.getUTCMonth() + 1) + "/" + pad(t.getUTCDate()) + "　" + e.actor_name + "　" + e.action + (e.note ? "：" + e.note : "") + "（版次 " + e.rev + "）";
+      return pad(t.getUTCMonth() + 1) + "/" + pad(t.getUTCDate()) + "　" + e.actor_name + "　" + RL(e.action) + (e.note ? "：" + RL(e.note) : "") + "（版次 " + e.rev + "）";
     });
     if (d.case.dev_note) lines.unshift("開發備註：" + d.case.dev_note.replace(/\n/g, " "));
     return lines;
@@ -395,14 +397,14 @@
     if (sup) {
       drawFit(x, im("supervisor"), 470, 864, 320, 62);
       val(x, fmtDay(sup.signed_at), 930, 895, { size: 20 });
-      text(x, sup.signer_name + (sup.method === "當面簽" ? "（當面簽）" : "") + (c.need_chair ? "　｜需董事長批示" : ""), R - 10, 990,
+      text(x, sup.signer_name + (sup.method === "當面簽" ? "（當面簽）" : "") + (c.need_chair ? "　｜需最高主管批示" : ""), R - 10, 990,
         { size: 16, align: "right", font: SANS, color: "#666" });
     }
     text(x, "否決原因:", 312, 950, { size: 20 });
     if (sup && sup.decision === "否決") wrapText(x, sup.reason, 420, 940, 750, 28, 2);
-    // 董事長批示
+    // 最高主管批示
     hline(x, L, R, 1010, 3.5); hline(x, L, R, 1112, 3.5); vline(x, 300, 1010, 1112);
-    text(x, "董事長批示", 180, 1061, { size: 27, align: "center", weight: 700 });
+    text(x, "最高主管批示", 180, 1061, { size: 27, align: "center", weight: 700 });
     if (s.chair) {
       wrapText(x, s.chair.reason || "", 316, 1024, 560, 28, 3);
       drawFit(x, im("chair"), 900, 1016, 260, 70); val(x, fmtDay(s.chair.signed_at), 1030, 1096, { size: 15, align: "center" });
@@ -443,7 +445,7 @@
   }
 
   // ---------- 簽核紀錄（含 SHA-256） ----------
-  var ROLE_LABEL = { design: "設計／開發部", sales: "業務", supervisor: "業務主管", chair: "董事長",
+  var ROLE_LABEL = { design: "設計／開發部", sales: "業務", supervisor: "業務主管", chair: "最高主管",
     sales_cancel: "業務（取消此開發）", dev_cancel: "開發部（取消此開發）" };
   function auditCanvas(d, imgs) {
     var c = d.case;
@@ -453,7 +455,7 @@
     text(x, "簽核紀錄", L, y, { size: 36, weight: 700, font: SANS });
     text(x, "由圖面資料申請系統產生。紀錄只能新增、不能修改；指紋可和系統紀錄對照。", L, y + 44, { size: 18, font: SANS, color: "#666" });
     y += 100;
-    [["單號", c.case_no], ["樣品名稱", c.sample_name], ["業務", c.sales_name], ["狀態", c.status], ["確認版次", "版次 " + c.rev],
+    [["單號", c.case_no], ["樣品名稱", c.sample_name], ["業務", c.sales_name], ["狀態", RL(c.status)], ["確認版次", "版次 " + c.rev],
      ["結案時間", c.closed_at ? fmtFull(c.closed_at) : "—"], ["PDF 產生時間", fmtFull(new Date())]].forEach(function (m) {
       text(x, m[0], L, y, { size: 21, font: SANS, color: "#555" }); text(x, m[1], L + 190, y, { size: 21, font: SANS, max: 900 }); y += 34;
     });
@@ -492,7 +494,7 @@
     y += 10; text(x, "操作紀錄", L, y, { size: 24, weight: 700, font: SANS }); y += 34;
     (d.events || []).forEach(function (e) {
       if (y > H - 40) return;
-      text(x, fmtFull(e.at) + "　" + e.actor_name + "　" + e.action + (e.note ? "：" + e.note : "") + "（版次 " + e.rev + "）", L, y, { size: 17, font: SANS, max: 1100 });
+      text(x, fmtFull(e.at) + "　" + e.actor_name + "　" + RL(e.action) + (e.note ? "：" + RL(e.note) : "") + "（版次 " + e.rev + "）", L, y, { size: 17, font: SANS, max: 1100 });
       y += 28;
     });
     return cv;

@@ -13,11 +13,11 @@
     { id: "m1", name: "周建國", role: "sup", title: "業一經理" },
     { id: "m2", name: "許美玲", role: "sup", title: "業二經理" },
     { id: "gm", name: "鄭總", role: "sup", title: "總經理" },
-    { id: "ch", name: "蔡董事長", role: "chair", title: "董事長" }
+    { id: "ch", name: "蔡宏達", role: "chair", title: "最高主管" }
   ];
-  var ROLE_NAME = { dev: "開發", sales: "業務", sup: "主管", chair: "董事長" };
+  var ROLE_NAME = { dev: "開發", sales: "業務", sup: "主管", chair: "最高主管" };
 
-  var S_SALES = "待業務確認", S_SUP = "待主管簽核", S_CHAIR = "待董事長批示",
+  var S_SALES = "待業務確認", S_SUP = "待主管簽核", S_CHAIR = "待最高主管批示",
       S_DONE = "已簽認", S_RETURN = "退回修改", S_VETO = "主管否決", S_CANCEL = "業務取消", S_DEVCANCEL = "開發取消";
   var BADGE = {};
   BADGE[S_SALES] = "s-review"; BADGE[S_SUP] = "s-review"; BADGE[S_CHAIR] = "s-review";
@@ -438,11 +438,11 @@
       if (sup && sup.decision === "否決") wrapText(x, sup.reason, 420, 940, 750, 28, 2);
       if (sup) {
         var who = person(sup.by);
-        text(x, who.title + "　" + who.name + (sup.needChair ? "　｜需董事長批示" : ""), R - 10, 990, { size: 16, align: "right", font: SANS, color: "#666" });
+        text(x, who.title + "　" + who.name + (sup.needChair ? "　｜需最高主管批示" : ""), R - 10, 990, { size: 16, align: "right", font: SANS, color: "#666" });
       }
-      // 董事長批示
+      // 最高主管批示
       hline(x, L, R, 1010, 3.5); hline(x, L, R, 1112, 3.5); vline(x, 300, 1010, 1112);
-      text(x, "董事長批示", 180, 1061, { size: 27, align: "center", weight: 700 });
+      text(x, "最高主管批示", 180, 1061, { size: 27, align: "center", weight: 700 });
       if (s.chair) {
         wrapText(x, s.chair.note || "", 316, 1024, 560, 28, 3);
         drawFit(x, im[1], 900, 1016, 260, 70); val(x, fmtDay(s.chair.at), 1030, 1096, { size: 15, align: "center" });
@@ -501,7 +501,7 @@
         text(x, r.fileName + "　" + r.hash, L + 20, y, { size: 15, font: "ui-monospace,Menlo,monospace", color: "#444", max: 1080 }); y += 36;
       });
       y += 12; text(x, "簽名（版次 " + c.rev + "）", L, y, { size: 24, weight: 700, font: SANS }); y += 30;
-      var labels = { design: "設計／開發課", sales: "業務", sup: "業務主管", chair: "董事長", cancel: "業務（取消此開發）", devCancel: "開發課（取消此開發）" };
+      var labels = { design: "設計／開發課", sales: "業務", sup: "業務主管", chair: "最高主管", cancel: "業務（取消此開發）", devCancel: "開發課（取消此開發）" };
       keys.forEach(function (k, i) {
         var s = c.sign[k];
         x.strokeRect(L, y, 1100, 118);
@@ -509,7 +509,7 @@
         text(x, labels[k] + "　" + pName(s.by), L + 260, y + 26, { size: 21, font: SANS, weight: 600 });
         text(x, fmtFull(s.at) + "　" + (s.method || ""), L + 260, y + 58, { size: 18, font: SANS, color: "#444", max: 820 });
         var extra = s.statement || "";
-        if (k === "sup") extra = (s.decision || "") + (s.needChair ? "・需董事長批示" : "") + "　" + extra;
+        if (k === "sup") extra = (s.decision || "") + (s.needChair ? "・需最高主管批示" : "") + "　" + extra;
         if (k === "chair") extra = "批示：" + (s.note || "（無）");
         if (k === "cancel" || k === "devCancel") extra = "取消原因：" + s.reason;
         text(x, extra, L + 260, y + 90, { size: 17, font: SANS, color: "#444", max: 820 });
@@ -825,7 +825,7 @@
     steps.push([c.status === S_CANCEL ? "業務取消" : c.status === S_RETURN ? "退回修改" : "業務", sales]);
     var sup = c.status === S_VETO ? "rejected" : c.sign.sup ? "done" : c.status === S_SUP ? "current" : "todo";
     steps.push([c.status === S_VETO ? "主管否決" : "主管", sup]);
-    if (needChair(c) || c.status === S_CHAIR) steps.push(["董事長", c.sign.chair ? "done" : c.status === S_CHAIR ? "current" : "todo"]);
+    if (needChair(c) || c.status === S_CHAIR) steps.push(["最高主管", c.sign.chair ? "done" : c.status === S_CHAIR ? "current" : "todo"]);
     var last = c.status === S_DONE ? ["完成", "done"] : c.status === S_DEVCANCEL ? (dev ? ["開發取消", "rejected"] : ["已結案", "done"]) : ["完成", "todo"];
     steps.push(last);
     if (c.status === S_DEVCANCEL) steps.forEach(function (s) { if (s[1] === "current") s[1] = "todo"; });
@@ -902,7 +902,7 @@
         : head("簽核紀錄", "已簽核") + flashBox() + list(all.filter(function (c) { return c.sign.sup && c.sign.sup.by === u.id; }).sort(byNew), "還沒有簽核過的開發案", "");
     } else {
       html = tab === "todo"
-        ? head("董事長批示", "待批示", "主管勾選「需董事長批示」的開發案。") + flashBox() +
+        ? head("最高主管批示", "待批示", "主管勾選「需最高主管批示」的開發案。") + flashBox() +
           list(all.filter(function (c) { return c.status === S_CHAIR; }).sort(byWait), "目前沒有待批示的開發案", "")
         : head("簽核紀錄", "已批示") + flashBox() + list(all.filter(function (c) { return c.sign.chair; }).sort(byNew), "還沒有批示過的開發案", "");
     }
@@ -1206,7 +1206,7 @@
       return '<dt>版次 ' + r.rev + '</dt><dd>' + esc(fmtFull(r.at)) + '・' + esc(r.note || "") + '<br><span class="p-hash mono">' + esc(r.fileName) + '<br>SHA-256 ' + esc(r.hash) + '</span></dd>';
     }).join("");
     var voided = c.voided.length ? '<h3 class="p-block-title">已作廢的簽名</h3><ul class="timeline">' + c.voided.map(function (v) {
-      return '<li class="p-void"><span class="t-time">' + esc(fmtFull(v.at)) + '</span><span class="t-what">版次 ' + v.rev + '　' + (v.key === "chair" ? "董事長" : CELL_LABEL[v.key]) + '・' + esc(pName(v.by)) + '</span><span class="t-note">改版後失效</span></li>';
+      return '<li class="p-void"><span class="t-time">' + esc(fmtFull(v.at)) + '</span><span class="t-what">版次 ' + v.rev + '　' + (v.key === "chair" ? "最高主管" : CELL_LABEL[v.key]) + '・' + esc(pName(v.by)) + '</span><span class="t-note">改版後失效</span></li>';
     }).join("") + '</ul>' : "";
     return '<div class="card p-log-card"><h3 class="p-block-title">操作紀錄</h3><ul class="timeline p-log">' + rows + '</ul>' +
       '<h3 class="p-block-title">圖面版本</h3><dl class="detail">' + revs + '</dl>' + voided +
@@ -1264,8 +1264,8 @@
         '<label class="chip p-radio"><input type="radio" name="m-dec" value="否決"><span>否決</span></label></div>' +
         '<p class="field-error" data-for="m-dec"></p></fieldset>' +
         '<div id="m-reason-wrap" hidden>' + field("m-reason", "否決原因", '<textarea id="m-reason" rows="2" maxlength="500"></textarea>', { req: true, hint: "會通知開發與業務。" }) + '</div>' +
-        '<div class="field" id="m-chair-wrap"><div class="choices"><label class="chip"><input type="checkbox" id="m-chair"><span>需董事長批示</span></label></div>' +
-        '<p class="hint-text p-hint">偶爾需要時才勾，勾了會再送董事長簽。</p></div>') +
+        '<div class="field" id="m-chair-wrap"><div class="choices"><label class="chip"><input type="checkbox" id="m-chair"><span>需最高主管批示</span></label></div>' +
+        '<p class="hint-text p-hint">偶爾需要時才勾，勾了會再送最高主管簽。</p></div>') +
       section("03", "確認並簽名",
         '<div class="field"><label class="p-confirm"><input type="checkbox" id="m-ok"><span>我已確認本圖面（版次 ' + c.rev + '）與紀錄表內容。</span></label>' +
         '<p class="field-error" data-for="m-ok"></p></div>' +
@@ -1279,8 +1279,8 @@
 
   function chairPanel(c) {
     return '<section class="card p-act p-form" id="act">' +
-      section("01", "董事長批示",
-        '<p class="hint-text p-section-hint">' + esc(pName(c.sign.sup.by)) + ' 已同意開發，並請董事長批示。</p>' +
+      section("01", "最高主管批示",
+        '<p class="hint-text p-section-hint">' + esc(pName(c.sign.sup.by)) + ' 已同意開發，並請最高主管批示。</p>' +
         field("c-note", "批示", '<textarea id="c-note" rows="3" maxlength="500" placeholder="可不填"></textarea>') +
         '<div class="p-act-buttons"><button type="button" class="primary" id="c-sign">簽名批示</button></div>') + '</section>';
   }
@@ -1313,7 +1313,7 @@
           : '<p class="hint-text">等開發改圖後會再用 LINE 通知你。</p>') +
         (u.role === "sales" && c.salesId === u.id ? '<button type="button" class="p-text-btn p-danger-text" id="s-cancel">取消此開發</button>' + cancelBox("x", true) : "");
     } else {
-      var waitWho = c.status === S_SALES ? pName(c.salesId) : c.status === S_SUP ? pName(c.supId) : "董事長";
+      var waitWho = c.status === S_SALES ? pName(c.salesId) : c.status === S_SUP ? pName(c.supId) : "最高主管";
       body = '<h3 class="p-act-title">等 ' + esc(waitWho) + (c.status === S_SALES ? " 確認" : c.status === S_SUP ? " 簽核" : " 批示") + '</h3>' +
         '<p class="hint-text">超過 2 天會自動再用 LINE 提醒（正式版）。</p>' +
         (u.role === "dev" ? '<div class="p-act-buttons"><button type="button" class="secondary" id="d-remind">現在提醒一次</button></div>' : "") +
@@ -1444,23 +1444,23 @@
             statement: "我已確認本圖面（版次 " + c.rev + "）與紀錄表內容。"
           };
           ui.face = null;
-          addEvent(c, dec === "否決" ? "主管否決" : "主管簽名", (dec === "否決" ? "否決：" + c.sign.sup.reason : "同意開發") + (face ? "（當面簽）" : "") + (chair ? "，需董事長批示" : ""), supId);
+          addEvent(c, dec === "否決" ? "主管否決" : "主管簽名", (dec === "否決" ? "否決：" + c.sign.sup.reason : "同意開發") + (face ? "（當面簽）" : "") + (chair ? "，需最高主管批示" : ""), supId);
           if (dec === "否決") { c.status = S_VETO; c.closedAt = now; msg = "已否決，已用 LINE 通知開發與業務（示範）。"; }
-          else if (chair) { c.status = S_CHAIR; msg = "已簽名，已用 LINE 通知董事長批示（示範）。"; }
+          else if (chair) { c.status = S_CHAIR; msg = "已簽名，已用 LINE 通知最高主管批示（示範）。"; }
           else { c.status = S_DONE; c.closedAt = now; addEvent(c, "結案", "已簽認，可交工固製作", supId); msg = "已簽認，已用 LINE 通知開發 王小明（示範）。"; }
           save().then(function () { ui.flash = { type: "success", text: c.no + " " + msg }; ui.tab = "drawing"; renderDetail(c); });
         });
       };
     }
-    // 董事長
+    // 最高主管
     var cSign = $("#c-sign");
     if (cSign) cSign.onclick = function () {
-      signPad("董事長簽名", "會寫在紀錄表「董事長批示」欄").then(function (sig) {
+      signPad("最高主管簽名", "會寫在紀錄表「最高主管批示」欄").then(function (sig) {
         if (!sig) return;
         var now = Date.now();
         c.sign.chair = { img: sig, by: state.me, at: now, note: $("#c-note").value.trim(), method: "本人手機" };
         c.status = S_DONE; c.closedAt = now;
-        addEvent(c, "董事長批示", c.sign.chair.note || "已批示");
+        addEvent(c, "最高主管批示", c.sign.chair.note || "已批示");
         addEvent(c, "結案", "已簽認，可交工固製作");
         save().then(function () { ui.flash = { type: "success", text: c.no + " 已簽認，已用 LINE 通知開發（示範）。" }; ui.tab = "form"; renderDetail(c); });
       });
@@ -1487,7 +1487,7 @@
     var dm = $("#d-remind");
     if (dm) dm.onclick = function () {
       addEvent(c, "提醒", "開發手動提醒"); save();
-      var who = c.status === S_SALES ? person(c.salesId).name : c.status === S_SUP ? person(c.supId).name : "董事長";
+      var who = c.status === S_SALES ? person(c.salesId).name : c.status === S_SUP ? person(c.supId).name : "最高主管";
       toast("已用 LINE 再提醒 " + who + " 一次（示範）。");
     };
   }

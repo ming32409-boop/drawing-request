@@ -163,7 +163,7 @@ export function buildDevMessage(n: DevNotice): string {
     case "待主管簽核":
       return [`【待簽核】業務 ${n.sales_name} 已確認開發圖面，等你簽核`, ...head, "", `簽核：${go}`].join("\n");
     case "待董事長批示":
-      return ["【待批示】有一個開發案請董事長批示", ...head, `業務：${n.sales_name}`, "", `批示：${go}`].join("\n");
+      return ["【待批示】有一個開發案請最高主管批示", ...head, `業務：${n.sales_name}`, "", `批示：${go}`].join("\n");
     case "已簽認":
       return [`【已簽認】開發案 ${n.case_no} 已簽認，可交工固製作`, `樣品名稱：${n.sample_name}`, `業務：${n.sales_name}`, "", `查看：${go}`].join("\n");
     case "退回修改":

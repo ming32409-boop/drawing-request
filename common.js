@@ -261,6 +261,9 @@
       el.hidden = true;
       el.textContent = "";
     },
+    // 開發確認的「董事長」關卡對外顯示為「最高主管」；資料庫內部代碼（狀態「待董事長批示」、
+    // 既有簽核紀錄）不改，顯示前一律經過這裡換字。
+    relabel: function (s) { return typeof s === "string" ? s.replace(/董事長/g, "最高主管") : s; },
     describeError: function (error) {
       if (!error) return "發生未知錯誤，請稍後再試。";
       var msg = String(error.message || "");

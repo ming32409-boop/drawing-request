@@ -157,14 +157,14 @@ function ok(cond, msg) {
   await page.check("#m-ok");
   await page.click("#m-sign");
   await sign();
-  ok(await isStatus("待董事長批示"), "主管勾「需董事長批示」後送董事長");
+  ok(await isStatus("待最高主管批示"), "主管勾「需最高主管批示」後送最高主管");
 
   await as("ch");
   await open("（測試）");
   await page.fill("#c-note", "同意，先做 20 支樣品。");
   await page.click("#c-sign");
   await sign();
-  ok(await isStatus("已簽認"), "董事長批示後結案為「已簽認」");
+  ok(await isStatus("已簽認"), "最高主管批示後結案為「已簽認」");
   await page.waitForSelector(".p-preview img");
   await shot("done-form");
 

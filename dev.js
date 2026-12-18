@@ -1,5 +1,5 @@
 // 開發確認（產品修改、樣品開發紀錄表＋圖面簽認）
-// 開發建案 → 業務同意機密聲明、填資料欄、手寫簽名 → 主管（當面簽或 LINE）→ 偶爾董事長 → 已簽認
+// 開發建案 → 業務同意機密聲明、填資料欄、手寫簽名 → 主管（當面簽或 LINE）→ 偶爾最高主管 → 已簽認
 // 所有狀態變更都由資料庫函式 dev_* 檢查權限與狀態；圖面與簽名存在 Storage「dev-files」。
 // 畫面沿用申請頁的元件（卡片、進度圓點、表單區段、駁回原因、訊息、空狀態）。
 (function () {
@@ -41,7 +41,7 @@
   function rpc(name, args) {
     return ctx.client.rpc(name, args || {}).then(function (r) { if (r.error) throw r.error; return r.data; });
   }
-  function errText(e) { return C.describeError(e); }
+  function errText(e) { return C.relabel(C.describeError(e)); }
 
   // ---------- 檔案（Storage） ----------
   function upload(path, blob) {
@@ -349,7 +349,7 @@
     steps.push([st === "業務取消" ? "業務取消" : st === "退回修改" ? "退回修改" : "業務",
       st === "業務取消" ? "rejected" : has("sales") ? "done" : (st === "待業務確認" || st === "退回修改") ? "current" : "todo"]);
     steps.push([st === "主管否決" ? "主管否決" : "主管", st === "主管否決" ? "rejected" : has("supervisor") ? "done" : st === "待主管簽核" ? "current" : "todo"]);
-    if (c.need_chair || st === "待董事長批示") steps.push(["董事長", has("chair") ? "done" : st === "待董事長批示" ? "current" : "todo"]);
+    if (c.need_chair || st === "待董事長批示") steps.push(["最高主管", has("chair") ? "done" : st === "待董事長批示" ? "current" : "todo"]);
     steps.push(st === "已簽認" ? ["完成", "done"] : st === "開發取消" ? ["開發取消", "rejected"] : st === "已結案" ? ["已結案", "ended"] : ["完成", "todo"]);
     if (st === "開發取消" || st === "已結案") steps.forEach(function (s) { if (s[1] === "current") s[1] = "todo"; });
     var words = { done: "已完成", current: "進行中", todo: "尚未開始", rejected: "未通過", ended: "已結束" };
@@ -375,7 +375,7 @@
     return '<li class="request-item' + (upd ? " is-updated" : "") + '" data-doc="' + esc(c.case_no) + '"><a class="item-head dev-item-link" href="#dev/c/' + esc(c.case_no) + '">' +
       '<div class="item-top"><span class="doc-no">' + esc(c.case_no) + '</span>' +
       (upd ? '<span class="item-flags"><span class="badge new-badge">有新進度</span></span>' : "") +
-      '<span class="badge status ' + (BADGE[c.status] || "") + '">' + esc(c.status) + '</span></div>' +
+      '<span class="badge status ' + (BADGE[c.status] || "") + '">' + esc(C.relabel(c.status)) + '</span></div>' +
       '<p class="item-summary">' + esc(c.sample_name) + '</p>' +
       '<div class="item-meta-row"><p class="item-meta">業務 ' + esc(c.sales_name) + '・版次 ' + c.rev + '・' + esc(fmtDay(c.created_at)) + '</p>' +
       '<span class="chev dev-go" aria-hidden="true"></span></div>' +
@@ -402,8 +402,8 @@
   var HELP = [
     ["開發部", ["「建立開發案」選圖面（PDF 會自動帶入圖名、對準章格），看放大圖確認簽名框，打勾。", "選業務 →「送給業務」，確認收件人。開發部不用簽名。", "被退回時打開案子 →「上傳修改後的圖面」，只換有改的圖。"]],
     ["業務", ["點 LINE 通知打開，先同意機密圖面管制。", "看每一張圖（多個品項要每張都看過），填客戶與預計使用時間。", "勾確認 →「簽名確認」→ 選主管：在旁邊就當面簽，不在就傳 LINE。", "圖不對按「退回修改」；客戶不要了按「取消此開發」。"]],
-    ["主管", ["先選「同意開發／退回修改／否決」。", "同意或否決要勾確認並簽名；退回修改只要寫原因。", "偶爾需要董事長看時，同意時勾「需董事長批示」。"]],
-    ["董事長", ["收到 LINE 後打開，寫批示（可不填）→「簽名批示」。"]]
+    ["主管", ["先選「同意開發／退回修改／否決」。", "同意或否決要勾確認並簽名；退回修改只要寫原因。", "偶爾需要最高主管看時，同意時勾「需最高主管批示」。"]],
+    ["最高主管", ["收到 LINE 後打開，寫批示（可不填）→「簽名批示」。"]]
   ];
   function openHelp() {
     var bd = document.createElement("div");
@@ -917,7 +917,7 @@
       '<div class="page-head"><h2 class="dev-title">' + esc(items.length > 1 ? rev.sample_name : c.sample_name) + '</h2>' +
       (items.length > 1 ? '<p class="dev-title-more">等共 ' + items.length + ' 個品項</p>' : "") +
       // 指紋（SHA-256）放在「簽核紀錄」；標題下方放大家看得懂的客戶與使用日期
-      '<div class="dev-meta"><span class="badge status ' + (BADGE[c.status] || "") + '">' + esc(c.status) + '</span>' +
+      '<div class="dev-meta"><span class="badge status ' + (BADGE[c.status] || "") + '">' + esc(C.relabel(c.status)) + '</span>' +
       '<span class="dev-meta-info">' + metaPair("業務", c.sales_name) + (c.customer ? metaPair("客戶", c.customer) : "") + metaPair("版次", c.rev) + '</span></div></div>' +
       '<div class="card dev-progress-card">' + progressSteps(c, d.signatures.filter(function (s) { return !s.void && s.rev === c.rev; }).map(function (s) { return s.role; })) +
       urgencyHtml(c, (d.events.filter(function (e) { return e.action !== "同意機密聲明" && e.action !== "提醒"; }).pop() || {}).at) + '</div>' +
@@ -1043,12 +1043,12 @@
   }
 
   function logHtml(d) {
-    var ROLE = { design: "設計", sales: "業務", supervisor: "主管", chair: "董事長", sales_cancel: "業務取消", dev_cancel: "開發取消" };
+    var ROLE = { design: "設計", sales: "業務", supervisor: "主管", chair: "最高主管", sales_cancel: "業務取消", dev_cancel: "開發取消" };
     var rows = d.events.slice().reverse().map(function (e) {
       var bad = /退回|否決|取消/.test(e.action);
       return '<li><span class="t-time">' + esc(fmtFull(e.at)) + '・版次 ' + e.rev + '</span>' +
-        '<span class="t-what">' + esc(e.action) + '・' + esc(e.actor_name) + '</span>' +
-        (e.note ? '<span class="t-note' + (bad ? " reject" : "") + '">' + esc(e.note) + '</span>' : "") + '</li>';
+        '<span class="t-what">' + esc(C.relabel(e.action)) + '・' + esc(e.actor_name) + '</span>' +
+        (e.note ? '<span class="t-note' + (bad ? " reject" : "") + '">' + esc(C.relabel(e.note)) + '</span>' : "") + '</li>';
     }).join("");
     var byRev = {};
     d.revisions.forEach(function (r) { (byRev[r.rev] = byRev[r.rev] || []).push(r); });
@@ -1183,8 +1183,8 @@
         '<p class="field-error" data-for="m-dec"></p></fieldset>' +
         '<div id="m-step2" hidden>' + thumbsHtml() +
         '<div id="m-reason-wrap" hidden>' + field("m-reason", "否決原因", '<textarea id="m-reason" rows="2" maxlength="500"></textarea>', { req: true, hint: "會通知開發與業務。" }) + '</div>' +
-        '<div class="field" id="m-chair-wrap" hidden><div class="choices"><label class="chip"><input type="checkbox" id="m-chair"><span>需董事長批示</span></label></div>' +
-        '<p class="hint-text dev-hint">偶爾需要時才勾，勾了會再送董事長簽。</p></div>' +
+        '<div class="field" id="m-chair-wrap" hidden><div class="choices"><label class="chip"><input type="checkbox" id="m-chair"><span>需最高主管批示</span></label></div>' +
+        '<p class="hint-text dev-hint">偶爾需要時才勾，勾了會再送最高主管簽。</p></div>' +
         '<div class="field"><label class="dev-confirm"><input type="checkbox" id="m-ok"><span>' + esc(confirmText(d, "與紀錄表內容。")) + '</span></label>' +
         '<p class="field-error" data-for="m-ok"></p></div>' +
         '<div class="review-actions"><button type="button" class="primary" id="m-sign">簽名同意</button></div></div>' +
@@ -1197,13 +1197,13 @@
   function chairPanel(d) {
     var sup = sigOf(d, "supervisor");
     return '<section class="card dev-act dev-form" id="dev-act">' +
-      section("01", "董事長批示",
-        '<p class="hint-text dev-section-hint">' + esc(sup ? sup.signer_name : "主管") + ' 已同意開發，並請董事長批示。</p>' +
+      section("01", "最高主管批示",
+        '<p class="hint-text dev-section-hint">' + esc(sup ? sup.signer_name : "主管") + ' 已同意開發，並請最高主管批示。</p>' +
         field("c-note", "批示", '<textarea id="c-note" rows="3" maxlength="500" placeholder="可不填"></textarea>') +
         '<div class="dev-act-buttons"><button type="button" class="primary" id="c-sign">簽名批示</button></div>') + '</section>';
   }
 
-  // 開發可以提醒任何人；業務簽完後可以提醒主管或董事長
+  // 開發可以提醒任何人；業務簽完後可以提醒主管或最高主管
   function canRemind(c) { return isDev() || (c.sales_id === me.id && (c.status === "待主管簽核" || c.status === "待董事長批示")); }
   function statusPanel(d) {
     var c = d.case, body = "";
@@ -1238,7 +1238,7 @@
           : '<p class="hint-text">等開發改圖後會再用 LINE 通知你。</p>') +
         (c.sales_id === me.id ? '<button type="button" class="dev-text-btn dev-danger-text" id="s-cancel">取消此開發</button>' + cancelBox("x", true) : "");
     } else {
-      var waitWho = c.status === "待業務確認" ? c.sales_name : c.status === "待主管簽核" ? c.supervisor_name : "董事長";
+      var waitWho = c.status === "待業務確認" ? c.sales_name : c.status === "待主管簽核" ? c.supervisor_name : "最高主管";
       body = '<h3 class="dev-act-title">等 ' + esc(waitWho) + (c.status === "待業務確認" ? " 確認" : c.status === "待主管簽核" ? " 簽核" : " 批示") + '</h3>' +
         '<p class="hint-text">對方會收到 LINE 通知。' + (canRemind(c) ? "太久沒處理可以再提醒一次（12 小時內一次）。" : "") + '</p>' +
         (canRemind(c) ? '<div class="dev-act-buttons"><button type="button" class="secondary" id="d-remind">提醒一次</button></div>' : "");
@@ -1413,16 +1413,16 @@
               p_statement: confirmText(d, "與紀錄表內容。"), p_user_agent: ua() });
           }).then(function (st) {
             ui.sub = "drawing";
-            after(no, st === "已簽認" ? "已簽認，已用 LINE 通知開發。" : st === "主管否決" ? "已否決，已用 LINE 通知開發與業務。" : "已簽名，已用 LINE 通知董事長批示。",
+            after(no, st === "已簽認" ? "已簽認，已用 LINE 通知開發。" : st === "主管否決" ? "已否決，已用 LINE 通知開發與業務。" : "已簽名，已用 LINE 通知最高主管批示。",
               st === "已簽認" || st === "主管否決", st);
           }); });
         });
       };
     }
-    // 董事長
+    // 最高主管
     var cSign = $("#c-sign", view);
     if (cSign) cSign.onclick = function () {
-      signPad("董事長簽名：" + me.display_name, "會寫在紀錄表「董事長批示」欄").then(function (sig) {
+      signPad("最高主管簽名：" + me.display_name, "會寫在紀錄表「最高主管批示」欄").then(function (sig) {
         if (!sig) return;
         sendSigned(cSign, "送出中…", function () {
           return saveSig(c.id, "chair", c.rev, sig).then(function (s) {
@@ -1451,7 +1451,7 @@
     var dm = $("#d-remind", view);
     if (dm) dm.onclick = function () {
       var done = busyBtn(dm, "提醒中…");
-      rpc("dev_remind", { p_case: c.id }).then(function (who) { C.triggerNotify(); done(); flash("success", "已用 LINE 再提醒 " + (who || "董事長") + " 一次。"); }).catch(fail(done, dm));
+      rpc("dev_remind", { p_case: c.id }).then(function (who) { C.triggerNotify(); done(); flash("success", "已用 LINE 再提醒 " + C.relabel(who || "最高主管") + " 一次。"); }).catch(fail(done, dm));
     };
   }
 
@@ -1521,7 +1521,7 @@
   }
 
   // ---------- 結案 PDF：有登記過就下載那一份；沒有就產生（結案時順便登記） ----------
-  function pdfName(d) { return d.case.case_no + "_" + d.case.status + "_版次" + d.case.rev + ".pdf"; }
+  function pdfName(d) { return d.case.case_no + "_" + C.relabel(d.case.status) + "_版次" + d.case.rev + ".pdf"; }
   function saveFile(blob, name) {
     var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove();

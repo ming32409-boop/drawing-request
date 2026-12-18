@@ -304,7 +304,7 @@
       range[0] || range[1] ? (range[0] ? slash(range[0]) : "最早") + " 至 " + (range[1] ? slash(range[1]) : "今天") + " 建立的開發案" : "全部期間的開發案";
     box.replaceChildren();
     box.appendChild(tile("開發案", String(k.total), "期間內建立"));
-    box.appendChild(tile("進行中", String(k.open), k.returned ? "其中 " + k.returned + " 件退回修改" : "等業務、主管或董事長"));
+    box.appendChild(tile("進行中", String(k.open), k.returned ? "其中 " + k.returned + " 件退回修改" : "等業務、主管或最高主管"));
     box.appendChild(tile("已簽認", String(k.signed), "可交工固製作"));
     box.appendChild(tile("簽認率", pct(k.signed, k.total - k.open), (k.total - k.open) + " 件已結案"));
     box.appendChild(tile("建案到簽認", d.speed && d.speed.n ? fmtHours(d.speed.avg_hours) : "—", d.speed && d.speed.n ? (d.speed.n >= 3 ? "中位數 " + fmtHours(d.speed.median_hours) + "，" : "") + "共 " + d.speed.n + " 件" : "期間內尚無簽認"));   // 少於 3 件，中位數沒有意義
@@ -314,7 +314,7 @@
     table(document.getElementById("dev-waiting"), ["單號", "樣品名稱", "狀態", "等誰", "已等"],
       d.waiting.map(function (w) {
         var a = el("a", "text-link nowrap", w.case_no); a.href = "./#dev/c/" + w.case_no;   // 單號不換行
-        return [a, w.sample_name, w.status, w.waiting_for, waitText(w.since)];
+        return [a, w.sample_name, C.relabel(w.status), C.relabel(w.waiting_for), waitText(w.since)];
       }), [], ["nowrap", null, null, null, "n"]);
     if (!d.waiting.length) document.getElementById("dev-waiting").replaceChildren(el("p", "empty", "目前沒有進行中的開發案。"));
     table(document.getElementById("dev-by-sales"), ["業務", "開發案", "已簽認", "進行中", "否決／取消"],
@@ -468,7 +468,7 @@
     var res = await client.rpc("dev_export", { p_from: range[0] || null, p_to: range[1] || null });
     if (res.error) { C.showMessage(msgEl, "error", "匯出失敗：" + C.describeError(res.error)); return false; }
     var lines = [DEV_COLUMNS.join(",")];
-    res.data.forEach(function (r) { lines.push(DEV_COLUMNS.map(function (c) { return csvCell(r[c]); }).join(",")); });
+    res.data.forEach(function (r) { lines.push(DEV_COLUMNS.map(function (c) { return csvCell(C.relabel(r[c])); }).join(",")); });
     var blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);

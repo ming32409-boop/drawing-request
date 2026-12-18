@@ -393,6 +393,9 @@ async function api(route) {
   ok(await pm.locator('#r-box').isVisible() && await pm.locator('#m-sign').isHidden(), 'supervisor: 退回修改 shows only the reason box (no signature)');
   await pm.check('input[name="m-dec"][value="同意開發"]');
   ok(await pm.locator('#r-box').isHidden() && await pm.locator('#m-chair').isVisible() && (await pm.locator('#m-sign').innerText()) === '簽名同意', 'supervisor: 同意開發 shows chairman option and 簽名同意');
+  ok(await pm.evaluate(() => { const t = document.getElementById('m-chair-wrap').textContent;
+       return t.includes('需最高主管批示') && !t.includes('董事長') && Common.relabel('待董事長批示') === '待最高主管批示'; }),
+     'supervisor: 最高主管 wording (DB code 待董事長批示 shown as 待最高主管批示)');
   await pm.click('#m-sign');
   ok(await errs(pm) === 1, 'supervisor: confirmation required');
   await pm.check('#m-ok');

@@ -61,6 +61,7 @@ Supabase secret key、LINE Channel secret、Channel access token **不可以**�
 28. `supabase/028_dev_multi_items.sql`（開發確認：一張紀錄表多個品項、每個品項一張圖；建案與改版不用設計簽名；業務不再改樣品名稱；封存每張圖。執行後請重新部署 `dev-archive` 並更新備份程式）
 29. `supabase/029_dev_sales_remind.sql`（開發確認：業務簽完名後，案子卡在主管或最高主管時，業務也可以用 LINE 提醒一次；12 小時內只能提醒一次）
 30. `supabase/030_delivery_methods.sql`（文管發放方式改成三種：LINE／紙本或實體／其他；以前用 Email、雲端連結發放的紀錄照舊保留）
+31. `supabase/031_rename_sales_dept.sql`（申請表「所屬部門」的「業務部」改名為「業務處」；部門主管與過去的申請不受影響，可重複執行）
 
 ### 資料庫重點
 - 未登入的訪客沒有任何權限。

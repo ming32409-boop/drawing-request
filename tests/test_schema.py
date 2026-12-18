@@ -31,6 +31,12 @@ DEV = val("select id from departments where name='開發部'", role=None)
 OTHER = val("select id from departments where name='其他'", role=None)
 BUY = val("select id from departments where name='採購課'", role=None)
 
+# 031：「業務部」改名為「業務處」（id 不變），重複執行不會出錯也不會再改
+SALES = val("select id from departments where name='業務處'", role=None)
+ok(val("select string_agg(name, ',' order by sort_order) from departments", role=None) == '開發部,品管課,採購課,業務處,製造部,其他' and SALES != '', '031: 業務部 renamed to 業務處')
+rc, _, _ = run(open('../supabase/031_rename_sales_dept.sql').read(), role=None)
+ok(rc == 0 and val("select id from departments where name='業務處'", role=None) == SALES and val("select count(*) from departments where name='業務部'", role=None) == '0', '031: running again is a no-op')
+
 def submit(uid, dept, purpose="'設計參考'", formats="array['2D PDF']", extra_other="null", fmt_other="null", dept_other="null", need="null", types="array['圖面']"):
     return f"select submit_request({dept}::smallint, {dept_other}, {types}, 'AB-CD-123456-1/示範固定座', {purpose}, {extra_other}, {formats}, {fmt_other}, {need}, null)"
 

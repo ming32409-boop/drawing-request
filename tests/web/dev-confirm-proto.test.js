@@ -1,4 +1,4 @@
-// 開發確認原型（prototype/dev-confirm）的端對端測試
+// 新產品開發原型（prototype/dev-confirm）的端對端測試
 // - 不需要資料庫：Playwright 直接從磁碟回應網頁檔案。
 // - pdf.js 從 tests/node_modules/pdfjs-dist 提供（npm install 會裝）；沒有的話略過「上傳 PDF」那一段。
 // 執行：cd tests && node web/dev-confirm-proto.test.js
@@ -63,7 +63,7 @@ function ok(cond, msg) {
   const open = async (text) => { await cardOf(text).locator("a").click(); await page.waitForSelector(".p-meta"); };
   const ack = async () => { await page.waitForSelector(".ack-backdrop"); await page.click(".ack-check:not(.ack-cancel)"); await page.click("#ack-go"); };
 
-  console.log("開發確認原型");
+  console.log("新產品開發原型");
   await page.goto("https://proto.test/prototype/dev-confirm/");
   await page.waitForSelector(".request-item");
   // 和申請頁一致：同一份樣式、頂部列、分頁、卡片

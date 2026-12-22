@@ -48,7 +48,7 @@
   function route() {
     if (!ready) return;
     var tab = location.hash.replace("#", "");
-    // 開發確認：#dev、#dev/all、#dev/new、#dev/c/單號（畫面由 dev.js 處理）
+    // 新產品開發：#dev、#dev/all、#dev/new、#dev/c/單號（畫面由 dev.js 處理）
     if (/^dev(\/|$)/.test(tab)) {
       if (!window.DevPanel.canDev()) { showView("new"); return; }
       showView("dev");
@@ -69,7 +69,7 @@
     if (!tab) return;
     var doc = params.get("doc");
     if (doc && /^DOC-\d{8}-\d{3,}$/.test(doc)) C.setPendingDoc(tab, doc);
-    // 開發確認的通知：?tab=dev&case=DEV-… 直接打開那個開發案
+    // 新產品開發的通知：?tab=dev&case=DEV-… 直接打開那個開發案
     var devCase = params.get("case");
     if (tab === "dev" && devCase && /^DEV-\d{8}-\d{3,}$/.test(devCase)) tab = "dev/c/" + devCase;
     params.delete("tab");
@@ -109,7 +109,7 @@
       if (depts.error) throw depts.error;
       var managed = depts.data.filter(function (d) { return d.manager_id === me.data.id; })
         .map(function (d) { return d.id; });
-      // 開發部主管也能看管理看板（開發確認）
+      // 開發部主管也能看管理看板（新產品開發）
       if (depts.data.some(function (d) { return d.name === "開發部" && d.manager_id === me.data.id; })) document.getElementById("dash-link").hidden = false;
 
       var ctx = { client: client, profile: me.data, departments: depts.data, managedDepartmentIds: managed };
@@ -126,7 +126,7 @@
       window.IssueQueue.init(ctx);
       window.SearchPanel.init(ctx);
       window.AdminPanel.init(ctx);
-      // 開發確認：先讀一次清單決定要不要顯示分頁（失敗不影響申請頁）
+      // 新產品開發：先讀一次清單決定要不要顯示分頁（失敗不影響申請頁）
       await window.DevPanel.init(ctx);
 
       document.getElementById("tabs").hidden = false;

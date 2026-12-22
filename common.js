@@ -261,7 +261,7 @@
       el.hidden = true;
       el.textContent = "";
     },
-    // 開發確認的「董事長」關卡對外顯示為「最高主管」；資料庫內部代碼（狀態「待董事長批示」、
+    // 新產品開發的「董事長」關卡對外顯示為「最高主管」；資料庫內部代碼（狀態「待董事長批示」、
     // 既有簽核紀錄）不改，顯示前一律經過這裡換字。
     relabel: function (s) { return typeof s === "string" ? s.replace(/董事長/g, "最高主管") : s; },
     describeError: function (error) {
@@ -274,7 +274,8 @@
       if (error.code === "42501" && !/[一-鿿]/.test(msg)) return "沒有權限執行這個動作。";
       if (error.code === "PGRST301" || /JWT/i.test(msg)) return "登入已過期，請重新開啟頁面。";
       // 資料庫函式回傳的中文訊息直接顯示；英文或技術訊息不給使用者看（記在主控台）
-      if (msg && /[一-鿿]/.test(msg)) return msg;
+      // （資料庫訊息裡的舊名稱「開發確認」對外一律寫「新產品開發」）
+      if (msg && /[一-鿿]/.test(msg)) return msg.replace(/開發確認/g, "新產品開發");
       if (msg) console.warn("未對應的錯誤訊息", error);
       return "操作沒有完成，請再試一次；一直失敗請按頁尾「回報問題」。";
     },

@@ -1,4 +1,4 @@
-/* 開發確認（dev.js）：版面沿用申請頁的 theme.css＋style.css，這裡只放開發確認才有的元件：
+/* 新產品開發（dev.js）：版面沿用申請頁的 theme.css＋style.css，這裡只放新產品開發才有的元件：
    分頁內的子分頁、圖面預覽與簽名框、手寫簽名板、全螢幕看圖、機密通知。 */
 
 /* 子分頁（待我處理／開發案／建立開發案）：和管理設定的 subtabs 同樣式，用連結切換；撐滿一列，字不換行 */
@@ -16,6 +16,8 @@
 }
 @media (pointer: coarse) { .dev-subtabs a { min-height: 44px; } }
 @media (max-width: 360px) { .dev-subtabs a { gap: 4px; padding: 0 4px; font-size: var(--fs-small); } }
+#view-dev .list-header h2 { white-space: nowrap; }
+.dev-intro { margin: -12px 0 16px; }
 .dev-view-lead { margin: -4px 0 16px; }
 .dev-help { max-height: 85vh; overflow-y: auto; }
 .dev-help-role { margin: 16px 0 8px; font-size: var(--fs-body); font-weight: 600; color: var(--ink); }

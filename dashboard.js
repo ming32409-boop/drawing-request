@@ -14,7 +14,7 @@
   var fromIn = document.getElementById("from");
   var toIn = document.getElementById("to");
   var exportBtn = document.getElementById("export-btn");
-  var view = "req";            // req＝圖面申請、dev＝開發確認
+  var view = "req";            // req＝圖面申請、dev＝新產品開發
   var canReq = false, canDev = false;
 
   // 關卡用和申請頁進度條一樣的名稱（匯出的欄位名稱不變）
@@ -289,7 +289,7 @@
     hbars(document.getElementById(id), rows.map(function (r) { return { label: r.label, n: r.n, text: r.n + " 件" }; }));
   }
 
-  // ---------- 開發確認（文管、開發部主管） ----------
+  // ---------- 新產品開發（文管、開發部主管） ----------
   function waitText(since) {
     if (!since) return "—";
     var h = Math.max(0, (Date.now() - new Date(since).getTime()) / 3600000);
@@ -298,7 +298,7 @@
   async function loadDev(range, my) {
     var res = await client.rpc("dev_dashboard", { p_from: range[0] || null, p_to: range[1] || null });
     if (my !== loadSeq) return;   // 已經換了條件，忽略舊的結果
-    if (res.error) { loadFailed(res.error, "無法載入開發確認看板："); return; }
+    if (res.error) { loadFailed(res.error, "無法載入新產品開發看板："); return; }
     var d = res.data, k = d.counts, box = document.getElementById("dev-tiles");
     document.getElementById("range-text").textContent =
       range[0] || range[1] ? (range[0] ? slash(range[0]) : "最早") + " 至 " + (range[1] ? slash(range[1]) : "今天") + " 建立的開發案" : "全部期間的開發案";
@@ -330,7 +330,7 @@
     document.querySelectorAll("#dash-views [data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.view === v)); });
     document.getElementById("req-view").hidden = v !== "req";
     document.getElementById("dev-view").hidden = v !== "dev";
-    document.getElementById("dash-title").textContent = v === "dev" ? "開發確認概況" : "申請概況";
+    document.getElementById("dash-title").textContent = v === "dev" ? "新產品開發概況" : "申請概況";
     try { sessionStorage.setItem("dash-view", v); } catch (e) { /* 不支援就算了 */ }
   }
 
@@ -533,7 +533,7 @@
         .eq("id", session.user.id).single();
       if (me.error) throw me.error;
       document.getElementById("who").textContent = me.data.display_name;
-      // 開發確認看板：文管、開發部主管（還沒執行 025 時當作沒有）
+      // 新產品開發看板：文管、開發部主管（還沒執行 025 時當作沒有）
       var mgr = me.data.active ? await client.rpc("me_is_dev_manager") : { data: false };
       canReq = me.data.active && (me.data.is_admin || me.data.is_issuer || me.data.is_dcc);
       canDev = me.data.active && (me.data.is_dcc || (!mgr.error && mgr.data === true));

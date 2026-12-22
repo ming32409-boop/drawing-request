@@ -1,5 +1,5 @@
-/* 開發確認（原型）：版面與元件直接沿用申請頁的 theme.css + style.css。
-   這裡只放開發確認才有的東西：示範身分列、圖面預覽與簽名框、手寫簽名板、全螢幕看圖、機密通知。 */
+/* 新產品開發（原型）：版面與元件直接沿用申請頁的 theme.css + style.css。
+   這裡只放新產品開發才有的東西：示範身分列、圖面預覽與簽名框、手寫簽名板、全螢幕看圖、機密通知。 */
 
 /* ---------- 原型示範列（正式版沒有；身分由 LINE 登入決定） ---------- */
 .p-demo-bar { background: var(--surface-2); border-bottom: 1px dashed var(--line-strong); padding: 8px max(16px, (100% - var(--page-max)) / 2) 6px; }

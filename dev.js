@@ -1,4 +1,4 @@
-// 開發確認（產品修改、樣品開發紀錄表＋圖面簽認）
+// 新產品開發（產品修改、樣品開發紀錄表＋圖面簽認）
 // 開發建案 → 業務同意機密聲明、填資料欄、手寫簽名 → 主管（當面簽或 LINE）→ 偶爾最高主管 → 已簽認
 // 所有狀態變更都由資料庫函式 dev_* 檢查權限與狀態；圖面與簽名存在 Storage「dev-files」。
 // 畫面沿用申請頁的元件（卡片、進度圓點、表單區段、駁回原因、訊息、空狀態）。
@@ -114,9 +114,12 @@
   function head(title, lead) {
     return '<div class="page-head"><h2>' + esc(title) + '</h2>' + (lead ? '<p class="lead">' + esc(lead) + '</p>' : "") + '</div>';
   }
+  // 這個分頁是做什麼的：清單頁標題下與「怎麼用？」都用同一句
+  var INTRO = "開發公司還沒做過的產品。開發部送圖面，業務確認並簽名，再由主管簽核。";
   function pageHead(actions) {
-    return '<div class="page-head list-header"><h2>開發確認</h2><div class="head-actions">' +
-      '<button type="button" class="dev-text-btn dev-help-btn" data-help>怎麼用？</button>' + (actions || "") + '</div></div>';
+    return '<div class="page-head list-header"><h2>新產品開發</h2><div class="head-actions">' +
+      '<button type="button" class="dev-text-btn dev-help-btn" data-help>怎麼用？</button>' + (actions || "") + '</div></div>' +
+      '<p class="lead dev-intro">' + INTRO + '</p>';
   }
   function backRow(href, no) {
     return '<div class="dev-backrow"><a class="dev-back" href="' + href + '">返回</a>' +
@@ -392,13 +395,13 @@
     var tabs = [["todo", "待我處理"], ["all", isDev() ? "開發案" : "我的開發案"]];
     if (isDev()) tabs.push(["new", "建立開發案"]);
     var n = (cache.list || []).filter(function (c) { c.signed_sales = (c.signed || []).indexOf("sales") >= 0; return isMine(c); }).length;
-    return '<div class="subtabs dev-subtabs" role="tablist" aria-label="開發確認">' + tabs.map(function (t) {
+    return '<div class="subtabs dev-subtabs" role="tablist" aria-label="新產品開發">' + tabs.map(function (t) {
       return '<a role="tab" href="#dev' + (t[0] === "todo" ? "" : "/" + t[0]) + '" aria-selected="' + (t[0] === active) + '">' + t[1] +
         (t[0] === "todo" && n ? ' <span class="count">' + n + '</span>' : "") + '</a>';
     }).join("") + '</div>';
   }
 
-  // ---------- 怎麼用？（各角色三、四步；完整說明在 文件/開發確認操作說明.md） ----------
+  // ---------- 怎麼用？（各角色三、四步；完整說明在 文件/新產品開發操作說明.md） ----------
   var HELP = [
     ["開發部", ["「建立開發案」選圖面（PDF 會自動帶入圖名、對準章格），看放大圖確認簽名框，打勾。", "選業務 →「送給業務」，確認收件人。開發部不用簽名。", "被退回時打開案子 →「上傳修改後的圖面」，只換有改的圖。"]],
     ["業務", ["點 LINE 通知打開，先同意機密圖面管制。", "看每一張圖（多個品項要每張都看過），填客戶與預計使用時間。", "勾確認 →「簽名確認」→ 選主管：在旁邊就當面簽，不在就傳 LINE。", "圖不對按「退回修改」；客戶不要了按「取消此開發」。"]],
@@ -408,7 +411,9 @@
   function openHelp() {
     var bd = document.createElement("div");
     bd.className = "sheet-backdrop";
-    bd.innerHTML = '<div class="sheet dev-help" role="dialog" aria-modal="true" aria-labelledby="help-title"><h3 class="sheet-title" id="help-title">開發確認怎麼用</h3>' +
+    // tabindex=0：焦點先放在視窗本身，內容從頭看起（不會一打開就捲到最下面的「知道了」），鍵盤也能捲動
+    bd.innerHTML = '<div class="sheet dev-help" tabindex="0" role="dialog" aria-modal="true" aria-labelledby="help-title"><h3 class="sheet-title" id="help-title">新產品開發怎麼用</h3>' +
+      '<p class="dev-help-p">' + INTRO + '</p>' +
       HELP.map(function (h) { return '<h4 class="dev-help-role">' + h[0] + '</h4><ol class="dev-help-steps">' + h[1].map(function (x) { return '<li>' + esc(x) + '</li>'; }).join("") + '</ol>'; }).join("") +
       '<h4 class="dev-help-role">結案 PDF</h4><p class="dev-help-p">「下載 PDF」或「分享」直接用 LINE 傳給工固。在 LINE 裡下載不了時，改按「分享」，或用手機瀏覽器開啟。</p>' +
       '<div class="sheet-actions"><button type="button" class="primary" data-x>知道了</button></div></div>';
@@ -693,7 +698,7 @@
       }
       boxEl.addEventListener("pointerup", endDrag); boxEl.addEventListener("pointercancel", endDrag);
     }
-    // 放大圖：藍框四周多留一點，畫出三格，讓開發確認簽名會落在哪裡
+    // 放大圖：藍框四周多留一點，畫出三格，讓新產品開發簽名會落在哪裡
     function drawZoom(zc, it) {
       if (!zc || !it.canvas) return;
       var W = it.canvas.width, H = it.canvas.height, b = it.box;
@@ -1576,7 +1581,7 @@
       // 有角色的人一定顯示；一般同仁有自己的開發案（被指定為業務）才顯示
       var decide = function () { if (tab) tab.hidden = !canDev(); };
       decide();
-      return loadList().then(decide, function (e) { console.warn("開發確認清單讀取失敗", e); });
+      return loadList().then(decide, function (e) { console.warn("新產品開發清單讀取失敗", e); });
     },
     canDev: canDev,
     show: show,

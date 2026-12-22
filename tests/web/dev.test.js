@@ -1,4 +1,4 @@
-// 開發確認（dev.js）網頁端對端測試：網頁 →（Supabase API 請求轉成 SQL）→ 本機 PostgreSQL
+// 新產品開發（dev.js）網頁端對端測試：網頁 →（Supabase API 請求轉成 SQL）→ 本機 PostgreSQL
 // - 資料庫函式、權限、Storage 的上傳／讀取政策都是真的（storage.objects 用 tests/supabase_stub.sql 模擬）；
 //   檔案內容存在記憶體。LINE（LIFF）與登入後端用假資料代替。
 // - 執行：tests/run_web_tests.sh（接在 e2e.test.js 後面，共用同一個暫時資料庫）
@@ -218,21 +218,24 @@ async function api(route) {
   // ---------- 一般同仁：沒有角色也沒有開發案 → 看不到分頁 ----------
   {
     const p = await login('other');
-    ok(await p.locator('#tabs a[data-tab="dev"]').isHidden(), 'user without role or case does not see 開發確認');
+    ok(await p.locator('#tabs a[data-tab="dev"]').isHidden(), 'user without role or case does not see 新產品開發');
     await p.context().close();
   }
 
   // ---------- 開發部建案 ----------
   const pd = await login('dev');
-  ok(await p_visible(pd, '#tabs a[data-tab="dev"]'), 'dev member sees 開發確認 tab');
+  ok(await p_visible(pd, '#tabs a[data-tab="dev"]'), 'dev member sees 新產品開發 tab');
   await pd.click('#tabs a[data-tab="dev"]');
   await pd.waitForSelector('.dev-subtabs');
   ok((await pd.locator('.dev-subtabs a').allInnerTexts()).join('|').includes('建立開發案'), 'dev sub tabs include 建立開發案');
-  ok(await pd.locator('#view-dev .page-head h2').innerText() === '開發確認' && await pd.locator('#view-dev .page-head [data-help]').count() === 1 &&
+  ok(await pd.locator('#view-dev .page-head h2').innerText() === '新產品開發' && await pd.locator('#view-dev .page-head [data-help]').count() === 1 &&
      await pd.locator('#view-dev .page-head #dev-refresh').count() === 1, 'list header: tab name as title, 怎麼用？ and 重新整理 on the right');
+  ok((await pd.locator('#view-dev .dev-intro').innerText()).includes('還沒做過的產品'), 'list header: says it is for products never made before');
   // 怎麼用？：各角色的簡短步驟，Esc 關閉
   await pd.click('[data-help]');
   await pd.waitForSelector('#help-title');
+  await pd.waitForFunction(() => document.activeElement && document.activeElement.closest('.dev-help'));   // 焦點移進來之後才看捲動位置
+  ok(await pd.locator('.dev-help').evaluate((el) => el.scrollTop) === 0 && (await pd.locator('.dev-help').innerText()).includes('還沒做過的產品'), 'help sheet opens at the top and says what the tab is for');
   ok((await pd.locator('.dev-help').innerText()).includes('主管') && (await pd.locator('.dev-help').innerText()).includes('分享'), 'help sheet lists steps for each role and the PDF tip');
   await pd.keyboard.press('Escape');
   ok(await pd.locator('.dev-help').count() === 0, 'help sheet closes with Escape');
@@ -292,7 +295,7 @@ async function api(route) {
   await pd.waitForSelector('.dev-meta');
   ok(await pd.locator('#view-dev .dev-case-no .copy-btn').count() === 1 && await pd.locator('#dev-flash .copy-btn').count() === 1, 'case number has copy buttons (back row and success message)');
   const NO = (await pd.locator('#view-dev .dev-case-no .mono').textContent()).trim();
-  ok((await pd.locator('#view-dev .page-head h2').first().innerText()) !== '開發確認' && await pd.locator('#view-dev .eyebrow').count() === 0, 'case page: title is the sample name, no eyebrow above it');
+  ok((await pd.locator('#view-dev .page-head h2').first().innerText()) !== '新產品開發' && await pd.locator('#view-dev .eyebrow').count() === 0, 'case page: title is the sample name, no eyebrow above it');
   ok(/^DEV-\d{8}-\d{3}$/.test(NO), 'case created ' + NO);
   ok(await status(NO) === '待業務確認', 'status 待業務確認');
   const CID = (await pool.query('select id from public.dev_cases where case_no = $1', [NO])).rows[0].id;
@@ -313,7 +316,7 @@ async function api(route) {
   // ---------- 業務：從 LINE 連結打開 → 機密聲明 → 填表 → 簽名 → 傳 LINE 給主管 ----------
   const ps = await login('sales', '?tab=dev&case=' + NO);
   await ps.waitForSelector('.ack-backdrop');
-  ok(await ps.locator('#tabs a[data-tab="dev"]').isVisible(), 'sales with a case sees 開發確認 tab');
+  ok(await ps.locator('#tabs a[data-tab="dev"]').isVisible(), 'sales with a case sees 新產品開發 tab');
   ok(await ps.locator('#dev-count').innerText() === '1', 'tab shows todo count 1');
   ok(await ps.locator('.dev-preview').count() === 0 && await ps.locator('#s-sign').count() === 0, 'confidentiality notice blocks drawing and form');
   ok(new URL(ps.url()).hash === '#dev/c/' + NO, 'LINE link opened the case');
@@ -687,20 +690,20 @@ async function api(route) {
     ok(bad.length === 0, 'layout: no horizontal scroll or small tap targets at 7 widths' + (bad.length ? '  [' + bad.slice(0, 6).join('; ') + ']' : ''));
   }
 
-  // ---------- 管理看板：開發確認（文管、開發部主管） ----------
+  // ---------- 管理看板：新產品開發（文管、開發部主管） ----------
   {
     const p = await login('dcc', 'dashboard.html');
     await p.waitForSelector('#dash:not([hidden])');
-    ok(await p.locator('#dash-views').isVisible(), 'dashboard: 文管 sees the 圖面申請／開發確認 switch');
-    // 記下 #dash 的 class 變化：第一次切到開發確認時先放灰色區塊，讀到就拿掉
+    ok(await p.locator('#dash-views').isVisible(), 'dashboard: 文管 sees the 圖面申請／新產品開發 switch');
+    // 記下 #dash 的 class 變化：第一次切到新產品開發時先放灰色區塊，讀到就拿掉
     await p.evaluate(() => { window.__fl = []; new MutationObserver(() => window.__fl.push(document.getElementById('dash').className))
       .observe(document.getElementById('dash'), { attributes: true, attributeFilter: ['class'] }); });
     await p.click('#dash-views [data-view="dev"]');
     await p.waitForSelector('#dev-tiles .tile');
     await p.waitForFunction(() => !document.getElementById('dash').hasAttribute('aria-busy'));
     ok((await p.evaluate(() => window.__fl)).some(c => c.includes('first-load')) && !(await p.getAttribute('#dash', 'class')).includes('first-load'),
-       'dashboard: first visit to 開發確認 shows placeholders, removed once loaded');
-    ok(await p.locator('#dash-title').innerText() === '開發確認概況' && await p.locator('#req-view').isHidden(), 'dashboard: switches to 開發確認');
+       'dashboard: first visit to 新產品開發 shows placeholders, removed once loaded');
+    ok(await p.locator('#dash-title').innerText() === '新產品開發概況' && await p.locator('#req-view').isHidden(), 'dashboard: switches to 新產品開發');
     ok((await p.locator('#dev-tiles').innerText()).includes('已簽認'), 'dashboard: dev tiles');
     ok(await p.locator('#dev-waiting a.text-link').count() >= 1, 'dashboard: waiting list links to the case');
     ok((await p.locator('#dev-reasons').innerText()).includes('開發取消'), 'dashboard: reasons include dev cancel');
@@ -718,7 +721,7 @@ async function api(route) {
     await pool.query(`update public.departments set manager_id = '${U.other}' where name = '開發部'`);
     const pm2 = await login('other', 'dashboard.html');
     await pm2.waitForSelector('#dev-tiles .tile');
-    ok(await pm2.locator('#dash-views').isHidden() && await pm2.locator('#req-view').isHidden(), 'dashboard: 開發部主管 sees only 開發確認');
+    ok(await pm2.locator('#dash-views').isHidden() && await pm2.locator('#req-view').isHidden(), 'dashboard: 開發部主管 sees only 新產品開發');
     await pm2.context().close();
     const pso = await login('sales', 'dashboard.html');
     await pso.waitForSelector('#status.error, #status.message.error', { timeout: 10000 }).catch(() => {});

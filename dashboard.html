@@ -17,8 +17,8 @@
   <meta name="apple-mobile-web-app-title" content="圖面申請">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <script>try{var t=localStorage.getItem("app-theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.content=t==="dark"?"#16181b":"#ffffff";});}}catch(e){}</script>
-  <link rel="stylesheet" href="theme.css?v=62">
-  <link rel="stylesheet" href="dashboard.css?v=62">
+  <link rel="stylesheet" href="theme.css?v=63">
+  <link rel="stylesheet" href="dashboard.css?v=63">
 </head>
 <body>
   <div class="viz-root">
@@ -54,10 +54,10 @@
           </div>
           <!-- 篩選（套用到下方所有圖表） -->
           <form id="filters" class="filters">
-            <!-- 看板切換：圖面申請／開發確認（兩種都能看的人才會出現） -->
+            <!-- 看板切換：圖面申請／新產品開發（兩種都能看的人才會出現） -->
             <div class="seg dash-views" id="dash-views" role="group" aria-label="看板" hidden>
               <button type="button" data-view="req" aria-pressed="true">圖面申請</button>
-              <button type="button" data-view="dev" aria-pressed="false">開發確認</button>
+              <button type="button" data-view="dev" aria-pressed="false">新產品開發</button>
             </div>
             <div class="seg seg-period" role="group" aria-label="期間">
               <button type="button" data-preset="month" aria-pressed="false">本月</button>
@@ -160,9 +160,9 @@
         </div>
         </div>
 
-        <!-- 開發確認（文管、開發部主管） -->
+        <!-- 新產品開發（文管、開發部主管） -->
         <div id="dev-view" hidden>
-          <section class="tiles" id="dev-tiles" aria-label="開發確認重點數字"></section>
+          <section class="tiles" id="dev-tiles" aria-label="新產品開發重點數字"></section>
           <div class="bento">
             <section class="panel span-12" aria-labelledby="t-dev-waiting">
               <h2 id="t-dev-waiting"><span class="idx">01</span>卡在誰那裡</h2>
@@ -200,11 +200,11 @@
 
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
-  <script src="config.js?v=62"></script>
-  <script src="auth.js?v=62"></script>
-  <script src="common.js?v=62"></script>
-  <script src="support.js?v=62"></script>
-  <script src="dashboard.js?v=62"></script>
-  <script src="pwa.js?v=62"></script>
+  <script src="config.js?v=63"></script>
+  <script src="auth.js?v=63"></script>
+  <script src="common.js?v=63"></script>
+  <script src="support.js?v=63"></script>
+  <script src="dashboard.js?v=63"></script>
+  <script src="pwa.js?v=63"></script>
 </body>
 </html>

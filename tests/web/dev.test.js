@@ -215,10 +215,13 @@ async function api(route) {
   const waitStatus = async (no, want) => { for (let i = 0; i < 50; i++) { if (await status(no) === want) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
   const errs = p => p.$$eval('#view-dev .field-error', els => els.filter(e => e.textContent.trim()).length);
 
-  // ---------- 一般同仁：沒有角色也沒有開發案 → 看不到分頁 ----------
+  // ---------- 一般同仁：每個人都可以申請開發 ----------
   {
     const p = await login('other');
-    ok(await p.locator('#tabs a[data-tab="dev"]').isHidden(), 'user without role or case does not see 新產品開發');
+    ok(await p.locator('#tabs a[data-tab="dev"]').isVisible(), 'every active colleague sees 新產品開發');
+    await p.click('#tabs a[data-tab="dev"]'); await p.waitForSelector('#view-dev .empty-state');
+    const subs = (await p.locator('.dev-subtabs a').allInnerTexts()).join('|');
+    ok(subs.includes('申請開發') && !subs.includes('建立開發案'), 'colleague gets 申請開發, not 建立開發案');
     await p.context().close();
   }
 
@@ -240,12 +243,13 @@ async function api(route) {
   await pd.keyboard.press('Escape');
   ok(await pd.locator('.dev-help').count() === 0, 'help sheet closes with Escape');
   await pd.click('.dev-subtabs a[href="#dev/new"]');
+  await pd.click('.dev-create-switch [data-go="#dev/urgent"]');
   await pd.waitForSelector('#f-go');
   await pd.waitForFunction(() => document.querySelectorAll('#f-sales option').length > 1);
   await pd.fill('#f-func', '草稿測試');
   await pd.waitForTimeout(600);
   await pd.click('.dev-subtabs a[href="#dev"]'); await pd.waitForSelector('#dev-refresh');
-  await pd.click('.dev-subtabs a[href="#dev/new"]'); await pd.waitForFunction(() => document.querySelectorAll('#f-sales option').length > 1);
+  await pd.click('.dev-subtabs a[href="#dev/new"]'); await pd.click('.dev-create-switch [data-go="#dev/urgent"]'); await pd.waitForFunction(() => document.querySelectorAll('#f-sales option').length > 1);
   await pd.waitForFunction(() => document.querySelector('#f-func').value === '草稿測試');
   ok((await pd.locator('#dev-flash').innerText()).includes('上次沒送出'), 'create form restores the unsent draft');
   await pd.fill('#f-func', '');
@@ -447,7 +451,7 @@ async function api(route) {
 
   // ---------- 退回 → 改版；開發取消對業務隱藏 ----------
   async function newCase(p, name) {
-    await p.goto(PAGE + '#dev/new'); await p.waitForSelector('#f-go');
+    await p.goto(PAGE + '#dev/urgent'); await p.waitForSelector('#f-go');
     await p.setInputFiles('#f-file-0', drawingPng); await p.waitForSelector('[data-place="0"]:not([hidden])');
     await p.selectOption('#f-sales', U.sales); await p.fill('#f-name-0', name); await p.check('#f-boxok-0');
     await p.click('#f-go'); await p.click('#confirm-sheet .sheet-ok'); await p.waitForSelector('.dev-meta');
@@ -538,7 +542,7 @@ async function api(route) {
       DevPdf.titleFromItems([{ str: '圖號', x: 10, y: 50, w: 20, h: 10 }, { str: 'D-1', x: 40, y: 50, w: 20, h: 10 }]),
     ]);
     ok(t[0] === '示範桿 A' && t[1] === '示範桿 B' && t[2] === '示範桿 C' && t[3] === '', 'title detection: label left, above, with colon; nothing when there is no 圖名 ' + JSON.stringify(t));
-    await pd.goto(PAGE + '#dev/new'); await pd.waitForSelector('#f-go');
+    await pd.goto(PAGE + '#dev/urgent'); await pd.waitForSelector('#f-go');
     await pd.waitForFunction(() => document.querySelectorAll('#f-sales option').length > 1);
     await pd.setInputFiles('#f-file-0', drawingPng); await pd.waitForSelector('[data-place="0"]:not([hidden])');
     await pd.fill('#f-name-0', '示範插銷座 A 型（多品項）');
@@ -610,7 +614,7 @@ async function api(route) {
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
     await ctx.route(SB + '/**', api);
     const p = await ctx.newPage();
-    await p.goto(PAGE + '#dev/new'); await p.waitForSelector('#f-file-0', { state: 'attached' });
+    await p.goto(PAGE + '#dev/urgent'); await p.waitForSelector('#f-file-0', { state: 'attached' });
     const files = [['dev-drop-a.png', fs.readFileSync(drawingPng).toString('base64'), 'image/png'], ['dev-drop-b.pdf', fs.readFileSync(titlePdf).toString('base64'), 'application/pdf']];
     const dt = await p.evaluateHandle(list => {
       const dt = new DataTransfer();
@@ -680,7 +684,7 @@ async function api(route) {
         await c2.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: UMD, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
         await c2.route(SB + '/**', api);
         const p2 = await c2.newPage();
-        await p2.goto(PAGE + '#dev/new'); await p2.waitForSelector('#f-file-0', { state: 'attached' });
+        await p2.goto(PAGE + '#dev/urgent'); await p2.waitForSelector('#f-file-0', { state: 'attached' });
         await p2.setInputFiles('#f-file-0', titlePdf); await p2.waitForSelector('[data-place="0"]:not([hidden])');
         await p2.waitForTimeout(300);
         (await p2.evaluate(issues)).forEach(x => bad.push(w + 'px create: ' + x));
@@ -709,7 +713,7 @@ async function api(route) {
     ok((await p.locator('#dev-reasons').innerText()).includes('開發取消'), 'dashboard: reasons include dev cancel');
     const [csv] = await Promise.all([p.waitForEvent('download'), p.click('#export-btn')]);
     const text = fs.readFileSync(await csv.path(), 'utf8');
-    ok(text.startsWith('\ufeff單號,樣品名稱,狀態') && text.includes(NO), 'dashboard: export 開發案總表 CSV');
+    ok(text.startsWith('\ufeff單號,來源,樣品名稱,狀態') && text.includes('製圖人') && text.includes(NO), 'dashboard: export 開發案總表 CSV');
     if (SHOT) await p.screenshot({ path: SHOT + '/dev-dashboard.png', fullPage: true });
     // 切回圖面申請：已經讀過，不再放灰色區塊（舊圖表變淡，讀到再換掉）
     await p.evaluate(() => { window.__fl = []; });
@@ -727,6 +731,155 @@ async function api(route) {
     await pso.waitForSelector('#status.error, #status.message.error', { timeout: 10000 }).catch(() => {});
     ok((await pso.locator('#status').innerText()).includes('只開放給') && await pso.locator('#dash').isHidden(), 'dashboard: sales denied');
     await pso.context().close();
+  }
+
+  // ---------- 先申請、同意後才製圖 ----------
+  if (!process.env.SKIP_FLOW) {
+    const F = { ap: 'eeeeeeee-0000-4000-8000-000000000001', dm: 'eeeeeeee-0000-4000-8000-000000000002', boss: 'eeeeeeee-0000-4000-8000-000000000003',
+      vip: 'eeeeeeee-0000-4000-8000-000000000004' };
+    Object.assign(U, F);
+    await pool.query(`insert into auth.users values ('${F.ap}'),('${F.dm}'),('${F.boss}'),('${F.vip}');
+      insert into public.profiles (id, line_user_id, display_name, active, is_dev) values ('${F.ap}', '${lid()}', '外銷示範業務', true, false),
+        ('${F.dm}', '${lid()}', '外銷主管示範', true, false), ('${F.boss}', '${lid()}', '開發主管示範', true, true), ('${F.vip}', '${lid()}', '副總示範', true, false);
+      insert into public.departments (name, sort_order, manager_id) values ('外銷示範課', 60, '${F.dm}');
+      update public.departments set manager_id = '${F.boss}' where name = '開發部';`);
+    const shotF = async (p, n) => { if (SHOT) await p.screenshot({ path: SHOT + '/flow-' + n + '.png', fullPage: true }); };
+    const lastNo = async () => (await pool.query("select case_no from public.dev_cases order by created_at desc limit 1")).rows[0].case_no;
+    const day = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+    const open = async (p, no) => { await p.evaluate(() => { location.hash = '#dev'; }); await p.waitForSelector('#dev-refresh'); await p.evaluate(n => { location.hash = '#dev/c/' + n; }, no); await p.waitForSelector('.dev-title'); };
+
+    // 業務申請：必填、送到誰、照片、草稿
+    const pa1 = await login('ap', '#dev/new');
+    await pa1.waitForSelector('#dev-request');
+    await pa1.click('#q-go');
+    ok(await errs(pa1) === 5 && !(await pa1.locator('.sig-ov').count()), 'request: department, name, function, customer and date required');
+    await pa1.selectOption('#q-dept', { label: '外銷示範課' });
+    await pa1.waitForFunction(() => document.querySelector('#q-route').textContent.includes('外銷主管示範'));
+    ok(true, 'request: says which manager it goes to');
+    await pa1.fill('#s-name', '快拆扣件示範'); await pa1.fill('#s-func', '要能單手快拆，承重 200kg'); await pa1.fill('#s-customer', '遠洋貿易（示範）'); await pa1.fill('#s-use', day(60));
+    await pa1.waitForTimeout(600);
+    await pa1.click('.dev-subtabs a[href="#dev"]'); await pa1.waitForSelector('#dev-refresh'); await pa1.click('.dev-subtabs a[href="#dev/new"]');
+    await pa1.waitForSelector('#dev-request');
+    ok(await pa1.inputValue('#s-name') === '快拆扣件示範' && (await pa1.locator('#dev-flash').innerText()).includes('上次沒送出'), 'request: draft restored');
+    await pa1.setInputFiles('#q-file', [drawingPng, titlePdf]);
+    await pa1.waitForFunction(() => document.querySelectorAll('#q-refs .dev-ref img').length === 2);
+    ok(true, 'request: photo and PDF previews');
+    await shotF(pa1, 'request');
+    ok(await pa1.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'request: no horizontal overflow');
+    global.FAIL_ONCE = 'dev_request';
+    await pa1.click('#q-go'); await pa1.waitForSelector('.dev-act-err');
+    ok(await pa1.inputValue('#s-name') === '快拆扣件示範', 'request: a server error keeps the form');
+    await pa1.click('#q-go'); await pa1.waitForSelector('.dev-req-card');
+    const N1 = await lastNo();
+    ok(await status(N1) === '待部門主管同意' && (await pa1.locator('#dev-flash').innerText()).includes(N1), 'request: submitted to the department manager');
+    ok((await pool.query("select count(*)::int as n from storage.objects where name like '%/ref-%'")).rows[0].n === 2, 'request: photos not uploaded twice after the error');
+    await pa1.waitForFunction(() => document.querySelectorAll('.dev-req-card .dev-ref-tile img').length === 2);
+    ok((await pa1.locator('.dev-act-title').innerText()).includes('等 外銷主管示範 同意') && await pa1.locator('#d-remind').isVisible(), 'request: shows who it is waiting for, can remind');
+    ok(!(await pa1.locator('.dev-view-tabs').innerText()).includes('圖面') , 'request: no drawing tab before there is a drawing');
+    await shotF(pa1, 'waiting');
+
+    // 部門主管：待我處理有數字、退回補資料
+    const pm3 = await login('dm', '#dev');
+    await pm3.waitForSelector('#view-dev .request-item');
+    ok((await pm3.locator('#dev-count').innerText()).trim() === '1', 'manager: tab count 1');
+    await pm3.click('#view-dev .request-item a'); await pm3.waitForSelector('#g-dec');
+    await shotF(pm3, 'dept-gate');
+    await pm3.check('input[name="g-dec"][value="退回補資料"]');
+    await pm3.click('#b-go'); ok(await errs(pm3) === 1, 'manager: return needs a reason');
+    await pm3.fill('#b', '請寫出管徑'); await pm3.click('#b-go');
+    ok(await waitStatus(N1, '申請退回'), 'manager: returned for more data');
+
+    await open(pa1, N1);
+    ok((await pa1.locator('.dev-act').innerText()).includes('請寫出管徑'), 'applicant: sees what to add');
+    await pa1.click('[data-go^="#dev/edit/"]'); await pa1.waitForSelector('#dev-request');
+    ok(await pa1.inputValue('#s-customer') === '遠洋貿易（示範）', 'applicant: form keeps what was filled in');
+    await pa1.fill('#s-func', '要能單手快拆，承重 200kg，管徑 48.6mm'); await pa1.click('#q-go');
+    ok(await waitStatus(N1, '待部門主管同意'), 'applicant: resubmitted to the same stage');
+
+    await open(pm3, N1); await pm3.waitForSelector('#g-dec');
+    await pm3.check('input[name="g-dec"][value="同意開發"]'); await pm3.click('#g-ok');
+    ok(await waitStatus(N1, '待開發主管審核'), 'manager: agrees without signing');
+
+    // 開發主管：同時指派製圖人和日期
+    const pb = await login('boss', '#dev/c/' + N1); await pb.waitForSelector('#g-dec');
+    await pb.check('input[name="g-dec"][value="同意開發"]');
+    await pb.waitForFunction(() => document.querySelectorAll('#q-designer option').length > 1);
+    await pb.click('#g-ok'); ok(await errs(pb) === 2, 'dev manager: designer and date required');
+    await pb.selectOption('#q-designer', { label: '開發示範甲' }); await pb.fill('#q-plan', day(10));
+    await shotF(pb, 'dev-gate');
+    await pb.click('#g-ok'); ok(await waitStatus(N1, '製圖中'), 'dev manager: agrees and assigns in one step');
+    await pb.waitForSelector('#q-assign-box');
+    ok((await pb.locator('.dev-devonly').innerText()).includes('停止開發'), 'dev manager: can reassign or stop while drawing');
+
+    // 製圖人：上傳圖面，申請資料自動帶入
+    await open(pd, N1); await pd.waitForSelector('[data-go^="#dev/draw/"]');
+    ok((await pd.locator('.dev-act-title').innerText()).includes('輪到你製圖'), 'designer: told it is their turn');
+    await shotF(pd, 'drawing');
+    await pd.click('[data-go^="#dev/draw/"]'); await pd.waitForSelector('#f-go');
+    ok(await pd.inputValue('#f-func') === '要能單手快拆，承重 200kg，管徑 48.6mm' && !(await pd.locator('#f-sales').count()), 'designer: request data carried over, no need to pick the sales');
+    await pd.setInputFiles('#f-file-0', drawingPng); await pd.waitForSelector('#f-boxok-0', { state: 'visible' });
+    ok(await pd.inputValue('#f-name-0') === '快拆扣件示範', 'designer: product name from the request when the drawing has no title');
+    await pd.locator('#f-boxok-0').check(); await pd.fill('#f-dno', 'EXP-01');
+    await shotF(pd, 'upload');
+    await pd.click('#f-go'); await pd.waitForSelector('#confirm-sheet:not([hidden])');
+    ok((await pd.locator('#confirm-sheet').innerText()).includes('外銷示範業務'), 'designer: confirm names the applicant');
+    await pd.click('#confirm-sheet .primary'); ok(await waitStatus(N1, '待業務確認'), 'designer: drawing sent to the applicant');
+
+    // 業務看圖簽名：資料已收合帶入，主管自動帶出
+    await open(pa1, N1); await pa1.waitForSelector('#ack-ok'); await pa1.check('#ack-ok'); await pa1.click('#ack-go');
+    await pa1.waitForSelector('#s-sign'); await pa1.waitForSelector('.dev-preview img');
+    ok(!(await pa1.locator('#s-customer').isVisible()) && await pa1.inputValue('#s-customer') === '遠洋貿易（示範）', 'applicant: data already there, folded away');
+    ok((await pa1.locator('.dev-view-tabs').innerText()).includes('申請內容'), 'applicant: 申請內容 tab stays available');
+    await shotF(pa1, 'sales-sign');
+    await pa1.check('#s-ok'); await pa1.click('#s-sign'); await sign(pa1);
+    await pa1.waitForSelector('.dev-sup-name');
+    ok((await pa1.locator('.dev-sup-name').innerText()).includes('外銷主管示範') && !(await pa1.locator('#q-sup').count()), 'applicant: department manager filled in, nothing to choose');
+    await shotF(pa1, 'ask-sup');
+    await pa1.click('[data-face="0"]'); ok(await waitStatus(N1, '待主管簽核'), 'applicant: signed and sent');
+    await open(pm3, N1); await pm3.waitForSelector('#m-dec');
+    await pm3.check('input[name="m-dec"][value="同意開發"]'); await pm3.check('#m-ok'); await pm3.click('#m-sign'); await sign(pm3);
+    ok(await waitStatus(N1, '已簽認'), 'manager: signs the drawing, case closed');
+    await pm3.waitForSelector('#d-pdf');
+    await pm3.click('[data-sub="log"]');
+    const log = await pm3.locator('.dev-log').innerText();
+    ok(['申請', '退回補資料', '重新送出', '部門主管同意', '開發主管同意', '完成製圖', '業務簽名', '主管簽名'].every(x => log.includes(x)), 'log: the whole story under one case number');
+
+    // 開發部代高階主管填表 → 本人簽一次
+    await pd.goto(PAGE + '#dev/new'); await pd.reload(); await pd.waitForSelector('#q-for');   // 重新整理：同仁名單是這段測試才加的
+    await pd.waitForFunction(() => document.querySelectorAll('#q-for option').length > 1);
+    await pd.click('#q-go'); ok(await errs(pd) === 3, 'proxy: only executive, name and function required');
+    await pd.selectOption('#q-for', { label: '副總示範' }); await pd.fill('#s-name', '輕量支架示範'); await pd.fill('#s-func', '比現有款輕三成');
+    await shotF(pd, 'proxy');
+    await pd.click('#q-go'); await pd.waitForSelector('.dev-req-card');
+    const N2 = await lastNo();
+    ok(await status(N2) === '待開發主管審核', 'proxy: goes straight to the dev manager');
+    await open(pb, N2); await pb.waitForSelector('#g-dec');
+    await pb.check('input[name="g-dec"][value="同意開發"]'); await pb.waitForFunction(() => document.querySelectorAll('#q-designer option').length > 1);
+    await pb.selectOption('#q-designer', { index: 1 }); await pb.fill('#q-plan', day(5)); await pb.click('#g-ok'); await waitStatus(N2, '製圖中');
+    await open(pd, N2); await pd.click('[data-go^="#dev/draw/"]'); await pd.waitForSelector('#f-go');
+    await pd.setInputFiles('#f-file-0', titlePdf); await pd.waitForSelector('#f-boxok-0', { state: 'visible' }); await pd.locator('#f-boxok-0').check();
+    ok((await pd.locator('#f-go').innerText()).includes('副總示範'), 'proxy: button names the executive');
+    await pd.click('#f-go'); await pd.click('#confirm-sheet .primary'); ok(await waitStatus(N2, '待主管簽核'), 'proxy: drawing goes to the executive');
+    const pv = await login('vip', '#dev/c/' + N2); await pv.waitForSelector('#m-dec'); await pv.waitForSelector('.dev-preview img');
+    await pv.check('input[name="m-dec"][value="同意開發"]');
+    ok(await pv.locator('#m-chair-wrap').isHidden(), 'executive: no 需最高主管批示 option');
+    ok(!(await pv.locator('.dev-progress-card').innerText()).includes('業務'), 'executive: progress has no sales step');
+    await shotF(pv, 'executive');
+    await pv.check('#m-ok'); await pv.click('#m-sign'); await sign(pv);
+    ok(await waitStatus(N2, '已簽認'), 'executive: one signature closes the case');
+    await pv.waitForSelector('#d-pdf'); await pv.click('[data-sub="form"]'); await pv.waitForSelector('.dev-preview img'); await shotF(pv, 'executive-form');
+
+    // 撤回、開發主管停止
+    await pa1.evaluate(() => { location.hash = '#dev/new'; }); await pa1.waitForSelector('#dev-request');
+    ok(await pa1.locator('#q-dept option:checked').innerText() === '外銷示範課', 'request: remembers the department');
+    await pa1.fill('#s-name', '撤回示範'); await pa1.fill('#s-func', '測試'); await pa1.fill('#s-customer', '遠洋貿易（示範）'); await pa1.fill('#s-use', day(30));
+    await pa1.click('#q-go'); await pa1.waitForSelector('[data-toggle="w"]');
+    const N3 = await lastNo();
+    await pa1.click('[data-toggle="w"]'); await pa1.fill('#w', '客戶不需要了'); await pa1.click('#w-go'); await pa1.click('#confirm-sheet button:has-text("撤回")');
+    ok(await waitStatus(N3, '申請撤回') && !(await pa1.locator('.sig-ov').count()), 'applicant: withdraws without signing');
+    await pa1.waitForFunction(() => document.querySelector('.dev-act-title').textContent.includes('已撤回'));
+    await shotF(pa1, 'withdrawn');
+    for (const p of [pa1, pm3, pb, pv]) await p.context().close();
   }
 
   // ---------- 管理設定：三個新開關 ----------

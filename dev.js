@@ -1,5 +1,6 @@
 // 新產品開發（產品修改、樣品開發紀錄表＋圖面簽認）
-// 開發建案 → 業務同意機密聲明、填資料欄、手寫簽名 → 主管（當面簽或 LINE）→ 偶爾最高主管 → 已簽認
+// 業務申請 → 部門主管同意 → 開發主管同意並指派 → 製圖上傳 → 業務看圖簽名 → 主管（當面簽或 LINE）→ 偶爾最高主管 → 已簽認
+// 高階主管由開發部代填：直接送開發主管，圖面完成後本人簽一次。急件：開發部直接建案（圖面已完成）。
 // 所有狀態變更都由資料庫函式 dev_* 檢查權限與狀態；圖面與簽名存在 Storage「dev-files」。
 // 畫面沿用申請頁的元件（卡片、進度圓點、表單區段、駁回原因、訊息、空狀態）。
 (function () {
@@ -9,9 +10,13 @@
   var ACK_TITLE = "機密圖面管制通知";
   var ACK_BODY = "本圖面屬本公司機密管制文件，僅供內部開發確認及簽核使用，未經授權，嚴禁擅自複製、轉傳或對外揭露。";
   var ACK_CHECK = "本人已詳閱並同意遵守機密文件管制規範。";
-  var OPEN = ["待業務確認", "待主管簽核", "待董事長批示", "退回修改"];
+  var APPLYING = ["待部門主管同意", "待開發主管審核", "製圖中", "申請退回"];      // 圖面完成前
+  var OPEN = APPLYING.concat(["待業務確認", "待主管簽核", "待董事長批示", "退回修改"]);
+  var BACK = ["退回修改", "申請退回"];
   var CLOSED = ["已簽認", "主管否決", "業務取消", "開發取消", "已結案"];
-  var BADGE = { "待業務確認": "s-review", "待主管簽核": "s-review", "待董事長批示": "s-review", "退回修改": "s-issue",
+  var BADGE = { "待部門主管同意": "s-review", "待開發主管審核": "s-review", "製圖中": "s-review", "申請退回": "s-issue",
+    "申請未通過": "s-rejected", "申請撤回": "s-withdrawn",
+    "待業務確認": "s-review", "待主管簽核": "s-review", "待董事長批示": "s-review", "退回修改": "s-issue",
     "已簽認": "s-done", "主管否決": "s-rejected", "業務取消": "s-withdrawn", "開發取消": "s-withdrawn", "已結案": "s-withdrawn" };
   var SIG_SLUG = { design: "design", sales: "sales", supervisor: "supervisor", chair: "chair", sales_cancel: "salescancel", dev_cancel: "devcancel" };
   var INK = "#14254a";
@@ -32,6 +37,11 @@
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
   function mkCanvas(w, h) { var c = document.createElement("canvas"); c.width = w; c.height = h; return c; }
   function isDev() { return !!(me && me.is_dev); }
+  function isDevMgr() { return !!(ctx && (ctx.departments || []).some(function (d) { return d.name === "開發部" && d.manager_id === me.id; })); }
+  function canProxy() { return isDev() || isDevMgr(); }                                 // 代高階主管填表
+  function byProxy(c) { return c.origin === "高階主管代填"; }
+  function singleSign(c) { return byProxy(c) || (c.origin === "業務申請" && c.sales_id === c.supervisor_id); }   // 圖面只簽一次名
+  function whoLabel(c) { return byProxy(c) ? "提出主管" : "業務"; }
   function rand() { var a = new Uint8Array(8); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (x) { return (x % 36).toString(36); }).join(""); }
   function ua() { return (navigator.userAgent || "").slice(0, 300); }
   function today() { return C.todayTaipei(); }
@@ -115,7 +125,7 @@
     return '<div class="page-head"><h2>' + esc(title) + '</h2>' + (lead ? '<p class="lead">' + esc(lead) + '</p>' : "") + '</div>';
   }
   // 這個分頁是做什麼的：清單頁標題下與「怎麼用？」都用同一句
-  var INTRO = "開發公司還沒做過的產品。開發部送圖面，業務確認並簽名，再由主管簽核。";
+  var INTRO = "開發公司還沒做過的產品。先申請，主管同意後開發部製圖，最後看圖簽名。";
   function pageHead(actions) {
     return '<div class="page-head list-header"><h2>新產品開發</h2><div class="head-actions">' +
       '<button type="button" class="dev-text-btn dev-help-btn" data-help>怎麼用？</button>' + (actions || "") + '</div></div>' +
@@ -338,23 +348,48 @@
   // =====================================================================
   // 清單
   // =====================================================================
-  function isMine(c) {      // 輪到我處理
+  function isMine(c) {      // 輪到我處理（資料庫判斷；下面是舊版資料庫的備用判斷）
+    if (typeof c.my_turn === "boolean") return c.my_turn;
     if (c.status === "待業務確認") return c.sales_id === me.id && !c.signed_sales;
     if (c.status === "待主管簽核") return c.supervisor_id === me.id;
     if (c.status === "待董事長批示") return !!me.is_chairman;
     if (c.status === "退回修改") return isDev();
     return false;
   }
-  function progressSteps(c, signed) {
+  // 圖面完成前：申請 → 部門主管 → 開發主管 → 製圖 → 簽名
+  function applySteps(c) {
+    var st = c.status, proxy = byProxy(c);
+    var deptOk = c.dept_ok === undefined ? !!c.dept_approver_id : c.dept_ok;
+    var assigned = !!c.designer_name;
+    var steps = [[proxy ? "代填" : "申請", "done"]];
+    // 部門主管就是開發主管時兩關合併，只顯示開發主管
+    if (!proxy && (deptOk || st !== "待開發主管審核")) steps.push(["部門主管", deptOk ? "done" : st === "待部門主管同意" ? "current" : "todo"]);
+    steps.push(["開發主管", assigned ? "done" : st === "待開發主管審核" ? "current" : "todo"]);
+    steps.push(["製圖", st === "製圖中" ? "current" : "todo"]);
+    steps.push([proxy ? "主管簽名" : "簽名", "todo"]);
+    if (st === "申請退回") steps[0] = ["補資料", "current"];
+    if (st === "申請撤回") { steps.forEach(function (x) { x[1] = "todo"; }); steps[0] = ["已撤回", "rejected"]; }
+    if (st === "申請未通過") {
+      var at = assigned ? steps.length - 2 : deptOk || proxy ? steps.length - 3 : 1;
+      steps[at] = [assigned ? "停止開發" : "不同意", "rejected"];
+    }
+    return steps;
+  }
+  function drawnSteps(c, signed) {
     var has = function (r) { return (signed || []).indexOf(r) >= 0; };
-    var st = c.status;
+    var st = c.status, one = singleSign(c);
     var steps = [["開發", "done"]];
-    steps.push([st === "業務取消" ? "業務取消" : st === "退回修改" ? "退回修改" : "業務",
+    if (!one) steps.push([st === "業務取消" ? "業務取消" : st === "退回修改" ? "退回修改" : "業務",
       st === "業務取消" ? "rejected" : has("sales") ? "done" : (st === "待業務確認" || st === "退回修改") ? "current" : "todo"]);
-    steps.push([st === "主管否決" ? "主管否決" : "主管", st === "主管否決" ? "rejected" : has("supervisor") ? "done" : st === "待主管簽核" ? "current" : "todo"]);
+    steps.push([st === "主管否決" ? "主管否決" : one && st === "退回修改" ? "退回修改" : one && st === "業務取消" ? "已取消" : "主管",
+      st === "主管否決" || (one && st === "業務取消") ? "rejected" : has("supervisor") ? "done" : st === "待主管簽核" || (one && st === "退回修改") ? "current" : "todo"]);
     if (c.need_chair || st === "待董事長批示") steps.push(["最高主管", has("chair") ? "done" : st === "待董事長批示" ? "current" : "todo"]);
     steps.push(st === "已簽認" ? ["完成", "done"] : st === "開發取消" ? ["開發取消", "rejected"] : st === "已結案" ? ["已結案", "ended"] : ["完成", "todo"]);
     if (st === "開發取消" || st === "已結案") steps.forEach(function (s) { if (s[1] === "current") s[1] = "todo"; });
+    return steps;
+  }
+  function progressSteps(c, signed) {
+    var steps = c.has_drawing === false ? applySteps(c) : drawnSteps(c, signed);
     var words = { done: "已完成", current: "進行中", todo: "尚未開始", rejected: "未通過", ended: "已結束" };
     return '<ol class="progress" style="grid-template-columns:repeat(' + steps.length + ',1fr)" aria-label="進度：' +
       esc(steps.map(function (s) { return s[0] + words[s[1]]; }).join("，")) + '">' +
@@ -364,14 +399,21 @@
     if (OPEN.indexOf(c.status) < 0) return "";
     var u = C.urgency(since || c.updated_at, null);
     var h = u.el.innerHTML;
-    if (c.use_date) {
-      var days = Math.round((Date.parse(String(c.use_date).slice(0, 10) + "T00:00:00Z") - Date.parse(today() + "T00:00:00Z")) / 86400000);
-      var md = String(c.use_date).slice(5, 10).replace("-", "/");
-      h += days < 0 ? '<span class="u-chip u-need u-over">預計使用已過 ' + (-days) + ' 天</span>'
-        : days <= 7 ? '<span class="u-chip u-need u-soon">預計使用剩 ' + days + ' 天（' + md + '）</span>'
-        : '<span class="u-chip u-need">預計使用 ' + md + '</span>';
-    }
+    var chip = function (label, day) {
+      var n = Math.round((Date.parse(String(day).slice(0, 10) + "T00:00:00Z") - Date.parse(today() + "T00:00:00Z")) / 86400000), t = String(day).slice(5, 10).replace("-", "/");
+      return n < 0 ? '<span class="u-chip u-need u-over">' + label + '已過 ' + (-n) + ' 天</span>'
+        : n <= 7 ? '<span class="u-chip u-need u-soon">' + label + (n ? '剩 ' + n + ' 天' : '是今天') + '（' + t + '）</span>'
+        : '<span class="u-chip u-need">' + label + ' ' + t + '</span>';
+    };
+    if (c.status === "製圖中" && c.plan_date) h += chip("預計完成", c.plan_date);
+    else if (c.use_date) h += chip("預計使用", c.use_date);
     return '<div class="urgency">' + h + '</div>';
+  }
+  function cardMeta(c) {
+    var a = [(byProxy(c) ? "主管 " : "業務 ") + c.sales_name];
+    if (c.has_drawing === false) { if (c.department) a.push(c.department); if (c.designer_name) a.push("製圖 " + c.designer_name); }
+    else a.push("版次 " + c.rev);
+    return a.concat(fmtDay(c.created_at)).join("・");
   }
   function card(c) {
     var upd = ui.updated && ui.updated[c.case_no];
@@ -380,7 +422,7 @@
       (upd ? '<span class="item-flags"><span class="badge new-badge">有新進度</span></span>' : "") +
       '<span class="badge status ' + (BADGE[c.status] || "") + '">' + esc(C.relabel(c.status)) + '</span></div>' +
       '<p class="item-summary">' + esc(c.sample_name) + '</p>' +
-      '<div class="item-meta-row"><p class="item-meta">業務 ' + esc(c.sales_name) + '・版次 ' + c.rev + '・' + esc(fmtDay(c.created_at)) + '</p>' +
+      '<div class="item-meta-row"><p class="item-meta">' + esc(cardMeta(c)) + '</p>' +
       '<span class="chev dev-go" aria-hidden="true"></span></div>' +
       urgencyHtml(c, c.waiting_since) + progressSteps(c, c.signed) + '</a></li>';
   }
@@ -393,7 +435,7 @@
 
   function subtabs(active) {
     var tabs = [["todo", "待我處理"], ["all", isDev() ? "開發案" : "我的開發案"]];
-    if (isDev()) tabs.push(["new", "建立開發案"]);
+    tabs.push(["new", canProxy() ? "建立開發案" : "申請開發"]);
     var n = (cache.list || []).filter(function (c) { c.signed_sales = (c.signed || []).indexOf("sales") >= 0; return isMine(c); }).length;
     return '<div class="subtabs dev-subtabs" role="tablist" aria-label="新產品開發">' + tabs.map(function (t) {
       return '<a role="tab" href="#dev' + (t[0] === "todo" ? "" : "/" + t[0]) + '" aria-selected="' + (t[0] === active) + '">' + t[1] +
@@ -403,9 +445,10 @@
 
   // ---------- 怎麼用？（各角色三、四步；完整說明在 文件/新產品開發操作說明.md） ----------
   var HELP = [
-    ["開發部", ["「建立開發案」選圖面（PDF 會自動帶入圖名、對準章格），看放大圖確認簽名框，打勾。", "選業務 →「送給業務」，確認收件人。開發部不用簽名。", "被退回時打開案子 →「上傳修改後的圖面」，只換有改的圖。"]],
-    ["業務", ["點 LINE 通知打開，先同意機密圖面管制。", "看每一張圖（多個品項要每張都看過），填客戶與預計使用時間。", "勾確認 →「簽名確認」→ 選主管：在旁邊就當面簽，不在就傳 LINE。", "圖不對按「退回修改」；客戶不要了按「取消此開發」。"]],
-    ["主管", ["先選「同意開發／退回修改／否決」。", "同意或否決要勾確認並簽名；退回修改只要寫原因。", "偶爾需要最高主管看時，同意時勾「需最高主管批示」。"]],
+    ["業務（內銷、外銷）", ["「申請開發」填客戶、產品名稱與功能、預計使用時間，可以附照片或草圖。部門主管和開發主管會依序收到 LINE。", "被要求補資料時，打開案子補好再送出，會直接回到原本那一關。", "圖面完成後點 LINE 通知打開，先同意機密圖面管制，每一張圖都要看過。", "勾確認 →「簽名確認」，再送主管簽：在旁邊就當面簽，不在就傳 LINE。圖不對按「退回修改」。"]],
+    ["部門主管", ["收到申請後選「同意開發／退回補資料／不同意」，不用簽名。", "圖面完成、業務簽完後，選「同意開發／退回修改／否決」；同意或否決要簽名。"]],
+    ["開發主管", ["決定要不要做。同意時一起選製圖人和預計完成日。", "製圖中可以改派、改日期，或停止開發。"]],
+    ["開發部", ["輪到你製圖時，打開案子 →「上傳完成的圖面」（PDF 會自動帶入圖名、對準章格），看放大圖確認簽名框。", "高階主管要開發的產品，用「建立開發案」代填；圖面完成後由主管本人簽一次。", "圖面已經畫好的急件，用「建立開發案」裡的「急件」直接送簽。", "被退回時打開案子 →「上傳修改後的圖面」，只換有改的圖。"]],
     ["最高主管", ["收到 LINE 後打開，寫批示（可不填）→「簽名批示」。"]]
   ];
   function openHelp() {
@@ -467,15 +510,15 @@
       var html;
       if (tab === "todo") {
         html = list(rows.filter(isMine).sort(byWait), "目前沒有要你處理的開發案",
-          isDev() ? "業務退回要改圖時，會出現在這裡。" : "開發部送圖面來、或業務請你簽核時，會用 LINE 通知你。");
+          isDev() ? "指派給你製圖、或圖面被退回時，會出現在這裡。" : "要開發新產品，按上方「申請開發」。輪到你審核或簽名時，會用 LINE 通知你。");
       } else {
         var f = ui.filter, q = ui.q.toLowerCase();
         var shown = rows.filter(function (c) {
-          return f === "all" ? true : f === "return" ? c.status === "退回修改" : f === "open" ? OPEN.indexOf(c.status) >= 0 : OPEN.indexOf(c.status) < 0;
+          return f === "all" ? true : f === "return" ? BACK.indexOf(c.status) >= 0 : f === "open" ? OPEN.indexOf(c.status) >= 0 : OPEN.indexOf(c.status) < 0;
         }).filter(function (c) {
-          return !q || [c.case_no, c.sample_name, c.sales_name, c.supervisor_name].join(" ").toLowerCase().indexOf(q) >= 0;
+          return !q || [c.case_no, c.sample_name, c.sales_name, c.supervisor_name, c.department, c.designer_name].join(" ").toLowerCase().indexOf(q) >= 0;
         }).sort(function (a, b) {
-          var ra = a.status === "退回修改" ? 0 : 1, rb = b.status === "退回修改" ? 0 : 1;
+          var ra = BACK.indexOf(a.status) >= 0 ? 0 : 1, rb = BACK.indexOf(b.status) >= 0 ? 0 : 1;
           return ra !== rb ? ra - rb : (f === "open" ? byWait(a, b) : byNew(a, b));
         });
         html = '<form class="search-bar" id="dev-search" role="search" novalidate><label for="dev-q" class="visually-hidden">關鍵字</label>' +
@@ -483,11 +526,11 @@
           '<button type="submit" class="primary small">搜尋</button></form>' +
           (q ? '<p class="result-count">找到 ' + shown.length + ' 筆' + '</p>' : "") +
           '<div class="filter-row"><div class="status-filter" role="group" aria-label="狀態">' +
-          [["open", "進行中"], ["return", "退回修改"], ["closed", "已結案"], ["all", "全部"]].map(function (t) {
+          [["open", "進行中"], ["return", "已退回"], ["closed", "已結案"], ["all", "全部"]].map(function (t) {
             return '<button type="button" data-f="' + t[0] + '" aria-pressed="' + (f === t[0]) + '">' + t[1] + '</button>';
           }).join("") + '</div></div>' +
           list(shown, q ? "找不到符合「" + ui.q + "」的開發案" : f === "open" ? "沒有進行中的開發案" : "沒有開發案",
-            q ? "換個關鍵字，或切到「全部」。" : isDev() && f === "open" ? "圖面內部審核 OK 後，到「建立開發案」送給業務確認。" : "");
+            q ? "換個關鍵字，或切到「全部」。" : f === "open" ? "要開發新產品，按上方「" + (canProxy() ? "建立開發案" : "申請開發") + "」。" : "");
       }
       $(".skel-list", view).outerHTML = html;
       if ($(".request-list", view)) ui.listShown = true;   // 之後換篩選、重新整理時卡片不再重播進場動畫
@@ -528,8 +571,9 @@
       if (err) err.textContent = b[1];
       if (el) (el.type === "file" ? el.parentNode : el.type === "checkbox" || el.type === "radio" ? el.closest(".dev-confirm, .choices") || el : el).classList.add("invalid");
     });
+    bad.forEach(function (b) { var el = document.getElementById(b[0]), dt = el && el.closest("details"); if (dt) dt.open = true; });   // 收合的欄位有錯就打開
     var first = document.getElementById(bad[0][0]);
-    if (first) (first.type === "file" || first.type === "checkbox" ? first.parentNode : first).scrollIntoView({ block: "center", behavior: "smooth" });
+    if (first) (first.type === "file" || first.type === "checkbox" || first.type === "radio" ? first.parentNode : first).scrollIntoView({ block: "center", behavior: "smooth" });
   }
   function reasonBox(id, label, reasons, placeholder, goLabel, hidden) {
     return '<div class="reject-box" id="' + id + '-box"' + (hidden ? " hidden" : "") + '>' +
@@ -564,23 +608,26 @@
   function busyBtn(btn, text) { var old = btn.textContent; btn.disabled = true; btn.textContent = text; return function () { btn.disabled = false; btn.textContent = old; }; }
 
   // =====================================================================
-  // 建案／改版（開發部）
+  // 上傳圖面：急件建案、申請同意後完成製圖、改版（開發部）
   // =====================================================================
   function renderCreate(base) {
     if (!isDev()) { go("#dev"); return; }
-    var isRev = !!base;
-    if (isRev && base.case.status !== "退回修改") { go("#dev/c/" + base.case.case_no); return; }
+    var isRev = !!base && base.case.status === "退回修改", isDraw = !!base && base.case.status === "製圖中";
+    if (base && !isRev && !isDraw) { go("#dev/c/" + base.case.case_no); return; }
+    var one = !!base && (base.case.single_sign || singleSign(base.case)), signer = base ? base.case.sales_name : "";
     var lastBox = C.store.get("dev-last-box") || SAMPLE_BOX;
     // 每個品項：{ name, auto（名稱是系統帶入的）, file, sha, canvas, box, old（改版時上一版的圖面） }
-    var newItem = function () { return { name: "", auto: true, file: null, sha: null, canvas: null, box: Object.assign({}, lastBox), old: null }; };
-    var d = ui.draft = { id: isRev ? base.case.id : null,
+    var newItem = function (name) { return { name: name || "", auto: true, file: null, sha: null, canvas: null, box: Object.assign({}, lastBox), old: null }; };
+    var d = ui.draft = { id: base ? base.case.id : null, key: createDraftKey(base),
       items: isRev ? P.currentItems(base).map(function (r) { return { name: r.sample_name, auto: false, file: null, sha: null, canvas: null, box: Object.assign({}, r.stamp_box), old: r }; })
-        : [newItem()] };
+        : [newItem(isDraw ? base.case.sample_name : "")] };
     var lastReturn = isRev ? base.events.filter(function (e) { return e.action === "退回修改"; }).pop() : null;
     view.innerHTML = (isRev ? backRow("#dev/c/" + esc(base.case.case_no), base.case.case_no) +
-        head("上傳修改後的圖面", "改成版次 " + (base.case.rev + 1) + "。只要換有修改的圖，其他品項沿用原圖。舊版的簽名會作廢，業務與主管要重新簽名；業務填過的資料會保留。")
-      : pageHead("") + subtabs("new") +
-        '<p class="lead dev-view-lead">圖面內部審核 OK 後建案。一張紀錄表可以有多個品項，每個品項一張圖。系統會用 LINE 通知業務確認並簽名。</p>') +
+        head("上傳修改後的圖面", "改成版次 " + (base.case.rev + 1) + "。只要換有修改的圖，其他品項沿用原圖。舊版的簽名會作廢，" + (one ? signer + "要重新簽名。" : "業務與主管要重新簽名；業務填過的資料會保留。"))
+      : isDraw ? backRow("#dev/c/" + esc(base.case.case_no), base.case.case_no) +
+        head("上傳完成的圖面", "圖面內部審核 OK 後送出，" + signer + " 會收到 LINE 通知" + (one ? "，簽名後就結案。" : "確認並簽名。") + "一張紀錄表可以有多個品項，每個品項一張圖。")
+      : pageHead("") + subtabs("new") + createSwitch("urgent") +
+        '<p class="lead dev-view-lead">圖面已經畫好、內部審核 OK，直接送給業務簽名，不經過申請。一張紀錄表可以有多個品項，每個品項一張圖。</p>') +
       (lastReturn ? '<div class="external dev-return-note">' + esc(lastReturn.actor_name) + ' 退回：' + esc(lastReturn.note) + '</div>' : "") +
       flashBox() +
       '<form class="card dev-form" novalidate>' +
@@ -596,26 +643,23 @@
         ? section("02", "修改說明", field("f-revnote", "修改了什麼", '<textarea id="f-revnote" rows="3" maxlength="500" placeholder="例如：插銷孔位置下移 10mm"></textarea>', { req: true, hint: "會寫進簽核紀錄，業務重新確認時看得到。" }) +
             field("f-dno", "圖號", input("f-dno", base.case.drawing_no, "text", ' maxlength="60"')))
         : section("02", "案件資料",
-            field("f-sales", "業務", '<select id="f-sales"><option value="">請選擇</option></select>', { req: true, hint: "誰提出這個開發。系統會用 LINE 通知他確認。" }) +
-            field("f-func", "產品功能描述", '<textarea id="f-func" rows="3" maxlength="1000" placeholder="業務口頭說的需求，先幫他寫下來"></textarea>', { hint: "業務簽名時可以補充。" })) +
+            (isDraw ? '<details class="dev-more"><summary><span class="dev-more-title">申請內容</span><span class="dev-more-sub">' + esc([signer, base.case.customer].filter(Boolean).join("・")) + '</span></summary><div class="dev-more-body">' + requestDl(base) + '</div></details>'
+              : field("f-sales", "業務", '<select id="f-sales"><option value="">請選擇</option></select>', { req: true, hint: "誰提出這個開發。系統會用 LINE 通知他確認。" })) +
+            field("f-func", "產品功能描述", '<textarea id="f-func" rows="3" maxlength="1000" placeholder="業務口頭說的需求，先幫他寫下來">' + esc(isDraw ? base.case.func : "") + '</textarea>',
+              { hint: isDraw ? "申請時寫的，會印在紀錄表上；可以依圖面補充。" : "業務簽名時可以補充。" })) +
           section("03", "開發欄",
             field("f-dno", "圖號", input("f-dno", "", "text", ' maxlength="60"')) +
             field("f-init", "初估（原始）圖面", input("f-init", "", "text", ' maxlength="100" placeholder="例如：版次 1 初估圖"')) +
             field("f-quote", "報價完成時間", input("f-quote", "", "date")) +
             field("f-notes", "開發備註", '<textarea id="f-notes" rows="2" maxlength="500" placeholder="會寫進紀錄表的「開發部進度紀錄」"></textarea>'), "選填")) +
-      '<div class="form-actions"><button type="button" class="primary" id="f-go">' + (isRev ? "送給業務重新確認" : "送給業務") + '</button></div></form>';
+      '<div class="form-actions"><button type="button" class="primary" id="f-go">' + (isDraw || one ? "送給 " + esc(signer) + " 簽名" : isRev ? "送給業務重新確認" : "送給業務") + '</button></div></form>';
     showFlash();
-    if (isRev) addCopy(base.case.case_no);
+    if (base) addCopy(base.case.case_no);
+    if (isDraw) bindRefs(base);
 
-    if (!isRev) people().then(function (p) {
-      var sel = $("#f-sales", view); if (!sel) return;
-      // 最近送過的業務放最上面，少滑一點也比較不會選錯同名的人
-      var recent = (C.store.get("dev-recent-sales") || []).map(function (id) { return p.users.filter(function (u) { return u.id === id; })[0]; }).filter(Boolean);
-      function addTo(parent, u) { var o = document.createElement("option"); o.value = u.id; o.textContent = u.name; parent.appendChild(o); }
-      if (recent.length) {
-        var g1 = document.createElement("optgroup"); g1.label = "最近送過"; recent.forEach(function (u) { addTo(g1, u); }); sel.appendChild(g1);
-        var g2 = document.createElement("optgroup"); g2.label = "全部同仁"; p.users.forEach(function (u) { if (recent.indexOf(u) < 0) addTo(g2, u); }); sel.appendChild(g2);
-      } else p.users.forEach(function (u) { addTo(sel, u); });
+    if (!isRev) (isDraw ? Promise.resolve(null) : people()).then(function (p) {
+      if (!$(".dev-form", view) || ui.draft !== d) return;
+      if (p) fillPeople($("#f-sales", view), p.users, "dev-recent-sales");
       if (restoreCreateDraft()) flash("info", "已帶入上次沒送出的內容；圖面要重新選擇。");
       var t = null;
       $(".dev-form", view).addEventListener("input", function () { clearTimeout(t); t = setTimeout(saveCreateDraft, 400); });
@@ -733,6 +777,7 @@
         var from = "";
         if (!cur || it.auto) {
           if (r[1].title) { it.name = r[1].title; from = "已從圖面的「圖名」帶入樣品名稱，請確認。"; }
+          else if (isDraw && i === 0) { it.name = cur || base.case.sample_name; from = "圖面上讀不到圖名，先用申請時的產品名稱，請確認。"; }
           else { it.name = f.name.replace(/\.[^.]+$/, "").slice(0, 100); from = "圖面上讀不到圖名，先用檔名當樣品名稱，請確認。"; }
           it.auto = true;
         } else it.name = cur;
@@ -800,19 +845,20 @@
       if (isRev) {
         if (!d.items.some(function (it) { return it.file; })) bad.push(["f-file-0", "請至少換一張修改後的圖面。"]);
         if (!$("#f-revnote", view).value.trim()) bad.push(["f-revnote", "請填寫修改說明。"]);
-      } else if (!$("#f-sales", view).value) bad.push(["f-sales", "請選擇業務。"]);
+      } else if (!isDraw && !$("#f-sales", view).value) bad.push(["f-sales", "請選擇業務。"]);
       if (bad.length) { showErrors(bad); return; }
       if (!isRev) {
         // 送出前再確認一次收件人：選錯人，圖面就給了不該看的人
-        var ss = $("#f-sales", view), salesName = ss.options[ss.selectedIndex].textContent;
-        var ok = await C.confirm({ title: "送給 " + salesName + " 確認？", body: salesName + " 會收到 LINE 通知，確認 " + d.items.length + " 張圖面並簽名。送出後不能改業務。", ok: "送給 " + salesName });
+        var ss = $("#f-sales", view), salesName = isDraw ? signer : ss.options[ss.selectedIndex].textContent;
+        var ok = await C.confirm({ title: "送給 " + salesName + " 確認？", body: salesName + " 會收到 LINE 通知，確認 " + d.items.length + " 張圖面並簽名。" + (isDraw ? "" : "送出後不能改業務。"), ok: "送給 " + salesName });
         if (!ok) return;
       }
       var btn = $("#f-go", view), done = busyBtn(btn, "送出中…");
       var roundBox = function (b) { return { x: +b.x.toFixed(4), y: +b.y.toFixed(4), w: +b.w.toFixed(4), h: +b.h.toFixed(4), grid: !!b.grid }; };
+      var sentTo = "待業務確認";
       var firstNew = d.items.filter(function (it) { return it.file; })[0];
       if (firstNew) C.store.set("dev-last-box", roundBox(firstNew.box));
-      var idP = isRev ? Promise.resolve(d.id) : rpc("dev_new_case_id");
+      var idP = base ? Promise.resolve(d.id) : rpc("dev_new_case_id");
       idP.then(function (id) {
         d.id = id;
         var rev = isRev ? base.case.rev + 1 : 1;
@@ -833,7 +879,12 @@
           btn.textContent = "送出中…";
           if (isRev) {
             return rpc("dev_revise", { p_case: id, p_note: $("#f-revnote", view).value.trim(), p_drawing_no: $("#f-dno", view).value.trim(), p_items: payload })
-              .then(function () { return base.case.case_no; });
+              .then(function (st) { sentTo = st; return base.case.case_no; });
+          }
+          if (isDraw) {
+            return rpc("dev_submit_drawing", { p_case: id, p_func: $("#f-func", view).value.trim(), p_drawing_no: $("#f-dno", view).value.trim(),
+              p_init_drawing: $("#f-init", view).value.trim(), p_quote_done: $("#f-quote", view).value || null, p_dev_note: $("#f-notes", view).value.trim(), p_items: payload })
+              .then(function (st) { sentTo = st; return base.case.case_no; });
           }
           return rpc("dev_create_case", { p_id: id, p_sales_id: $("#f-sales", view).value,
             p_func: $("#f-func", view).value.trim(), p_drawing_no: $("#f-dno", view).value.trim(), p_init_drawing: $("#f-init", view).value.trim(),
@@ -841,11 +892,11 @@
         });
       }).then(function (no) {
         C.triggerNotify();
-        ui.flash = { type: "success", no: no, text: isRev ? "已改版，業務會收到 LINE 通知重新確認。" : "已送出，業務會收到 LINE 通知。" };
+        ui.flash = { type: "success", no: no, text: isDraw || one ? (isRev ? "已改版，" : "已送出，") + signer + " 會收到 LINE 通知。" : isRev ? "已改版，業務會收到 LINE 通知重新確認。" : "已送出，業務會收到 LINE 通知。" };
         ui.sub = "drawing";
-        C.store.remove(createDraftKey());
-        if (!isRev) { var sid = $("#f-sales", view).value; C.store.set("dev-recent-sales", [sid].concat((C.store.get("dev-recent-sales") || []).filter(function (x) { return x !== sid; })).slice(0, 5)); }
-        seenOne(no, "待業務確認");
+        C.store.remove(d.key);
+        if (!base) rememberPerson("dev-recent-sales", $("#f-sales", view).value);
+        seenOne(no, sentTo);
         btn.textContent = "已送出";
         btn.classList.add("is-sent");
         var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -854,20 +905,21 @@
     };
   }
 
-  function createDraftKey() { return "dev-create-draft:" + me.id; }
+  function createDraftKey(base) { return "dev-create-draft:" + me.id + (base ? ":" + base.case.case_no : ""); }
   var DRAFT_FIELDS = ["f-sales", "f-func", "f-dno", "f-init", "f-quote", "f-notes"];
   function saveCreateDraft() {
     var d = {}, any = false;
     DRAFT_FIELDS.forEach(function (id) { var el = $("#" + id, view); if (el && el.value) { d[id] = el.value; any = true; } });
     var names = (ui.draft && ui.draft.items || []).map(function (it) { return it.name || ""; });
     if (names.some(Boolean)) { d.items = names; any = true; }
-    if (any) C.store.set(createDraftKey(), d); else C.store.remove(createDraftKey());
+    var key = ui.draft ? ui.draft.key : createDraftKey();
+    if (any) C.store.set(key, d); else C.store.remove(key);
   }
   function restoreCreateDraft() {
-    var d = C.store.get(createDraftKey()); if (!d) return false;
+    var d = C.store.get(ui.draft ? ui.draft.key : createDraftKey()); if (!d) return false;
     var used = false;
-    DRAFT_FIELDS.forEach(function (id) { var el = $("#" + id, view); if (el && d[id] && !el.value) { el.value = d[id]; used = true; } });
-    if (d.items && d.items.some(Boolean) && ui.draft && ui.draft.items.length === 1 && !ui.draft.items[0].file) {
+    DRAFT_FIELDS.forEach(function (id) { var el = $("#" + id, view); if (el && d[id] && el.value !== d[id] && (!el.value || id === "f-func")) { el.value = d[id]; used = true; } });
+    if (d.items && d.items.some(Boolean) && ui.draft && ui.draft.items.length === 1 && !ui.draft.items[0].file && d.items.join() !== ui.draft.items[0].name) {
       ui.draft.items = d.items.map(function (n) { return { name: n, auto: !n, file: null, sha: null, canvas: null, box: Object.assign({}, C.store.get("dev-last-box") || SAMPLE_BOX), old: null }; });
       var el = $("#f-items", view); if (el) el.dispatchEvent(new CustomEvent("dev-repaint"));
       used = true;
@@ -878,6 +930,286 @@
   function people() {
     if (!cache.people) cache.people = rpc("dev_people").catch(function (e) { cache.people = null; throw e; });
     return cache.people;
+  }
+
+  // 人員下拉：最近選過的放最上面，少滑一點也比較不會選錯同名的人
+  function fillPeople(sel, users, key) {
+    if (!sel) return;
+    var recent = (C.store.get(key) || []).map(function (id) { return users.filter(function (u) { return u.id === id; })[0]; }).filter(Boolean);
+    function addTo(parent, u) { var o = document.createElement("option"); o.value = u.id; o.textContent = u.name; parent.appendChild(o); }
+    if (!recent.length) { users.forEach(function (u) { addTo(sel, u); }); return; }
+    var g1 = document.createElement("optgroup"); g1.label = "最近選過"; recent.forEach(function (u) { addTo(g1, u); }); sel.appendChild(g1);
+    var g2 = document.createElement("optgroup"); g2.label = "全部同仁"; users.forEach(function (u) { if (recent.indexOf(u) < 0) addTo(g2, u); }); sel.appendChild(g2);
+  }
+  function rememberPerson(key, id) {
+    C.store.set(key, [id].concat((C.store.get(key) || []).filter(function (x) { return x !== id; })).slice(0, 5));
+  }
+
+  // =====================================================================
+  // 開發申請表：業務自己填、開發部代高階主管填、退回後補資料
+  // =====================================================================
+  // 開發部的「建立開發案」有兩種：代高階主管填表、急件（圖面已完成）
+  function createSwitch(active) {
+    if (!isDev()) return "";
+    return '<div class="filter-row dev-create-switch"><div class="status-filter" role="group" aria-label="建立方式">' +
+      [["new", "代高階主管填表"], ["urgent", "急件：圖面已完成"]].map(function (t) {
+        return '<button type="button" data-go="#dev/' + t[0] + '" aria-pressed="' + (active === t[0]) + '">' + t[1] + '</button>';
+      }).join("") + '</div></div>';
+  }
+  document.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-go]"); if (b && view && view.contains(b)) go(b.getAttribute("data-go")); });
+
+  // 客戶與需求欄位（申請表、業務簽名時共用；欄位 id 都是 s-*）
+  var CUST_FIELDS = { "s-customer": "customer", "s-contact": "contact", "s-phone": "phone", "s-mobile": "mobile", "s-fax": "fax",
+    "s-project": "project", "s-site": "site", "s-qty": "qty", "s-func": "func", "s-use": "use_date", "s-quote": "quote_date" };
+  function funcField(c, hint) {
+    return field("s-func", "產品功能描述", '<textarea id="s-func" rows="4" maxlength="1000" placeholder="例如：要能單手快拆，承重 200kg，用在屋頂浪板">' + esc(c.func) + '</textarea>', { req: true, hint: hint });
+  }
+  function custPick() { return '<div class="field" id="s-cust-wrap" hidden><label>帶入以前的客戶</label><div class="reason-chips" id="s-cust"></div></div>'; }
+  function customerField(c, req) { return field("s-customer", "客戶名稱", input("s-customer", c.customer, "text", ' maxlength="100"'), { req: req }); }
+  function useField(c, req) { return field("s-use", "預計使用（出貨）時間", input("s-use", c.use_date, "date"), { req: req }); }
+  function moreFields(c) {      // 選填的客戶資料收合；已有內容就先打開
+    var open = ["contact", "phone", "mobile", "fax", "project", "site", "qty", "quote_date"].some(function (k) { return c[k]; });
+    return '<details class="dev-more" id="s-more"' + (open ? " open" : "") + '><summary><span class="dev-more-title">更多客戶資料</span>' +
+      '<span class="dev-more-sub">選填：連絡人、電話、工程、數量</span></summary><div class="dev-more-body">' + moreGrid(c) + '</div></details>';
+  }
+  function moreGrid(c) {
+    return '<div class="dev-grid2">' + field("s-contact", "連絡人", input("s-contact", c.contact, "text", ' maxlength="50"')) + field("s-phone", "電話", input("s-phone", c.phone, "tel", ' maxlength="30"')) + '</div>' +
+      '<div class="dev-grid2">' + field("s-mobile", "手機", input("s-mobile", c.mobile, "tel", ' maxlength="30"')) + field("s-fax", "傳真", input("s-fax", c.fax, "tel", ' maxlength="30"')) + '</div>' +
+      field("s-project", "工程名稱", input("s-project", c.project, "text", ' maxlength="100"')) +
+      '<div class="dev-grid2">' + field("s-site", "工程地點", input("s-site", c.site, "text", ' maxlength="100"')) + field("s-qty", "預計數量", input("s-qty", c.qty, "text", ' maxlength="50" placeholder="例如：200 支"')) + '</div>' +
+      field("s-quote", "預計報價時間", input("s-quote", c.quote_date, "date")) +
+      '<div class="field"><div class="choices"><label class="chip"><input type="checkbox" id="s-sample"' + (c.is_sample === false ? "" : " checked") + '><span>樣品</span></label></div></div>';
+  }
+  function readCust() {
+    var out = {};
+    Object.keys(CUST_FIELDS).forEach(function (id) { var el = $("#" + id, view); out[CUST_FIELDS[id]] = el ? el.value.trim() : ""; });
+    out.is_sample = $("#s-sample", view).checked;
+    return out;
+  }
+  function loadCustomers() {
+    if (!$("#s-cust", view)) return;
+    rpc("dev_my_customers").then(function (list) {
+      var box = $("#s-cust", view); if (!box || !list.length) return;
+      list.forEach(function (o) {
+        var b = C.el("button", "reason-chip dev-fill-chip", o.customer); b.type = "button";
+        b.onclick = function () {
+          [["s-customer", "customer"], ["s-contact", "contact"], ["s-phone", "phone"], ["s-mobile", "mobile"], ["s-fax", "fax"]].forEach(function (p) { $("#" + p[0], view).value = o[p[1]] || ""; });
+          if ((o.contact || o.phone || o.mobile || o.fax) && $("#s-more", view)) $("#s-more", view).open = true;   // 帶入了選填欄位：打開給業務看
+          $("#s-customer", view).dispatchEvent(new Event("input", { bubbles: true }));
+        };
+        box.appendChild(b);
+      });
+      $("#s-cust-wrap", view).hidden = false;
+    }).catch(function () { /* 帶入客戶失敗不影響填表 */ });
+  }
+
+  // ---------- 參考照片、草圖 ----------
+  // 照片縮到長邊 1600px 再上傳（手機原檔常常 5MB 以上）；讀不出來就用原檔
+  function shrinkPhoto(f) {
+    if (!/^image\//.test(f.type)) return Promise.resolve(f);
+    var u = URL.createObjectURL(f);
+    return P.loadImage(u).then(function (im) {
+      var k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));
+      if (k === 1 && f.size < 1500000) return f;
+      var cv = mkCanvas(Math.round(im.naturalWidth * k), Math.round(im.naturalHeight * k)), x = cv.getContext("2d");
+      x.fillStyle = "#fff"; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(im, 0, 0, cv.width, cv.height);
+      return new Promise(function (res) { cv.toBlob(function (b) { res(b && b.size < f.size ? b : f); }, "image/jpeg", 0.85); });
+    }).catch(function () { return f; }).then(function (b) { URL.revokeObjectURL(u); return b; });
+  }
+  function refUrl(blob, name) { return P.renderFile(blob, name).then(function (cv) { return cv.toDataURL("image/jpeg", 0.8); }); }
+  function refTile(name, i) {
+    return '<button type="button" class="dev-thumb dev-ref-tile" data-ref="' + i + '" aria-label="放大看 ' + esc(name) + '"><span class="dev-ref-ph" aria-hidden="true"></span><span class="dev-ref-name">' + esc(name) + '</span></button>';
+  }
+  function setTile(btn, url, title) {
+    var ph = $(".dev-ref-ph", btn); if (ph) { var im = document.createElement("img"); im.alt = ""; im.src = url; ph.replaceWith(im); }
+    btn.onclick = function () { openViewer(url, title); };
+  }
+  // 已送出的申請：參考檔案縮圖（點了放大）
+  function refsHtml(d) {
+    var refs = d.case.refs || [];
+    if (!refs.length) return "";
+    return '<p class="dev-ref-title">參考照片、草圖（點圖放大）</p><div class="dev-ref-row" data-refs>' + refs.map(function (r, i) { return refTile(r.name, i); }).join("") + '</div>';
+  }
+  function bindRefs(d) {
+    $$("[data-refs] [data-ref]", view).forEach(function (btn) {
+      var r = d.case.refs[+btn.getAttribute("data-ref")];
+      download(r.path).then(function (b) { return refUrl(b, r.name); }).then(function (u) { setTile(btn, u, r.name); })
+        .catch(function () { $(".dev-ref-name", btn).textContent = "讀不到：" + r.name; });
+    });
+  }
+  function requestDl(d) {
+    var c = d.case, day = function (v) { return v ? String(v).slice(0, 10).replace(/-/g, "/") : ""; };
+    var rows = [[whoLabel(c), c.sales_name + (c.department ? "（" + c.department + "）" : "")], ["產品名稱", c.sample_name], ["產品功能", c.func], ["客戶", c.customer],
+      ["連絡人", [c.contact, c.phone, c.mobile].filter(Boolean).join("・")], ["傳真", c.fax], ["工程", [c.project, c.site].filter(Boolean).join("・")],
+      ["數量", c.qty ? c.qty + (c.is_sample ? "（樣品）" : "") : ""], ["預計報價", day(c.quote_date)], ["預計使用", day(c.use_date)],
+      ["製圖人", c.designer_name ? c.designer_name + (c.plan_date ? "，預計 " + day(c.plan_date) + " 完成" : "") : ""], ["代填", byProxy(c) ? c.created_by_name : ""]]
+      .filter(function (r) { return r[1]; });
+    return '<dl class="detail">' + rows.map(function (r) { return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join("") + '</dl>' + refsHtml(d);
+  }
+
+  // ---------- 指派製圖人（開發主管同意、改派、自己代填時共用） ----------
+  function assignFields(c) {
+    return field("q-designer", "製圖人", '<select id="q-designer"><option value="">請選擇</option></select>', { req: true }) +
+      field("q-plan", "預計完成日", input("q-plan", c && c.plan_date, "date", ' min="' + today() + '"'), { req: true, hint: "業務會看到這個日期。" });
+  }
+  function fillDesigners(c) {
+    if (!$("#q-designer", view)) return;
+    people().then(function (p) {
+      var sel = $("#q-designer", view); if (!sel) return;
+      var load = {}; (cache.list || []).forEach(function (x) { if (x.status === "製圖中" && x.designer_name) load[x.designer_name] = (load[x.designer_name] || 0) + 1; });
+      (p.designers || []).forEach(function (u) { var o = document.createElement("option"); o.value = u.id; o.textContent = u.name + (load[u.name] ? "（製圖中 " + load[u.name] + " 件）" : ""); sel.appendChild(o); });
+      if (c && c.designer_id) sel.value = c.designer_id;
+    }).catch(function (e) { flash("error", errText(e)); });
+  }
+  function needAssign(bad) {
+    if (!$("#q-designer", view).value) bad.push(["q-designer", "請選擇製圖人。"]);
+    var pd = $("#q-plan", view).value;
+    if (!pd) bad.push(["q-plan", "請選擇預計完成日。"]); else if (pd < today()) bad.push(["q-plan", "預計完成日不能是過去的日期。"]);
+  }
+
+  function renderRequest(base) {
+    var c = base ? base.case : {}, proxy = base ? byProxy(c) : canProxy();
+    if (base && (c.status !== "申請退回" || !(c.sales_id === me.id || (proxy && canProxy())))) { go("#dev/c/" + c.case_no); return; }
+    var assignNow = proxy && !base && isDevMgr();
+    var key = "dev-request-draft:" + me.id + (base ? ":" + c.case_no : "");
+    var draft = C.store.get(key), v = Object.assign({}, c, draft || {});
+    var st = ui.req = { id: base ? c.id : null, refs: (c.refs || []).map(function (r) { return { name: r.name, path: r.path }; }) };
+    var back = base ? base.events.filter(function (e) { return e.action === "退回補資料"; }).pop() : null;
+    var deptOptions = (ctx.departments || []).map(function (x) { return '<option value="' + x.id + '">' + esc(x.name) + '</option>'; }).join("");
+    view.innerHTML = (base ? backRow("#dev/c/" + esc(c.case_no), c.case_no) + head("補資料後重新送出", "送出後會直接回到退回的那一關，不用從頭再審。")
+      : pageHead("") + subtabs("new") + createSwitch("new") + '<p class="lead dev-view-lead">' +
+        (proxy ? "高階主管要開發的產品由開發部代填，不用經過部門主管。" + (assignNow ? "你是開發主管，送出後直接開始製圖。" : "送出後由開發主管決定，並指派製圖人。")
+          : "部門主管和開發主管同意後，開發部才開始製圖。圖面完成會用 LINE 通知你看圖、簽名，這裡填的資料不用再填一次。") + '</p>') +
+      (back ? '<div class="external dev-return-note">' + esc(back.actor_name) + ' 請你補資料：' + esc(back.note) + '</div>' : "") + flashBox() +
+      '<form class="card dev-form" id="dev-request" novalidate>' +
+      section("01", proxy ? "誰提出的" : "申請部門",
+        base && proxy ? '<p class="dev-item-single">' + esc(c.sales_name) + '</p>'
+          : proxy ? field("q-for", "提出的主管", '<select id="q-for"><option value="">請選擇</option></select>', { req: true, hint: "圖面完成後，由他本人簽名一次就結案。" })
+          : field("q-dept", "你的部門", '<select id="q-dept"><option value="">請選擇</option>' + deptOptions + '</select>', { req: true }) + '<p class="hint-text dev-hint" id="q-route" aria-live="polite"></p>') +
+      section("02", "要開發什麼",
+        field("s-name", "產品名稱", input("s-name", v.sample_name, "text", ' maxlength="100" placeholder="例如：可調式扣件 0.5m"'), { req: true }) +
+        funcField(v, "要解決什麼問題、怎麼使用，尺寸或材質有要求也寫在這裡。") +
+        '<div class="field"><label>參考照片、草圖</label><p class="hint-text dev-hint">選填，最多 5 個。可以直接拍照；PDF 只看第 1 頁。</p>' +
+        '<div class="dev-ref-row" id="q-refs"></div><div class="dev-upload"><label class="secondary dev-file" id="q-file-label">加照片或 PDF' +
+        '<input type="file" id="q-file" multiple accept="application/pdf,image/png,image/jpeg"></label></div><p class="field-error" data-for="q-file"></p></div>') +
+      section("03", "客戶與時間", custPick() + customerField(v, !proxy) + useField(v, !proxy) + moreFields(v), proxy ? "選填" : "") +
+      (assignNow ? section("04", "指派製圖", assignFields(null)) : "") +
+      '<div class="form-actions"><button type="button" class="primary" id="q-go">' + (base ? "重新送出" : assignNow ? "送出並開始製圖" : "送出申請") + '</button></div></form>';
+    if (base) addCopy(c.case_no);
+    showFlash();
+    if (draft) flash("info", "已帶入上次沒送出的內容" + (base ? "。" : "；照片要重新選擇。"));
+
+    // 部門：預設上次用的；下面直接寫出會送給誰
+    var dept = $("#q-dept", view), names = {};
+    function route() {
+      var el = $("#q-route", view); if (!el) return;
+      var dd = (ctx.departments || []).filter(function (x) { return String(x.id) === dept.value; })[0];
+      var dev = (ctx.departments || []).filter(function (x) { return x.name === "開發部"; })[0];
+      el.textContent = !dd ? "" : !dd.manager_id ? "這個部門還沒有設定部門主管，請聯絡系統管理員。"
+        : dd.manager_id === me.id ? "你就是部門主管，會直接送給開發主管；圖面完成後簽一次名就結案。"
+        : dev && dd.manager_id === dev.manager_id ? "會送給 " + (names[dd.manager_id] || "開發主管") + " 審核。"
+        : "會先送給部門主管" + (names[dd.manager_id] ? " " + names[dd.manager_id] : "") + "，同意後再送開發主管。";
+    }
+    if (dept) {
+      var last = C.store.get("drawing-request.last-dept." + me.id), want = String(v.department_id || (last && last.id) || "");
+      if ($('option[value="' + want.replace(/\D/g, "") + '"]', dept)) dept.value = want;
+      dept.addEventListener("change", route); route();
+    }
+    people().then(function (p) {
+      if (!$("#dev-request", view) || ui.req !== st) return;
+      if (!p.designers) { flash("error", "系統正在更新，這個功能還不能用，請稍後再試。"); $("#q-go", view).disabled = true; return; }
+      p.users.concat(p.designers).forEach(function (u) { names[u.id] = u.name; });
+      if (dept) route();
+      if ($("#q-for", view)) { fillPeople($("#q-for", view), p.users, "dev-recent-exec"); if (v.p_for) $("#q-for", view).value = v.p_for; }
+    }).catch(function (e) { flash("error", errText(e)); });
+    fillDesigners(null);
+    if (!proxy) loadCustomers();
+
+    // 參考檔案
+    function paintRefs() {
+      var row = $("#q-refs", view);
+      row.innerHTML = st.refs.map(function (x, i) { return '<div class="dev-ref">' + refTile(x.name, i) + '<button type="button" class="dev-text-btn dev-danger-text" data-refdel="' + i + '" aria-label="移除 ' + esc(x.name) + '">移除</button></div>'; }).join("");
+      st.refs.forEach(function (x, i) {
+        var btn = $('[data-ref="' + i + '"]', row);
+        if (!x.url) x.url = (x.blob ? Promise.resolve(x.blob) : download(x.path)).then(function (b) { return refUrl(b, x.name); });
+        x.url.then(function (u) { setTile(btn, u, x.name); }).catch(function () {
+          $(".dev-ref-name", btn).textContent = "讀不到：" + x.name;
+        });
+      });
+      $("#q-file-label", view).hidden = st.refs.length >= 5;
+    }
+    $("#q-refs", view).addEventListener("click", function (e) { var b = e.target.closest("[data-refdel]"); if (b) { st.refs.splice(+b.getAttribute("data-refdel"), 1); paintRefs(); } });
+    $("#q-file", view).addEventListener("change", function () {
+      var err = $('.field-error[data-for="q-file"]', view), msg = "", files = Array.prototype.slice.call(this.files); this.value = "";
+      Promise.all(files.map(function (f) {
+        if (!/^(application\/pdf|image\/png|image\/jpeg)$/.test(f.type)) { msg = "只能加 PDF、PNG 或 JPG：" + f.name; return null; }
+        return shrinkPhoto(f).then(function (b) { if (b.size > 20971520) { msg = "檔案超過 20MB：" + f.name; return null; } return { name: f.name.slice(0, 200), blob: b }; });
+      })).then(function (list) {
+        list = list.filter(Boolean);
+        if (st.refs.length + list.length > 5) msg = "最多 5 個，多的沒有加入。";
+        st.refs = st.refs.concat(list).slice(0, 5);
+        if (err) err.textContent = msg;
+        if ($("#q-refs", view)) paintRefs();
+      });
+    });
+    paintRefs();
+
+    // 草稿
+    var dt = null;
+    function saveDraft() {
+      if (ui.req !== st || !$("#dev-request", view)) return;
+      var o = readCust(); o.sample_name = $("#s-name", view).value.trim();
+      var any = Object.keys(o).some(function (k) { return k !== "is_sample" && o[k]; });
+      if (dept && dept.value) o.department_id = +dept.value;
+      if ($("#q-for", view) && $("#q-for", view).value) { o.p_for = $("#q-for", view).value; any = true; }
+      if (any) C.store.set(key, o); else C.store.remove(key);
+    }
+    ["input", "change"].forEach(function (ev) { $("#dev-request", view).addEventListener(ev, function () { clearTimeout(dt); dt = setTimeout(saveDraft, 400); }); });
+
+    $("#q-go", view).onclick = function () {
+      clearErrors();
+      var f = readCust(), bad = [];
+      f.sample_name = $("#s-name", view).value.trim();
+      if (dept && !dept.value) bad.push(["q-dept", "請選擇你的部門。"]);
+      if ($("#q-for", view) && !$("#q-for", view).value) bad.push(["q-for", "請選擇提出的主管。"]);
+      if (!f.sample_name) bad.push(["s-name", "請填寫產品名稱。"]);
+      if (!f.func) bad.push(["s-func", "請填寫產品功能描述。"]);
+      if (!proxy && !f.customer) bad.push(["s-customer", "請填寫客戶名稱。"]);
+      if (!proxy && !f.use_date) bad.push(["s-use", "請選擇預計使用（出貨）時間。"]);
+      if (assignNow) needAssign(bad);
+      if (bad.length) { showErrors(bad); return; }
+      clearTimeout(dt);
+      var btn = $("#q-go", view), done = busyBtn(btn, "送出中…"), sentNo = c.case_no, who = $("#q-for", view), sentTo = "";
+      clearActError(btn);
+      (st.id ? Promise.resolve(st.id) : rpc("dev_new_case_id")).then(function (id) {
+        st.id = id;      // 失敗後再按一次沿用同一個 id，傳過的檔案不用重傳
+        var chain = Promise.resolve();
+        st.refs.forEach(function (x, i) {
+          if (x.path) return;
+          chain = chain.then(function () {
+            btn.textContent = "上傳照片 " + (i + 1) + "/" + st.refs.length + "…";
+            var ext = x.blob.type === "application/pdf" ? "pdf" : x.blob.type === "image/png" ? "png" : "jpg";
+            return upload("dev/" + id + "/ref-" + rand() + "." + ext, x.blob).then(function (path) { x.path = path; });
+          });
+        });
+        return chain;
+      }).then(function () {
+        btn.textContent = "送出中…";
+        var refs = st.refs.map(function (x) { return { path: x.path, name: x.name }; }), dep = dept ? +dept.value : null;
+        if (base) return rpc("dev_resubmit", { p_case: st.id, p_department_id: dep, p_form: f, p_refs: refs }).then(function (x) { sentTo = x; });
+        var a = { p_id: st.id, p_department_id: dep, p_form: f, p_refs: refs };
+        if (proxy) a.p_for = who.value;
+        if (assignNow) { a.p_designer = $("#q-designer", view).value; a.p_plan_date = $("#q-plan", view).value; }
+        return rpc("dev_request", a).then(function (no) { sentNo = no; });
+      }).then(function () {
+        C.triggerNotify(); C.store.remove(key);
+        if (who) rememberPerson("dev-recent-exec", who.value);
+        if (dept) { var o = C.store.get("drawing-request.last-dept." + me.id) || {}; C.store.set("drawing-request.last-dept." + me.id, { id: +dept.value, other: String(o.id) === dept.value ? o.other || "" : "" }); }
+        ui.req = null; ui.sub = "req"; cache.list = null;
+        ui.flash = { type: "success", no: sentNo, text: base ? "已重新送出" + (sentTo === "製圖中" ? "，製圖人會收到 LINE 通知。" : "，審核的主管會收到 LINE 通知。") : assignNow ? "已送出，開始製圖。" : "已送出，審核的主管會收到 LINE 通知。" };
+        go("#dev/c/" + sentNo);
+      }).catch(function (e) { done(); actError(btn, errText(e)); });
+    };
   }
 
   // =====================================================================
@@ -895,11 +1227,12 @@
   function needAck(d) { return d.case.status === "待業務確認" && d.case.sales_id === me.id && !d.case.acked; }
   function sigOf(d, role) { return P.currentSigs(d)[role]; }
 
-  function renderCase(no, rev) {
+  function renderCase(no, mode) {      // mode：draw＝上傳圖面（製圖、改版）、edit＝補資料
     view.innerHTML = caseSkeleton();
     findId(no).then(function (id) { return rpc("dev_get", { p_case: id }); }).then(function (d) {
       ui.d = d;
-      if (rev) return renderCreate(d);
+      if (mode === "draw") return renderCreate(d);
+      if (mode === "edit") return renderRequest(d);
       drawCase(d);
     }).catch(function (e) {
       view.innerHTML = backRow("#dev", "") + head("打不開這個開發案") + '<div class="message error">' + esc(errText(e)) + '</div>';
@@ -910,25 +1243,31 @@
     var c = d.case;
     var face = c.status === "待主管簽核" && c.face_to_face && c.sales_id === me.id;
     var locked = needAck(d), act = "";
-    if (locked) act = ui.cancelOpen === c.id ? '<section class="card dev-act">' + cancelBox("x", false) + '</section>' : "";
+    var drawn = P.currentItems(d).length > 0;
+    if (!drawn) act = applyPanel(d);
+    else if (locked) act = ui.cancelOpen === c.id ? '<section class="card dev-act">' + cancelBox("x", false) + '</section>' : "";
     else if (face) act = supPanel(d, true);
     else if (c.status === "待業務確認" && c.sales_id === me.id) act = salesPanel(d);
     else if (c.status === "待主管簽核" && c.supervisor_id === me.id) act = supPanel(d, false);
     else if (c.status === "待董事長批示" && me.is_chairman) act = chairPanel(d);
     else act = statusPanel(d);
     var items = P.currentItems(d), rev = items[0] || {};
+    var tabs = (drawn ? [["drawing", "圖面"], ["form", "紀錄表"]] : []).concat(!drawn || c.origin && c.origin !== "開發部建案" ? [["req", "申請內容"]] : [], [["log", "簽核紀錄"]]);
+    // 換了案子、或圖面剛完成：從第一個分頁看起（不停在上一個案子看的分頁）
+    if (ui.subFor !== c.id + drawn || !tabs.some(function (t) { return t[0] === ui.sub; })) ui.sub = tabs[0][0];
+    ui.subFor = c.id + drawn;
     view.innerHTML =
       backRow("#dev" + (ui.tab === "all" ? "/all" : ""), c.case_no) +
       '<div class="page-head"><h2 class="dev-title">' + esc(items.length > 1 ? rev.sample_name : c.sample_name) + '</h2>' +
       (items.length > 1 ? '<p class="dev-title-more">等共 ' + items.length + ' 個品項</p>' : "") +
       // 指紋（SHA-256）放在「簽核紀錄」；標題下方放大家看得懂的客戶與使用日期
       '<div class="dev-meta"><span class="badge status ' + (BADGE[c.status] || "") + '">' + esc(C.relabel(c.status)) + '</span>' +
-      '<span class="dev-meta-info">' + metaPair("業務", c.sales_name) + (c.customer ? metaPair("客戶", c.customer) : "") + metaPair("版次", c.rev) + '</span></div></div>' +
+      '<span class="dev-meta-info">' + metaPair(whoLabel(c), c.sales_name) + (c.customer ? metaPair("客戶", c.customer) : "") + (drawn ? metaPair("版次", c.rev) : c.designer_name ? metaPair("製圖", c.designer_name) : "") + '</span></div></div>' +
       '<div class="card dev-progress-card">' + progressSteps(c, d.signatures.filter(function (s) { return !s.void && s.rev === c.rev; }).map(function (s) { return s.role; })) +
       urgencyHtml(c, (d.events.filter(function (e) { return e.action !== "同意機密聲明" && e.action !== "提醒"; }).pop() || {}).at) + '</div>' +
       flashBox() +
       '<div class="subtabs dev-view-tabs" role="tablist" aria-label="內容">' +
-      [["drawing", "圖面"], ["form", "紀錄表"], ["log", "簽核紀錄"]].map(function (t) {
+      tabs.map(function (t) {
         return '<button type="button" role="tab" aria-selected="' + (ui.sub === t[0]) + '" data-sub="' + t[0] + '">' + t[1] + '</button>';
       }).join("") + '</div>' +
       '<div id="dev-view" class="dev-view"></div>' + act;
@@ -956,6 +1295,7 @@
   function renderPreview(d) {
     var v = $("#dev-view", view);
     if (ui.sub === "log") { v.innerHTML = logHtml(d); return; }
+    if (ui.sub === "req") { v.innerHTML = '<div class="card dev-log-card dev-req-card">' + requestDl(d) + '</div>'; bindRefs(d); return; }
     var c = d.case;
     if (c.archived_at) { v.innerHTML = archivedNote(c); return; }
     ui.pages = ui.pages || {};
@@ -1050,8 +1390,8 @@
   function logHtml(d) {
     var ROLE = { design: "設計", sales: "業務", supervisor: "主管", chair: "最高主管", sales_cancel: "業務取消", dev_cancel: "開發取消" };
     var rows = d.events.slice().reverse().map(function (e) {
-      var bad = /退回|否決|取消/.test(e.action);
-      return '<li><span class="t-time">' + esc(fmtFull(e.at)) + '・版次 ' + e.rev + '</span>' +
+      var bad = /退回|否決|取消|不同意|撤回/.test(e.action);
+      return '<li><span class="t-time">' + esc(fmtFull(e.at)) + (P.isApplyEvent(e.action) ? "" : '・版次 ' + e.rev) + '</span>' +
         '<span class="t-what">' + esc(C.relabel(e.action)) + '・' + esc(e.actor_name) + '</span>' +
         (e.note ? '<span class="t-note' + (bad ? " reject" : "") + '">' + esc(C.relabel(e.note)) + '</span>' : "") + '</li>';
     }).join("");
@@ -1070,7 +1410,7 @@
       return '<li class="dev-void"><span class="t-time">' + esc(fmtFull(s.signed_at)) + '</span><span class="t-what">版次 ' + s.rev + '　' + ROLE[s.role] + '・' + esc(s.signer_name) + '</span><span class="t-note">改版後失效</span></li>';
     }).join("") + '</ul>' : "";
     return '<div class="card dev-log-card"><h3 class="dev-block-title">操作紀錄</h3><ul class="timeline dev-log">' + rows + '</ul>' +
-      '<h3 class="dev-block-title">圖面版本</h3><dl class="detail">' + revs + '</dl>' + vHtml +
+      (revs ? '<h3 class="dev-block-title">圖面版本</h3><dl class="detail">' + revs + '</dl>' : "") + vHtml +
       '<p class="muted">紀錄只能新增，不能修改或刪除。</p></div>';
   }
 
@@ -1115,30 +1455,19 @@
 
   // ---------- 業務：確認圖面、填資料欄、簽名 ----------
   function salesDraftKey(no) { return "dev-sales-draft:" + me.id + ":" + no; }
-  var SALES_FIELDS = { "s-customer": "customer", "s-contact": "contact", "s-phone": "phone", "s-mobile": "mobile", "s-fax": "fax",
-    "s-project": "project", "s-site": "site", "s-qty": "qty", "s-func": "func", "s-use": "use_date", "s-quote": "quote_date" };
   function salesPanel(d) {
     var c = Object.assign({}, d.case), draft = C.store.get(salesDraftKey(c.case_no));
     if (draft) { Object.keys(draft).forEach(function (k) { c[k] = draft[k]; }); ui.draftRestored = true; }
-    // 選填的客戶資料收在「更多客戶資料」；已有內容就先打開
-    var moreOpen = ["contact", "phone", "mobile", "fax", "project", "site", "qty", "quote_date"].some(function (k) { return c[k]; });
+    // 申請時填過的資料收合，有變動才打開改；急件的資料欄由業務在這裡填
+    var filled = c.origin === "業務申請";
+    var fields = custPick() + customerField(c, true) + funcField(c, filled ? "" : "開發已先寫好，可以補充。") + useField(c, true);
     return '<section class="card dev-act dev-form" id="dev-act">' +
-      section("01", "資料欄",
+      section("01", filled ? "核對資料" : "資料欄",
         '<p class="hint-text dev-section-hint">先點上面的圖放大看尺寸。圖面或名稱不對，按下方「退回修改」請開發改圖。</p>' +
         itemsField(d) +
-        '<div class="field" id="s-cust-wrap" hidden><label>帶入以前的客戶</label><div class="reason-chips" id="s-cust"></div></div>' +
-        field("s-customer", "客戶名稱", input("s-customer", c.customer, "text", ' maxlength="100"'), { req: true }) +
-        field("s-func", "產品功能描述", '<textarea id="s-func" rows="4" maxlength="1000">' + esc(c.func) + '</textarea>', { req: true, hint: "開發已先寫好，可以補充。" }) +
-        field("s-use", "預計使用（出貨）時間", input("s-use", c.use_date, "date"), { req: true }) +
-        '<details class="dev-more" id="s-more"' + (moreOpen ? " open" : "") + '><summary><span class="dev-more-title">更多客戶資料</span>' +
-        '<span class="dev-more-sub">選填：連絡人、電話、工程、數量</span></summary><div class="dev-more-body">' +
-        '<div class="dev-grid2">' + field("s-contact", "連絡人", input("s-contact", c.contact, "text", ' maxlength="50"')) + field("s-phone", "電話", input("s-phone", c.phone, "tel", ' maxlength="30"')) + '</div>' +
-        '<div class="dev-grid2">' + field("s-mobile", "手機", input("s-mobile", c.mobile, "tel", ' maxlength="30"')) + field("s-fax", "傳真", input("s-fax", c.fax, "tel", ' maxlength="30"')) + '</div>' +
-        field("s-project", "工程名稱", input("s-project", c.project, "text", ' maxlength="100"')) +
-        '<div class="dev-grid2">' + field("s-site", "工程地點", input("s-site", c.site, "text", ' maxlength="100"')) + field("s-qty", "預計數量", input("s-qty", c.qty, "text", ' maxlength="50" placeholder="例如：200 支"')) + '</div>' +
-        field("s-quote", "預計報價時間", input("s-quote", c.quote_date, "date")) +
-        '<div class="field"><div class="choices"><label class="chip"><input type="checkbox" id="s-sample"' + (c.is_sample ? " checked" : "") + '><span>樣品</span></label></div></div>' +
-        '</div></details>') +
+        (filled ? '<details class="dev-more" id="s-filled"><summary><span class="dev-more-title">申請時填的資料</span><span class="dev-more-sub">' +
+            esc([c.customer, c.qty, c.use_date ? "預計使用 " + String(c.use_date).slice(0, 10).replace(/-/g, "/") : ""].filter(Boolean).join("・")) + '；有變動才要改</span></summary><div class="dev-more-body">' + fields + moreGrid(c) + '</div></details>'
+          : fields + moreFields(c))) +
       section("02", "確認並簽名", thumbsHtml() +
         '<div class="field"><label class="dev-confirm"><input type="checkbox" id="s-ok"><span>' + esc(confirmText(d, "的尺寸與規格，同意依此圖製作。")) + '</span></label>' +
         '<p class="hint-text dev-hint" id="s-seen" hidden></p>' +
@@ -1162,8 +1491,8 @@
   function thumbsHtml() {
     return '<div class="dev-thumbs" id="act-thumbs" hidden><p class="hint-text dev-hint">簽名前再看一次（點圖放大）</p><div class="dev-thumbs-row"></div></div>';
   }
-  function decideOpt(v, sub) {
-    return '<label class="dev-decide-opt"><input type="radio" name="m-dec" value="' + v + '"><span><b>' + v + '</b><small>' + sub + '</small></span></label>';
+  function decideOpt(v, sub, name) {
+    return '<label class="dev-decide-opt"><input type="radio" name="' + (name || "m-dec") + '" value="' + v + '"><span><b>' + v + '</b><small>' + sub + '</small></span></label>';
   }
   // 確認文字：多個品項時寫明張數（不是「本圖面」）
   function confirmText(d, tail) {
@@ -1171,29 +1500,29 @@
     return "我已確認" + (n > 1 ? "本案 " + n + " 張圖面" : "本圖面") + "（版次 " + rev + "）" + tail;
   }
   function supPanel(d, face) {
-    var c = d.case, ss = sigOf(d, "sales");
-    var rows = [["品項", P.currentItems(d).map(function (it, i, a) { return (a.length > 1 ? (i + 1) + ". " : "") + it.sample_name; }).join("\n")], ["客戶", c.customer], ["工程", [c.project, c.site].filter(Boolean).join("・")], ["數量", c.qty + (c.is_sample ? "（樣品）" : "")],
+    var c = d.case, ss = sigOf(d, "sales"), one = c.single_sign || singleSign(c);
+    var rows = [["品項", P.currentItems(d).map(function (it, i, a) { return (a.length > 1 ? (i + 1) + ". " : "") + it.sample_name; }).join("\n")], ["客戶", c.customer], ["工程", [c.project, c.site].filter(Boolean).join("・")], ["數量", c.qty ? c.qty + (c.is_sample ? "（樣品）" : "") : ""],
       ["預計使用", String(c.use_date || "").replace(/-/g, "/")], ["產品功能", c.func], ["業務簽名", ss ? c.sales_name + "・" + fmtFull(ss.signed_at) : ""]]
       .filter(function (r) { return r[1]; });
     return '<section class="card dev-act dev-form" id="dev-act">' +
       (face ? '<div class="message info dev-face"><span class="message-text">當面簽：由 <b>' + esc(c.supervisor_name) + '</b> 在 ' + esc(c.sales_name) +
         ' 的手機上簽名，簽名記在 ' + esc(c.supervisor_name) + ' 名下。請把手機交給 ' + esc(c.supervisor_name) + '。</span></div>' : "") +
-      section("01", "業務填寫的資料", '<dl class="detail">' + rows.map(function (r) { return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join("") + '</dl>') +
+      section("01", one ? "申請內容" : "業務填寫的資料", '<dl class="detail">' + rows.map(function (r) { return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join("") + '</dl>') +
       // 先選決定，第二步只出現這個決定需要的欄位
       section("02", "你的決定",
         '<fieldset class="field"><legend class="sr-only">你的決定</legend><div class="dev-decide" id="m-dec">' +
         decideOpt("同意開發", "照這" + (P.currentItems(d).length > 1 ? "些" : "張") + "圖開發。下一步簽名。") +
-        decideOpt("退回修改", "圖面要改。開發改版後會再送業務確認，不用簽名。") +
+        decideOpt("退回修改", "圖面要改。開發改版後會再送" + (one ? "你" : "業務") + "確認，不用簽名。") +
         decideOpt("否決", "本案不開發，直接結案。要寫原因並簽名。") + '</div>' +
         '<p class="field-error" data-for="m-dec"></p></fieldset>' +
         '<div id="m-step2" hidden>' + thumbsHtml() +
-        '<div id="m-reason-wrap" hidden>' + field("m-reason", "否決原因", '<textarea id="m-reason" rows="2" maxlength="500"></textarea>', { req: true, hint: "會通知開發與業務。" }) + '</div>' +
-        '<div class="field" id="m-chair-wrap" hidden><div class="choices"><label class="chip"><input type="checkbox" id="m-chair"><span>需最高主管批示</span></label></div>' +
+        '<div id="m-reason-wrap" hidden>' + field("m-reason", "否決原因", '<textarea id="m-reason" rows="2" maxlength="500"></textarea>', { req: true, hint: one ? "會通知開發。" : "會通知開發與業務。" }) + '</div>' +
+        '<div class="field" id="m-chair-wrap"' + (byProxy(c) ? ' data-off' : "") + ' hidden><div class="choices"><label class="chip"><input type="checkbox" id="m-chair"><span>需最高主管批示</span></label></div>' +
         '<p class="hint-text dev-hint">偶爾需要時才勾，勾了會再送最高主管簽。</p></div>' +
         '<div class="field"><label class="dev-confirm"><input type="checkbox" id="m-ok"><span>' + esc(confirmText(d, "與紀錄表內容。")) + '</span></label>' +
         '<p class="field-error" data-for="m-ok"></p></div>' +
         '<div class="review-actions"><button type="button" class="primary" id="m-sign">簽名同意</button></div></div>' +
-        reasonBox("r", "需要修改的地方（必填，會通知開發與業務）", ["尺寸需要調整", "請先和業務確認需求", "材質需要確認"],
+        reasonBox("r", "需要修改的地方（必填，會通知開發" + (one ? "" : "與業務") + "）", ["尺寸需要調整", one ? "孔位需要調整" : "請先和業務確認需求", "材質需要確認"],
           "例如：長度改 0.3m 再送來", "確認退回", true) +
         (face ? '<button type="button" class="dev-text-btn" id="m-noface">主管不在旁邊，改傳 LINE</button>' : "")) +
       '</section>';
@@ -1208,8 +1537,108 @@
         '<div class="dev-act-buttons"><button type="button" class="primary" id="c-sign">簽名批示</button></div>') + '</section>';
   }
 
-  // 開發可以提醒任何人；業務簽完後可以提醒主管或最高主管
-  function canRemind(c) { return isDev() || (c.sales_id === me.id && (c.status === "待主管簽核" || c.status === "待董事長批示")); }
+  // ---------- 圖面完成前：審核、製圖、補資料、撤回（都不用手寫簽名） ----------
+  function lastNote(d, action) { return d.events.filter(function (e) { return e.action === action; }).pop(); }
+  function reasonP(e) { return e ? '<p class="external dev-reason">' + esc(e.actor_name) + '：' + esc(e.note) + '</p>' : ""; }
+  function applyPanel(d) {
+    var c = d.case, st = c.status, body, mineToEdit = c.sales_id === me.id || (byProxy(c) && canProxy());
+    if (st === "申請未通過") return '<section class="card dev-act"><h3 class="dev-act-title">申請未通過，本案不開發</h3>' + reasonP(lastNote(d, "不同意")) + '</section>';
+    if (st === "申請撤回") return '<section class="card dev-act"><h3 class="dev-act-title">已撤回申請</h3>' + reasonP(lastNote(d, "撤回申請")) + '</section>';
+    if ((st === "待部門主管同意" || st === "待開發主管審核") && c.my_turn) return gatePanel(d);
+    if (st === "申請退回") {
+      body = '<h3 class="dev-act-title">' + (mineToEdit ? "請補資料" : "等 " + esc(c.waiting_name || "申請人") + " 補資料") + '</h3>' + reasonP(lastNote(d, "退回補資料")) +
+        (mineToEdit ? '<div class="dev-act-buttons"><button type="button" class="primary" data-go="#dev/edit/' + esc(c.case_no) + '">補資料後重新送出</button></div>' : "");
+    } else if (st === "製圖中" && canProxy()) {
+      body = '<h3 class="dev-act-title">' + (c.my_turn ? "輪到你製圖" : esc(c.designer_name) + " 製圖中") + '</h3>' +
+        '<p class="hint-text">預計 ' + esc(String(c.plan_date || "").replace(/-/g, "/")) + ' 完成。圖面內部審核 OK 後上傳，會通知 ' + esc(c.sales_name) + ' 看圖簽名。</p>' +
+        (isDev() ? '<div class="dev-act-buttons"><button type="button" class="' + (c.my_turn ? "primary" : "secondary") + '" data-go="#dev/draw/' + esc(c.case_no) + '">上傳完成的圖面</button></div>' : "") +
+        (isDevMgr() ? '<details class="dev-more" id="q-assign-box"><summary><span class="dev-more-title">改派製圖人或日期</span></summary><div class="dev-more-body">' + assignFields(c) +
+          '<div class="dev-act-buttons"><button type="button" class="secondary" id="q-assign">儲存</button></div></div></details>' : "") +
+        '<button type="button" class="dev-text-btn" data-toggle="b">資料不夠，' + (byProxy(c) ? "退回補資料" : "請業務補資料") + '</button>' + backBox();
+    } else {
+      var verb = st === "待部門主管同意" ? "同意" : st === "待開發主管審核" ? "審核" : "製圖";
+      var noOne = !c.waiting_name;
+      body = '<h3 class="dev-act-title">等' + (noOne ? "部門主管" : " " + esc(c.waiting_name) + " ") + verb + '</h3>' +
+        '<p class="hint-text">' + (noOne ? "這個部門目前沒有設定部門主管，請聯絡系統管理員。"
+          : st === "製圖中" ? "預計 " + esc(String(c.plan_date || "").replace(/-/g, "/")) + " 完成。圖面好了會用 LINE 通知你。" : "對方會收到 LINE 通知。") +
+        (!noOne && canRemind(c) ? "太久沒處理可以再提醒一次（12 小時內一次）。" : "") + '</p>';
+    }
+    if (canRemind(c) && c.waiting_name && !(st === "申請退回" && mineToEdit)) body += '<div class="dev-act-buttons"><button type="button" class="secondary" id="d-remind">提醒 ' + esc(c.waiting_name) + '</button></div>';
+    if (st === "製圖中" && isDevMgr()) body += '<div class="dev-devonly"><button type="button" class="dev-text-btn dev-danger-text" data-toggle="n">停止開發</button>' + stopBox("停止開發，直接結案") + '</div>';
+    else if (mineToEdit) body += '<div class="dev-devonly"><button type="button" class="dev-text-btn dev-danger-text" data-toggle="w">撤回申請</button>' +
+      reasonBox("w", "撤回原因（必填）", ["客戶不需要了", "客戶改用現有產品", "重複申請"], "例如：客戶改用現有的 0.5m 款", "撤回申請", true) + '</div>';
+    return '<section class="card dev-act" id="dev-act">' + body + '</section>';
+  }
+  function backBox() {
+    return reasonBox("b", "需要補什麼（必填，會通知申請人）", ["請補尺寸", "請補材質", "請附照片或草圖", "請確認客戶用途"], "例如：請附現場照片，並寫出管徑", "退回補資料", true);
+  }
+  function stopBox(label) {
+    return reasonBox("n", "不開發的原因（必填，會通知申請人）", ["現有產品可以替代", "技術上做不到", "數量太少", "請先和客戶確認需求"], "例如：現有的 A 款就能用", label, true);
+  }
+  // 部門主管同意、開發主管審核
+  function gatePanel(d) {
+    var c = d.case, dev = c.status === "待開發主管審核";
+    return '<section class="card dev-act dev-form" id="dev-act">' + section("01", dev ? "要不要開發製圖" : "你的決定",
+      '<p class="hint-text dev-section-hint">申請內容在上面。這一關不用簽名。</p>' +
+      '<fieldset class="field"><legend class="sr-only">你的決定</legend><div class="dev-decide" id="g-dec">' +
+      decideOpt("同意開發", dev ? "指派製圖人，開始製圖。" : "送開發主管決定要不要製圖。", "g-dec") +
+      decideOpt("退回補資料", "資料不夠清楚。補好後會直接回到你這裡。", "g-dec") +
+      decideOpt("不同意", "不開發，直接結案。", "g-dec") + '</div><p class="field-error" data-for="g-dec"></p></fieldset>' +
+      '<div id="g-ok-box" hidden>' + (dev ? assignFields(c) : "") + '<div class="dev-act-buttons"><button type="button" class="primary" id="g-ok">' + (dev ? "同意並指派" : "同意開發") + '</button></div></div>' +
+      backBox() + stopBox("不同意，結案")) + '</section>';
+  }
+  function bindApply(d) {
+    var c = d.case, no = c.case_no;
+    $$("[data-toggle]", view).forEach(function (b) { b.onclick = function () { toggleBox(b.getAttribute("data-toggle")); }; });
+    fillDesigners(c);
+    $$('input[name="g-dec"]', view).forEach(function (r) {
+      r.onchange = function () {
+        clearErrors();
+        var v = r.value;
+        $("#g-ok-box", view).hidden = v !== "同意開發"; $("#b-box", view).hidden = v !== "退回補資料"; $("#n-box", view).hidden = v !== "不同意";
+        if (v !== "同意開發") $(v === "不同意" ? "#n" : "#b", view).focus();
+      };
+    });
+    function review(btn, dec, note, text) {
+      var a = { p_case: c.id, p_decision: dec, p_note: note };
+      if (dec === "同意" && $("#q-designer", view)) { a.p_designer = $("#q-designer", view).value; a.p_plan_date = $("#q-plan", view).value; }
+      clearActError(btn);
+      var done = busyBtn(btn, "送出中…");
+      rpc("dev_review", a).then(function (st) { after(no, typeof text === "function" ? text(st) : text, false, st); }).catch(fail(done, btn));
+    }
+    var g = $("#g-ok", view);
+    if (g) g.onclick = function () {
+      clearErrors();
+      var bad = []; if ($("#q-designer", view)) needAssign(bad);
+      if (bad.length) { showErrors(bad); return; }
+      var sel = $("#q-designer", view), who = sel ? sel.options[sel.selectedIndex].textContent.replace(/（製圖中.*$/, "") : "";
+      review(g, "同意", "", sel ? "已同意，由 " + who + " 製圖。" : "已同意，已用 LINE 通知開發主管。");
+    };
+    var b = $("#b-go", view);
+    if (b) b.onclick = function () { var n = needReason("b"); if (n) review(b, "退回補資料", n, "已退回，申請人會收到 LINE 通知。"); };
+    var x = $("#n-go", view);
+    if (x) x.onclick = async function () {
+      var n = needReason("n"); if (!n) return;
+      if (await C.confirm({ title: "不開發 " + no + "？", body: "原因：" + n + "\n本案會直接結案，不能再打開。", ok: "結案", danger: true })) review(x, "不同意", n, "已結案，申請人會收到 LINE 通知。");
+    };
+    var w = $("#w-go", view);
+    if (w) w.onclick = async function () {
+      var n = needReason("w"); if (!n) return;
+      if (!(await C.confirm({ title: "撤回 " + no + "？", body: "撤回後要重新申請。", ok: "撤回", danger: true }))) return;
+      var done = busyBtn(w, "撤回中…");
+      rpc("dev_withdraw", { p_case: c.id, p_reason: n }).then(function (st) { after(no, "已撤回申請。", false, st); }).catch(fail(done, w));
+    };
+    var q = $("#q-assign", view);
+    if (q) q.onclick = function () {
+      clearErrors(); var bad = []; needAssign(bad); if (bad.length) { showErrors(bad); return; }
+      var done = busyBtn(q, "儲存中…");
+      rpc("dev_assign", { p_case: c.id, p_designer: $("#q-designer", view).value, p_plan_date: $("#q-plan", view).value })
+        .then(function () { after(no, "已更新製圖人與預計完成日。", false, "製圖中"); }).catch(fail(done, q));
+    };
+  }
+
+  // 開發可以提醒任何人；申請人可以提醒別人處理自己的案子；輪到自己時不用提醒
+  function canRemind(c) { return !c.my_turn && (canProxy() || (c.sales_id === me.id && c.status !== "待業務確認")); }
   function statusPanel(d) {
     var c = d.case, body = "";
     var reason = function (who, text) { return '<p class="external dev-reason">' + esc(who) + '：' + esc(text) + '</p>'; };
@@ -1248,7 +1677,7 @@
         '<p class="hint-text">對方會收到 LINE 通知。' + (canRemind(c) ? "太久沒處理可以再提醒一次（12 小時內一次）。" : "") + '</p>' +
         (canRemind(c) ? '<div class="dev-act-buttons"><button type="button" class="secondary" id="d-remind">提醒一次</button></div>' : "");
     }
-    if (isDev() && OPEN.indexOf(c.status) >= 0) {
+    if (isDev() && OPEN.indexOf(c.status) >= 0) {      // 圖面完成前用「停止開發／撤回申請」，不會走到這裡
       body += '<div class="dev-devonly"><button type="button" class="dev-text-btn dev-danger-text" id="d-cancel">取消此開發</button>' +
         '<p class="hint-text">只有開發部看得到這個選項。取消後業務那邊只顯示「已結案」，不會收到通知。</p>' +
         reasonBox("dx", "取消原因（必填，下一步要手寫簽名）", ["業務口頭表示不做了", "客戶不需要了", "重複建案", "併入其他開發案"],
@@ -1264,7 +1693,7 @@
     C.store.remove(salesDraftKey(no));
     if (st) seenOne(no, st);
     // 否決、取消、退回不是「成功」的好消息：用一般提示色
-    ui.flash = { type: /否決|取消|退回/.test(st || "") ? "info" : "success", no: no, text: text };
+    ui.flash = { type: /否決|取消|退回|未通過|撤回/.test(st || "") ? "info" : "success", no: no, text: text };
     reload(no);
     if (closed) setTimeout(function () { ensurePdf(no, true); }, 0);
   }
@@ -1301,6 +1730,7 @@
   function bindPanels(d, face) {
     var c = d.case, no = c.case_no;
     bindReasonChips();
+    bindApply(d);
     // 業務取消（資料欄、退回修改中、機密聲明選取消後）
     var sc = $("#s-cancel", view); if (sc) sc.onclick = function () { toggleBox("x"); };
     var xg = $("#x-go", view);
@@ -1343,36 +1773,16 @@
     if ($("#s-customer", view)) {
       if (ui.draftRestored) { ui.draftRestored = false; flash("info", "已帶入上次沒送出的資料。"); }
       var dt = null, saveDraft = function () {
-        var dd = {}; Object.keys(SALES_FIELDS).forEach(function (id) { dd[SALES_FIELDS[id]] = $("#" + id, view).value; });
-        dd.is_sample = $("#s-sample", view).checked;
-        C.store.set(salesDraftKey(no), dd);
+        var dd = readCust();        C.store.set(salesDraftKey(no), dd);
       };
       $("#dev-act", view).addEventListener("input", function () { clearTimeout(dt); dt = setTimeout(saveDraft, 400); });
     }
     // 業務
-    function readForm() {
-      var v = function (id) { return $("#" + id, view).value.trim(); };
-      return { customer: v("s-customer"), contact: v("s-contact"), phone: v("s-phone"), mobile: v("s-mobile"), fax: v("s-fax"),
-        project: v("s-project"), site: v("s-site"), qty: v("s-qty"), is_sample: $("#s-sample", view).checked,
-        func: v("s-func"), use_date: v("s-use"), quote_date: v("s-quote") };
-    }
-    if ($("#s-cust", view)) rpc("dev_my_customers").then(function (list) {
-      var box = $("#s-cust", view); if (!box || !list.length) return;
-      list.forEach(function (o) {
-        var b = C.el("button", "reason-chip dev-fill-chip", o.customer); b.type = "button";
-        b.onclick = function () {
-          [["s-customer", "customer"], ["s-contact", "contact"], ["s-phone", "phone"], ["s-mobile", "mobile"], ["s-fax", "fax"]].forEach(function (p) { $("#" + p[0], view).value = o[p[1]] || ""; });
-          if (o.contact || o.phone || o.mobile || o.fax) $("#s-more", view).open = true;   // 帶入了選填欄位：打開給業務看
-          $("#s-customer", view).dispatchEvent(new Event("input", { bubbles: true }));
-        };
-        box.appendChild(b);
-      });
-      $("#s-cust-wrap", view).hidden = false;
-    }).catch(function () { /* 帶入客戶失敗不影響填表 */ });
+    loadCustomers();
     var sSign = $("#s-sign", view);
     if (sSign) sSign.onclick = function () {
       clearErrors();
-      var f = readForm(), bad = [];
+      var f = readCust(), bad = [];
       if (!f.customer) bad.push(["s-customer", "請填寫客戶名稱。"]);
       if (!f.func) bad.push(["s-func", "請填寫產品功能描述。"]);
       if (!f.use_date) bad.push(["s-use", "請選擇預計使用（出貨）時間。"]);
@@ -1391,7 +1801,7 @@
           clearErrors();
           $("#m-step2", view).hidden = back;
           $("#r-box", view).hidden = !back;
-          $("#m-reason-wrap", view).hidden = !veto; $("#m-chair-wrap", view).hidden = v !== "同意開發";
+          $("#m-reason-wrap", view).hidden = !veto; $("#m-chair-wrap", view).hidden = v !== "同意開發" || $("#m-chair-wrap", view).hasAttribute("data-off");
           if (v !== "同意開發") $("#m-chair", view).checked = false;
           mSign.textContent = veto ? "簽名否決" : "簽名同意";
           mSign.className = veto ? "danger-solid" : "primary";
@@ -1418,7 +1828,7 @@
               p_statement: confirmText(d, "與紀錄表內容。"), p_user_agent: ua() });
           }).then(function (st) {
             ui.sub = "drawing";
-            after(no, st === "已簽認" ? "已簽認，已用 LINE 通知開發。" : st === "主管否決" ? "已否決，已用 LINE 通知開發與業務。" : "已簽名，已用 LINE 通知最高主管批示。",
+            after(no, st === "已簽認" ? "已簽認，已用 LINE 通知開發。" : st === "主管否決" ? "已否決，已用 LINE 通知開發" + (c.single_sign ? "。" : "與業務。") : "已簽名，已用 LINE 通知最高主管批示。",
               st === "已簽認" || st === "主管否決", st);
           }); });
         });
@@ -1463,17 +1873,20 @@
   // 業務簽名後選主管：當面簽或傳 LINE（簽名先上傳，選好主管才送出）
   function askSupervisor(d, form, sig) {
     var c = d.case;
-    people().then(function (p) {
+    // 申請流程：系統帶出部門主管，不用選；急件照舊選開發簽核主管
+    var fixed = c.origin === "業務申請";
+    if (fixed && !c.dept_manager_name) { flash("error", "這個部門還沒有設定部門主管，請聯絡系統管理員。"); return; }
+    (fixed ? Promise.resolve({ approvers: [{ id: "dept", name: c.dept_manager_name }] }) : people()).then(function (p) {
       if (!p.approvers.length) { flash("error", "系統還沒有設定開發簽核主管，請聯絡系統管理員。"); return; }
       var last = C.store.get("dev-last-sup");
       var bd = document.createElement("div");
       bd.className = "sheet-backdrop";
       bd.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="q-title"><h3 class="sheet-title" id="q-title">已簽名，接下來請主管簽</h3>' +
         '<p class="sheet-body">主管在旁邊就直接在你的手機上簽；不在的話用 LINE 傳給他。</p>' +
-        '<label for="q-sup" class="dev-sheet-label">主管</label><select id="q-sup"><option value="">請選擇主管</option>' + p.approvers.map(function (a) {
+        (fixed ? '<p class="dev-sheet-label">主管</p><p class="dev-sup-name">' + esc(c.dept_manager_name) + (c.department ? '<span>' + esc(c.department) + '部門主管</span>' : "") + '</p>'
+          : '<label for="q-sup" class="dev-sheet-label">主管</label><select id="q-sup"><option value="">請選擇主管</option>' + p.approvers.map(function (a) {
           return '<option value="' + esc(a.id) + '">' + esc(a.name) + (a.id === last ? "（上次選的）" : "") + '</option>';
-        }).join("") + '</select>' +
-        '<p class="hint-text dev-hint">外銷案件請選總經理。</p>' +
+        }).join("") + '</select>') +
         '<div class="sheet-actions dev-sheet-actions"><button type="button" class="secondary" data-face="0">傳 LINE 給主管</button>' +
         '<button type="button" class="primary" data-face="1">主管在旁邊，當面簽</button></div>' +
         '<p class="message error dev-sheet-err" role="alert" hidden></p>' +
@@ -1483,7 +1896,7 @@
       // 簽名已經簽了：點外面不會關；要放棄先確認，避免誤觸白簽
       async function abandon() {
         if (bd.querySelector("button:disabled")) return;
-        var yes = await C.confirm({ title: "放棄這次簽名？", body: "簽名還沒送出。放棄後填的內容會保留，但要重新簽名。", ok: "放棄簽名", cancel: "繼續選主管", danger: true });
+        var yes = await C.confirm({ title: "放棄這次簽名？", body: "簽名還沒送出。放棄後填的內容會保留，但要重新簽名。", ok: "放棄簽名", cancel: "返回", danger: true });
         if (yes) close(); else document.documentElement.classList.add("sheet-open");
       }
       $("[data-x]", bd).onclick = abandon;
@@ -1494,18 +1907,18 @@
         e.preventDefault(); abandon();
       }
       document.addEventListener("keydown", onKey);
-      setTimeout(function () { var q = $("#q-sup", bd); if (q) q.focus(); }, 50);
+      setTimeout(function () { var q = $("#q-sup", bd) || $("[data-face]", bd); if (q) q.focus(); }, 50);
       $$("[data-face]", bd).forEach(function (b) {
         b.onclick = function () {
-          var faceMode = b.getAttribute("data-face") === "1", sup = $("#q-sup", bd).value;
+          var faceMode = b.getAttribute("data-face") === "1", sel = $("#q-sup", bd), sup = fixed ? "dept" : sel.value;
           var label = b.textContent, err = $(".dev-sheet-err", bd);
-          err.hidden = true; $("#q-sup", bd).classList.remove("invalid");
-          if (!sup) { err.textContent = "請先選擇主管。"; err.hidden = false; $("#q-sup", bd).classList.add("invalid"); $("#q-sup", bd).focus(); return; }
+          err.hidden = true; if (sel) sel.classList.remove("invalid");
+          if (!sup) { err.textContent = "請先選擇主管。"; err.hidden = false; sel.classList.add("invalid"); sel.focus(); return; }
           $$("button", bd).forEach(function (x) { x.disabled = true; });
           b.textContent = "送出中…";
-          C.store.set("dev-last-sup", sup);
+          if (!fixed) C.store.set("dev-last-sup", sup);
           saveSig(c.id, "sales", c.rev, sig).then(function (s) {
-            return rpc("dev_sales_sign", { p_case: c.id, p_rev: c.rev, p_form: form, p_supervisor_id: sup, p_face: faceMode,
+            return rpc("dev_sales_sign", { p_case: c.id, p_rev: c.rev, p_form: form, p_supervisor_id: fixed ? null : sup, p_face: faceMode,
               p_sig_path: s.path, p_sig_sha256: s.sha, p_statement: confirmText(d, "的尺寸與規格，同意依此圖製作。"), p_user_agent: ua() });
           }).then(function () {
             close();
@@ -1559,18 +1972,19 @@
   // 對外
   // =====================================================================
   function canDev() {
-    return !!(me && me.active && (me.is_dev || me.is_dev_approver || me.is_chairman || (cache.list && cache.list.length)));
+    return !!(me && me.active);      // 每個人都可以申請開發
   }
-  // 路由：#dev、#dev/all、#dev/new、#dev/c/單號、#dev/rev/單號
+  // 路由：#dev、#dev/all、#dev/new（申請表）、#dev/urgent（急件）、#dev/c/單號、#dev/draw/單號（製圖完成）、#dev/rev/單號（改版）、#dev/edit/單號（補資料）
   function show(sub) {
     if (!view) return;
     hideAck();
     var m;
     if (!/^(all)?$/.test(sub || "")) ui.keepUpdated = false;
     sub = sub || "";
-    if (sub === "new") return renderCreate(null);
+    if (sub === "new") return renderRequest(null);
+    if (sub === "urgent") return renderCreate(null);
     if ((m = sub.match(/^c\/(DEV-\d{8}-\d{3,})$/))) { ui.cancelOpen = ui.cancelOpen && ui.d && ui.d.case.case_no === m[1] ? ui.cancelOpen : null; return renderCase(m[1]); }
-    if ((m = sub.match(/^rev\/(DEV-\d{8}-\d{3,})$/))) return renderCase(m[1], true);
+    if ((m = sub.match(/^(rev|draw|edit)\/(DEV-\d{8}-\d{3,})$/))) return renderCase(m[2], m[1] === "edit" ? "edit" : "draw");
     return renderList(sub === "all" ? "all" : "todo");
   }
 
@@ -1578,18 +1992,16 @@
     init: function (c) {
       ctx = c; me = c.profile; view = document.getElementById("view-dev");
       var tab = document.querySelector('#tabs a[data-tab="dev"]');
-      // 有角色的人一定顯示；一般同仁有自己的開發案（被指定為業務）才顯示
-      var decide = function () { if (tab) tab.hidden = !canDev(); };
-      decide();
-      return loadList().then(decide, function (e) { console.warn("新產品開發清單讀取失敗", e); });
+      if (tab) tab.hidden = !canDev();
+      return loadList().catch(function (e) { console.warn("新產品開發清單讀取失敗", e); });
     },
     canDev: canDev,
     show: show,
-    refreshCount: function () { if (me && me.active) loadList().then(function () { var t = document.querySelector('#tabs a[data-tab="dev"]'); if (t) t.hidden = !canDev(); }).catch(function () {}); },
+    refreshCount: function () { if (me && me.active) loadList().catch(function () {}); },
     // 回到 App 時：清單頁重新整理；正在填寫或簽名時不動
     refresh: function () {
       if (!view || view.hidden || document.querySelector(".sig-ov, .sheet-backdrop")) return;
-      var editing = $$("input:not([type=checkbox]):not([type=radio]), textarea", view).some(function (f) { return f.value && f.id !== "f-dno"; });
+      var editing = $$("input:not([type=checkbox]):not([type=radio]), textarea", view).some(function (f) { return f.value && f.id !== "f-dno" && f.id !== "q-plan"; });
       if (editing) return;
       if ($(".request-list, .empty-state", view)) renderList(ui.tab);
     },
@@ -1600,7 +2012,7 @@
   document.addEventListener("change", onEdit, true);
   function onEdit(e) {
     var el = e.target; if (!view || !view.contains(el)) return;
-    var id = el.name === "m-dec" ? "m-dec" : el.id; if (!id) return;
+    var id = el.type === "radio" ? el.name : el.id; if (!id) return;
     var holder = el.closest(".dev-confirm, .choices, .dev-file") || el;
     holder.classList.remove("invalid"); el.classList.remove("invalid");
     var err = $('.field-error[data-for="' + id + '"]', view); if (err) err.textContent = "";

@@ -304,20 +304,21 @@
       range[0] || range[1] ? (range[0] ? slash(range[0]) : "最早") + " 至 " + (range[1] ? slash(range[1]) : "今天") + " 建立的開發案" : "全部期間的開發案";
     box.replaceChildren();
     box.appendChild(tile("開發案", String(k.total), "期間內建立"));
-    box.appendChild(tile("進行中", String(k.open), k.returned ? "其中 " + k.returned + " 件退回修改" : "等業務、主管或最高主管"));
+    box.appendChild(tile("進行中", String(k.open), [k.applying ? "申請審核 " + k.applying : "", k.drawing ? "製圖 " + k.drawing : "", k.returned ? "退回修改 " + k.returned : ""].filter(Boolean).join("・") || "等業務或主管簽名"));
     box.appendChild(tile("已簽認", String(k.signed), "可交工固製作"));
     box.appendChild(tile("簽認率", pct(k.signed, k.total - k.open), (k.total - k.open) + " 件已結案"));
-    box.appendChild(tile("建案到簽認", d.speed && d.speed.n ? fmtHours(d.speed.avg_hours) : "—", d.speed && d.speed.n ? (d.speed.n >= 3 ? "中位數 " + fmtHours(d.speed.median_hours) + "，" : "") + "共 " + d.speed.n + " 件" : "期間內尚無簽認"));   // 少於 3 件，中位數沒有意義
+    box.appendChild(tile("申請到簽認", d.speed && d.speed.n ? fmtHours(d.speed.avg_hours) : "—", d.speed && d.speed.n ? (d.speed.n >= 3 ? "中位數 " + fmtHours(d.speed.median_hours) + "，" : "") + "共 " + d.speed.n + " 件" : "期間內尚無簽認"));   // 少於 3 件，中位數沒有意義
     box.appendChild(tile("改過圖", String(k.revised), "退回後改版的開發案"));
-    box.appendChild(tile("否決／取消", String(Number(k.vetoed) + Number(k.sales_cancel) + Number(k.dev_cancel)),
-      "主管否決 " + k.vetoed + "・業務取消 " + k.sales_cancel + "・開發取消 " + k.dev_cancel));
+    // 申請沒通過、撤回（圖面完成前）和否決、取消（圖面完成後）合計；只列有發生的
+    var dead = [["申請未通過", k.refused], ["撤回", k.withdrawn], ["主管否決", k.vetoed], ["業務取消", k.sales_cancel], ["開發取消", k.dev_cancel]].filter(function (x) { return Number(x[1]); });
+    box.appendChild(tile("沒有開發", String(dead.reduce(function (a, x) { return a + Number(x[1]); }, 0)), dead.map(function (x) { return x[0] + " " + x[1]; }).join("・") || "沒有未通過或取消的案子"));
     table(document.getElementById("dev-waiting"), ["單號", "樣品名稱", "狀態", "等誰", "已等"],
       d.waiting.map(function (w) {
         var a = el("a", "text-link nowrap", w.case_no); a.href = "./#dev/c/" + w.case_no;   // 單號不換行
         return [a, w.sample_name, C.relabel(w.status), C.relabel(w.waiting_for), waitText(w.since)];
       }), [], ["nowrap", null, null, null, "n"]);
     if (!d.waiting.length) document.getElementById("dev-waiting").replaceChildren(el("p", "empty", "目前沒有進行中的開發案。"));
-    table(document.getElementById("dev-by-sales"), ["業務", "開發案", "已簽認", "進行中", "否決／取消"],
+    table(document.getElementById("dev-by-sales"), ["業務", "開發案", "已簽認", "進行中", "沒有開發"],
       d.by_sales.map(function (r) { return [r.name, r.total, r.signed, r.open, r.cancelled]; }), [1, 2, 3, 4]);
     hbars(document.getElementById("dev-reasons"), d.reasons.map(function (r) {
       return { label: r.action + "：" + String(r.note).replace(/^否決：/, ""), n: Number(r.n), text: r.n + " 件" };
@@ -462,8 +463,8 @@
     } else exportLabel.textContent = "匯出 Excel";
   }
 
-  var DEV_COLUMNS = ["單號", "樣品名稱", "狀態", "版次", "業務", "主管", "客戶名稱", "工程名稱", "預計數量", "預計使用（出貨）時間", "圖號",
-    "建案時間", "業務簽名時間", "主管簽名時間", "結案時間", "退回／否決／取消原因"];
+  var DEV_COLUMNS = ["單號", "來源", "樣品名稱", "狀態", "版次", "業務", "申請部門", "主管", "客戶名稱", "工程名稱", "預計數量", "預計使用（出貨）時間", "圖號", "製圖人", "預計完成製圖日",
+    "建案時間", "部門主管同意時間", "開發主管同意時間", "完成製圖時間", "業務簽名時間", "主管簽名時間", "結案時間", "退回／否決／取消原因"];
   async function exportDev(range) {
     var res = await client.rpc("dev_export", { p_from: range[0] || null, p_to: range[1] || null });
     if (res.error) { C.showMessage(msgEl, "error", "匯出失敗：" + C.describeError(res.error)); return false; }

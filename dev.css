@@ -355,3 +355,25 @@ form.dev-form { padding: 4px 20px; }
 .dev-item .choices { flex-wrap: wrap; }
 .dev-item .chip { max-width: 100%; white-space: normal; }
 .review-actions + .dev-hint { margin-top: 8px; }
+
+/* ---------- 申請表：建立方式切換、參考照片 ---------- */
+.dev-create-switch { margin-bottom: 12px; }
+.dev-ref-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.dev-ref-row:empty { display: none; }
+.dev-ref { display: flex; flex-direction: column; align-items: center; width: 104px; }
+.dev-ref-tile { width: 104px; }
+.dev-ref-tile img, .dev-ref-ph { display: block; width: 94px; height: 72px; object-fit: contain; border-radius: calc(var(--r-sm) - 2px); background: #fff; }
+.dev-ref-ph { background: var(--surface-3); }
+.dev-ref-name { max-width: 94px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.dev-ref-title { margin: 16px 0 8px; color: var(--ink-2); font-size: var(--fs-label); font-weight: 600; }
+.dev-req-card .detail { margin-top: 0; }
+.dev-req-card .detail dd, .dev-more-body .detail dd { white-space: pre-line; overflow-wrap: anywhere; }
+#g-ok-box { margin-top: 16px; }
+.dev-act .dev-more .dev-act-buttons { margin: 0 0 16px; }
+
+/* 申請流程：簽名後直接寫出部門主管是誰，不用選 */
+.dev-sup-name { margin: 4px 0 16px; font-size: var(--fs-heading); font-weight: 600; }
+.dev-sup-name span { margin-left: 8px; color: var(--ink-3); font-size: var(--fs-small); font-weight: 400; }
+#q-route { margin: -12px 0 16px; }
+#q-route:empty { display: none; }
+@media (max-width: 360px) { #view-dev .progress li { font-size: 12px; } }

@@ -157,7 +157,25 @@ export function devLink(caseNo: string): string {
 export function buildDevMessage(n: DevNotice): string {
   const head = [`單號：${n.case_no}`, `樣品名稱：${n.sample_name}`];
   const go = devLink(n.case_no);
+  const name = `產品名稱：${n.sample_name}`;
   switch (n.kind) {
+    // 圖面完成前（032）：申請、審核、製圖
+    case "待部門主管同意":
+      return [`【待同意】${n.sales_name} 申請開發新產品，請你決定要不要同意`, `單號：${n.case_no}`, name, "", `審核：${go}`].join("\n");
+    case "待開發主管審核":
+      return [`【待審核】${n.sales_name} 的新產品開發申請，請決定要不要製圖`, `單號：${n.case_no}`, name, "", `審核：${go}`].join("\n");
+    case "待製圖":
+      return ["【待製圖】有一個開發案指派給你", `單號：${n.case_no}`, name, `提出：${n.sales_name}`, ...(n.reason ? [n.reason] : []), "", `查看：${go}`].join("\n");
+    case "申請已同意":
+      return [`【已同意】開發案 ${n.case_no} 開始製圖`, name, ...(n.reason ? [n.reason] : []), "圖面完成後會再通知你。", "", `查看：${go}`].join("\n");
+    case "申請退回":
+      return [`【請補資料】開發案 ${n.case_no} 要補資料才能繼續`, name, `要補的：${n.reason ?? ""}`, "", `補資料：${go}`].join("\n");
+    case "申請未通過":
+      return [`【未通過】開發案 ${n.case_no} 不開發`, name, `原因：${n.reason ?? ""}`, "", `查看：${go}`].join("\n");
+    case "申請撤回":
+      return [`【已撤回】開發案 ${n.case_no} 不用畫了`, name, `原因：${n.reason ?? ""}`, "", `查看：${go}`].join("\n");
+    case "待本人簽核":
+      return ["【待簽核】你提出的新產品，圖面已完成，請你簽名", ...head, "", `簽核：${go}`].join("\n");
     case "待業務確認":
       return ["【待確認】開發部送來一張圖面，請確認尺寸並簽名", ...head, "", `確認：${go}`].join("\n");
     case "待主管簽核":

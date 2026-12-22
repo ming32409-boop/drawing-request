@@ -250,6 +250,8 @@ Deno.test("dev_records_line_errors_for_retry", async () => {
 Deno.test("dev_message_texts_and_links", () => {
   assertEquals(devLink("DEV-20261203-001"), "https://liff.line.me/2012594772-22NJxRHt?tab=dev&case=DEV-20261203-001");
   const kinds: [string, string][] = [
+    ["待部門主管同意", "【待同意】示範業務 申請開發新產品"], ["待開發主管審核", "【待審核】示範業務"], ["待製圖", "【待製圖】"],
+    ["申請已同意", "【已同意】"], ["申請退回", "【請補資料】"], ["申請未通過", "【未通過】"], ["申請撤回", "【已撤回】"], ["待本人簽核", "【待簽核】你提出的新產品"],
     ["待業務確認", "【待確認】"], ["待主管簽核", "【待簽核】業務 示範業務"], ["待董事長批示", "【待批示】有一個開發案請最高主管批示"],
     ["已簽認", "可交工固製作"], ["退回修改", "【退回修改】"], ["主管否決", "【主管否決】"], ["業務取消", "【業務取消】"], ["提醒", "【提醒】"],
   ];
@@ -260,6 +262,8 @@ Deno.test("dev_message_texts_and_links", () => {
     assertStringIncludes(m, "?tab=dev&case=DEV-20261203-001");
   }
   assertStringIncludes(buildDevMessage(devNotice({ kind: "退回修改", reason: "孔位需要調整" })), "原因：孔位需要調整");
+  assertStringIncludes(buildDevMessage(devNotice({ kind: "申請退回", reason: "請附現場照片" })), "要補的：請附現場照片");
+  assertStringIncludes(buildDevMessage(devNotice({ kind: "申請已同意", reason: "製圖：示範甲，預計 2027/01/15 完成" })), "預計 2027/01/15 完成");
   // 開發取消不發通知，所以沒有「開發取消」的訊息；未知種類也不會出錯
   assert(buildDevMessage(devNotice({ kind: "其他" })).includes("有新的進度"));
 });

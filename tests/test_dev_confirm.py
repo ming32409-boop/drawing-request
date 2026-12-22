@@ -70,8 +70,9 @@ expect_err("select _dev_notify(gen_random_uuid(), gen_random_uuid(), '提醒')",
 expect_err("select claim_dev_notifications(10)", U['dev1'], 'permission denied', 'only backend can claim dev notifications')
 
 # ---------- 建案：只有開發部、必填 ----------
-expect_err("select dev_new_case_id()", U['s1'], '只有開發部', 'sales cannot start a case')
-expect_err("select dev_new_case_id()", U['off'], '只有開發部', 'inactive dev cannot start a case')
+expect_err("select dev_new_case_id()", U['off'], '帳號尚未啟用', 'inactive account cannot start a case')
+_x = val("select dev_new_case_id()", U['s1'])   # 032：業務申請也要先拿 id 上傳參考照片
+expect_err(create(_x), U['s1'], '只有開發部', 'sales cannot create a direct (urgent) case')
 C1 = new_id()
 expect_err(create(C1, name='  '), U['dev1'], '請填寫品項 1 的樣品名稱', 'sample name required')
 expect_err(create(C1, path=f'dev/{uuid.uuid4()}/x.pdf'), U['dev1'], '請先上傳品項 1 的圖面', 'drawing must be under this case folder')
@@ -317,7 +318,158 @@ ok(val(f"select count(*) from dev_files where case_id='{CM}' and kind='drawing' 
 
 # ---------- 027：刪除帳號的提示 ----------
 val(f"update profiles set is_admin = true where id = '{U['dcc']}'", role=None)
-expect_err(f"select admin_delete_user('{U['s2']}')", U['dcc'], '開發確認紀錄', 'cannot delete a user with dev history (clear message)')
+expect_err(f"select admin_delete_user('{U['s2']}')", U['dcc'], '新產品開發紀錄', 'cannot delete a user with dev history (clear message)')
+
+# ---------- 032：先申請、同意後才製圖 ----------
+def mk(k, flag=''):
+    U[k] = str(uuid.uuid4())
+    val(f"insert into auth.users values ('{U[k]}'); insert into public.profiles (id,line_user_id,display_name,active,is_dev) "
+        f"values ('{U[k]}','U{uuid.uuid4().hex}','申請測試{k}',true,{str(flag == 'dev').lower()});", role=None)
+for k in ('exA', 'exB', 'sx', 'exec', 'dm2'): mk(k)
+mk('dn', 'dev')
+EXP = val(f"insert into departments (name, sort_order, manager_id) values ('外銷示範', 50, '{U['exA']}') returning id", role=None)
+NOM = val("insert into departments (name, sort_order) values ('沒主管示範', 51) returning id", role=None)
+DEVD = val("select id from departments where name='開發部'", role=None)
+RF = {'sample_name': '示範新扣件', 'customer': '遠洋貿易（示範）', 'func': '要能快拆', 'use_date': '2027-03-31', 'qty': '50 組'}
+def req(cid, form=RF, dept=EXP, refs=None, extra=''):
+    return (f"select dev_request('{cid}', {dept}::smallint, '{json.dumps(form, ensure_ascii=False)}'::jsonb, "
+            f"'{json.dumps(refs or [], ensure_ascii=False)}'::jsonb{extra})")
+def review(cid, dec, note='', who=None, day="(now() at time zone 'Asia/Taipei')::date + 7"):
+    return f"select dev_review('{cid}', '{dec}', '{note}'" + (f", '{U[who]}', {day})" if who else ")")
+def draw(cid, n=1):
+    its = json.dumps([item(cid, f'示範新扣件{i}') for i in range(1, n + 1)], ensure_ascii=False)
+    return f"select dev_submit_drawing('{cid}', '', 'NEW-01', '', null, '', '{its}'::jsonb)"
+turn = lambda cid, u: val(f"select x->>'my_turn' from jsonb_array_elements(dev_list()) x where x->>'id'='{cid}'", U[u])
+def newreq(**kw):
+    cid = new_id('sx'); val(req(cid, **kw), U['sx']); return cid
+
+R1 = new_id('sx')
+for miss, msg in (('customer', '請填寫客戶名稱'), ('sample_name', '請填寫產品名稱'), ('func', '請填寫產品功能描述'), ('use_date', '預計使用')):
+    expect_err(req(R1, {k: v for k, v in RF.items() if k != miss}), U['sx'], msg, f'request: {miss} required')
+expect_err(req(R1, dept='null'), U['sx'], '請選擇你的部門', 'request: department required')
+expect_err(req(R1, dept=NOM), U['sx'], '還沒有設定部門主管', 'request: department without a manager is refused')
+expect_err(req(R1, refs=[{'path': f'dev/{uuid.uuid4()}/ref-a.png', 'name': 'a.png'}]), U['sx'], '參考檔案資訊不正確', 'request: reference must be in its own folder')
+ok(up(f'dev/{R1}/ref-abc123.png', 'sx')[0] == 0, 'storage: sales can upload a reference photo before applying')
+ok(up(f'dev/{R1}/drawing-r1-abc123.png', 'sx')[0] != 0, 'storage: sales cannot upload a drawing before applying')
+no = val(req(R1, refs=[{'path': f'dev/{R1}/ref-abc123.png', 'name': '草圖.png'}]), U['sx'])
+ok(no.startswith('DEV-') and status(R1) == '待部門主管同意' and notes(R1, '待部門主管同意') == '1', 'request: goes to the export department manager')
+ok(turn(R1, 'exA') == 'true' and turn(R1, 'sx') == 'false', 'request: it is the manager\'s turn')
+ok(val("select dev_todo_count()", U['exA']) == '1', 'request: counted in the manager\'s to-do')
+ok(val("select jsonb_array_length(dev_list())", U['other']) == '0', 'request: unrelated people cannot see it')
+expect_err(review(R1, '同意'), U['sx'], '只有這個部門的部門主管', 'request: applicant cannot approve own request')
+expect_err(review(R1, '同意'), U['devmgr'], '只有這個部門的部門主管', 'request: dev manager cannot skip the department manager')
+expect_err(draw(R1), U['dev1'], '不能執行', 'request: no drawing before approval')
+expect_err(review(R1, '退回補資料'), U['exA'], '請填寫原因', 'request: return needs a reason')
+ok(val(review(R1, '同意'), U['exA']) == '待開發主管審核' and notes(R1, '待開發主管審核') == '1', 'request: department manager agrees -> dev manager')
+expect_err(review(R1, '同意'), U['exA'], '只有開發部主管', 'request: department manager cannot decide the dev gate')
+expect_err(review(R1, '同意'), U['devmgr'], '請選擇製圖人', 'request: dev manager must assign a designer')
+expect_err(review(R1, '同意', who='s1'), U['devmgr'], '請選擇製圖人', 'request: designer must be in the dev department')
+expect_err(review(R1, '同意', who='dn', day="date '2020-01-01'"), U['devmgr'], '不能是過去', 'request: plan date cannot be in the past')
+ok(val(review(R1, '同意', who='dn'), U['devmgr']) == '製圖中', 'request: dev manager agrees and assigns')
+ok(notes(R1, '待製圖') == '1' and notes(R1, '申請已同意') == '1', 'request: designer and applicant notified')
+ok(turn(R1, 'dn') == 'true' and turn(R1, 'dev1') == 'false', 'request: only the assigned designer has it in to-do')
+ok(val(f"select count(*) from dev_signatures where case_id='{R1}'", role=None) == '0', 'request: gates need no handwritten signature')
+expect_err(f"select dev_assign('{R1}', '{U['dev1']}', date '2030-01-01')", U['dn'], '只有開發部主管', 'request: only dev manager can reassign')
+val(f"select dev_assign('{R1}', '{U['dev1']}', date '2030-01-01')", U['devmgr'])
+ok(turn(R1, 'dev1') == 'true' and notes(R1, '待製圖') == '2', 'request: reassigned designer notified')
+expect_err(draw(R1), U['sx'], '只有開發部', 'request: sales cannot submit the drawing')
+ok(val(draw(R1, 2), U['dev1']) == '待業務確認' and notes(R1, '待業務確認') == '1', 'request: drawing done -> applicant signs')
+ok(val(f"select customer||'|'||qty||'|'||case_no from dev_cases where id='{R1}'", role=None) == f"{RF['customer']}|50 組|{no}", 'request: same case number and data carried over')
+val(f"select dev_ack('{R1}', '同意')", U['sx'])
+RFJ = json.dumps(RF, ensure_ascii=False)
+ok(val(sales_sign(R1, sup='m1', form=RFJ), U['sx']) == '待主管簽核', 'request: applicant signs')
+ok(val(f"select supervisor_id from dev_cases where id='{R1}'", role=None) == U['exA'], 'request: supervisor is the department manager, whatever the page sends')
+expect_err(sup_sign(R1), U['m1'], '只有業務選的主管', 'request: another supervisor cannot sign')
+expect_err(f"select dev_remind('{R1}')", U['exA'], '只有開發部或', 'remind: supervisor cannot remind')
+# 退回修改 → 改版 → 重簽；通知製圖人而不是申請人自己
+val(f"select dev_return('{R1}', '孔位要改')", U['exA'])
+ok(val(f"select count(*) from dev_notifications where case_id='{R1}' and kind='退回修改' and recipient_id='{U['dev1']}'", role=None) == '1', 'request: designer notified when the drawing is returned')
+ok(val(f"select dev_revise('{R1}', '孔位下移', null, '{json.dumps([item(R1, 'A', f'dev/{R1}/drawing-r2-x.pdf'), {'sample_name': 'B'}])}'::jsonb)", U['dev1']) == '待業務確認', 'request: revised drawing goes back to the applicant')
+val(sales_sign(R1, rev=2, form=RFJ), U['sx'])
+ok(val(sup_sign(R1, rev=2), U['exA']) == '已簽認', 'request: department manager signs without the approver switch')
+ok(val(f"select count(*) from dev_notifications where case_id='{R1}' and kind='已簽認' and recipient_id='{U['dev1']}'", role=None) == '1', 'request: designer notified when signed')
+
+# 退回補資料：回到退回的那一關；改部門才重來
+R2 = newreq()
+val(review(R2, '退回補資料', '請附客戶照片'), U['exA'])
+ok(status(R2) == '申請退回' and notes(R2, '申請退回') == '1' and turn(R2, 'sx') == 'true', 'return: back to the applicant')
+ok(up(f'dev/{R2}/ref-more01.png', 'sx')[0] == 0 and up(f'dev/{R2}/ref-more02.png', 's1')[0] != 0, 'storage: only the applicant adds references after a return')
+resub = lambda cid, dept=EXP: f"select dev_resubmit('{cid}', {dept}::smallint, '{RFJ}'::jsonb)"
+expect_err(resub(R2), U['s1'], '只有申請人', 'return: others cannot resubmit')
+ok(val(resub(R2), U['sx']) == '待部門主管同意', 'return: resubmitted to the department manager')
+val(review(R2, '同意'), U['exA']); val(review(R2, '退回補資料', '尺寸不清楚'), U['devmgr'])
+ok(val(resub(R2), U['sx']) == '待開發主管審核', 'return: resubmitted straight to the dev manager')
+val(review(R2, '同意', who='dn'), U['devmgr'])
+ok(val(review(R2, '退回補資料', '缺材質'), U['dn']) == '申請退回', 'return: designer can ask for more data while drawing')
+ok(val(resub(R2), U['sx']) == '製圖中' and turn(R2, 'dn') == 'true', 'return: goes back to the same designer')
+expect_err(review(R2, '不同意', 'x'), U['dn'], '只有開發部主管', 'only the dev manager can stop a case being drawn')
+ok(val(review(R2, '不同意', '做不出來'), U['devmgr']) == '申請未通過' and notes(R2, '申請未通過') == '2', 'dev manager stops it: applicant and designer notified')
+expect_err(resub(R2), U['sx'], '不能執行', 'a refused request is closed')
+
+# 撤回、提醒
+R3 = newreq()
+ok(val(f"select dev_remind('{R3}')", U['sx']) == '申請測試exA', 'remind: applicant reminds the department manager')
+expect_err(f"select dev_remind('{R3}')", U['sx'], '12 小時內', 'remind: once every 12 hours')
+expect_err(f"select dev_withdraw('{R3}', 'x')", U['exA'], '只有申請人', 'withdraw: only the applicant')
+expect_err(f"select dev_withdraw('{R3}', ' ')", U['sx'], '請填寫原因', 'withdraw: needs a reason')
+ok(val(f"select dev_withdraw('{R3}', '客戶不需要了')", U['sx']) == '申請撤回' and notes(R3, '申請撤回') == '0', 'withdraw: no LINE when nobody is drawing yet')
+expect_err(review(R3, '同意'), U['exA'], '不能執行', 'withdraw: closed')
+
+# 申請人就是部門主管：跳過第一關，圖面只簽一次
+R4 = new_id('exA'); val(req(R4), U['exA'])
+ok(status(R4) == '待開發主管審核', 'manager applying: department gate skipped')
+val(review(R4, '同意', who='dn'), U['devmgr'])
+ok(val(draw(R4), U['dn']) == '待主管簽核' and notes(R4, '待本人簽核') == '1', 'manager applying: drawing goes to them for one signature')
+ok(val(sup_sign(R4), U['exA']) == '已簽認', 'manager applying: signs once and it is done')
+
+# 部門主管就是開發主管：合併，等真的同意才留紀錄
+R5 = new_id('sx'); val(req(R5, dept=DEVD), U['sx'])
+ok(status(R5) == '待開發主管審核' and val(f"select count(*) from dev_events where case_id='{R5}' and action='部門主管同意'", role=None) == '0', 'same manager: gates merged, no approval recorded before he acts')
+val(review(R5, '同意', who='dn'), U['devmgr'])
+ok(val(f"select actor_id from dev_events where case_id='{R5}' and action='部門主管同意'", role=None) == U['devmgr'], 'same manager: approval recorded when he agrees')
+
+# 高階主管代填
+R6 = new_id('dev1')
+pro = lambda cid, extra='': req(cid, {'sample_name': '主管構想', 'func': '輕量化'}, 'null', extra=f", '{U['exec']}'" + extra)
+expect_err(pro(R6), U['sx'], '只有開發部可以代填', 'proxy: only dev can fill in for an executive')
+val(pro(R6), U['dev1'])
+ok(status(R6) == '待開發主管審核' and notes(R6, '待部門主管同意') == '0', 'proxy: skips the department manager; customer and date optional')
+val(review(R6, '同意', who='dev1'), U['devmgr'])
+ok(notes(R6, '申請已同意') == '0', 'proxy: no duplicate notice when the filler is the designer')
+ok(val(draw(R6), U['dev1']) == '待主管簽核' and turn(R6, 'exec') == 'true', 'proxy: drawing goes to the executive')
+expect_err(sup_sign(R6), U['devmgr'], '只有業務選的主管', 'proxy: nobody can sign for the executive')
+ok(val(sup_sign(R6), U['exec']) == '已簽認', 'proxy: the executive signs once and it is done')
+ok(val(f"select signer_id from dev_signatures where case_id='{R6}'", role=None) == U['exec'], 'proxy: signature is the executive\'s own')
+R7 = new_id('devmgr')
+expect_err(pro(R7), U['devmgr'], '請選擇製圖人', 'proxy by dev manager: must assign at once')
+val(pro(R7, f", '{U['dn']}', date '2030-01-01'"), U['devmgr'])
+ok(status(R7) == '製圖中' and notes(R7, '待製圖') == '1' and notes(R7, '待開發主管審核') == '0', 'proxy by dev manager: review skipped, drawing starts')
+ok(val(f"select dev_withdraw('{R7}', '主管說先不做')", U['dev1']) == '申請撤回' and notes(R7, '申請撤回') == '1', 'proxy: dev can withdraw; designer told to stop')
+
+# 部門主管換人（請假代理）
+R8 = newreq(); R9 = newreq()
+for c in (R9,):
+    val(review(c, '同意'), U['exA']); val(review(c, '同意', who='dn'), U['devmgr']); val(draw(c), U['dn'])
+    val(f"select dev_ack('{c}', '同意')", U['sx']); val(sales_sign(c, form=RFJ), U['sx'])
+val(f"update departments set manager_id='{U['exB']}' where id={EXP}", role=None)
+ok(turn(R8, 'exB') == 'true' and turn(R9, 'exB') == 'true', 'deputy: pending approvals and signatures move to the new manager')
+ok(val(f"select count(*) from dev_notifications where recipient_id='{U['exB']}'", role=None) == '2', 'deputy: notified by LINE')
+expect_err(review(R8, '同意'), U['exA'], '只有這個部門的部門主管', 'deputy: the old manager can no longer approve')
+ok(val(sup_sign(R9), U['exB']) == '已簽認', 'deputy: signs the drawing')
+
+# 通知內容、看板、匯出、刪除帳號
+rows = val("select coalesce(jsonb_agg(to_jsonb(t)), '[]')::text from claim_dev_notifications(100) t", role='service_role')
+rows = json.loads(rows)
+ok(any(r['kind'] == '申請已同意' and '預計' in (r['reason'] or '') for r in rows) and any(r['kind'] == '申請退回' and r['reason'] for r in rows), 'LINE: reason carries designer/date or what to add')
+d = json.loads(val("select dev_dashboard()::text", U['devmgr']))
+ok(int(d['counts']['applying']) >= 1 and int(d['counts']['refused']) == 1 and any(w['waiting_for'] == '申請測試exB' for w in d['waiting']), 'dashboard: application stage counted, shows who is holding it')
+x = json.loads(val("select dev_export()::text", U['devmgr']))
+ok(any(r['來源'] == '高階主管代填' for r in x) and any(r['申請部門'] == '外銷示範' and r['製圖人'] for r in x), 'export: origin, department and designer columns')
+mk('idle', 'dev'); RX = newreq(); val(review(RX, '同意'), U['exB']); val(review(RX, '同意', who='idle'), U['devmgr'])
+expect_err(f"select admin_delete_user('{U['idle']}')", U['dcc'], '新產品開發紀錄', 'cannot delete someone assigned as designer')
+for fn in ("_dev_start_gates(gen_random_uuid())", "_dev_set_designer(gen_random_uuid(), gen_random_uuid(), current_date)", "_dev_send_for_sign(gen_random_uuid())"):
+    expect_err(f"select {fn}", U['dev1'], 'permission denied', f'internal {fn.split("(")[0]} not callable')
+expect_err(f"select dev_request(gen_random_uuid(), 1::smallint, '{{}}'::jsonb)", None, 'permission denied', 'anon cannot apply', role='anon')
 
 # ---------- 既有圖面申請不受影響 ----------
 ok(val("select count(*) from notifications where kind like '%開發%'", role=None) == '0', 'drawing-request notifications untouched')

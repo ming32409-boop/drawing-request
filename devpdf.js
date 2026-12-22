@@ -330,10 +330,12 @@
     return cv;
   }
 
+  // 圖面完成前的紀錄（還沒有版次）
+  function isApplyEvent(a) { return /^(申請|代填申請|部門主管同意|開發主管同意|退回補資料|重新送出|不同意|撤回申請|改派製圖人)$/.test(a); }
   function progressLines(d) {
     var lines = (d.events || []).filter(function (e) { return e.action !== "同意機密聲明"; }).map(function (e) {
       var t = tw(e.at);
-      return pad(t.getUTCMonth() + 1) + "/" + pad(t.getUTCDate()) + "　" + e.actor_name + "　" + RL(e.action) + (e.note ? "：" + RL(e.note) : "") + "（版次 " + e.rev + "）";
+      return pad(t.getUTCMonth() + 1) + "/" + pad(t.getUTCDate()) + "　" + e.actor_name + "　" + RL(e.action) + (e.note ? "：" + RL(e.note) : "") + (isApplyEvent(e.action) ? "" : "（版次 " + e.rev + "）");
     });
     if (d.case.dev_note) lines.unshift("開發備註：" + d.case.dev_note.replace(/\n/g, " "));
     return lines;
@@ -438,6 +440,8 @@
     else text(x, "　　年　　月　　日", 170, cy, { size: 21 });
     text(x, "開發部:", 560, cy, { size: 22 }); drawFit(x, im("design"), 640, cy - 36, 200, 70);
     text(x, "業務確認:", 880, cy, { size: 22 }); drawFit(x, im("sales"), 985, cy - 36, 195, 70);
+    // 主管自己提出的開發只簽一次（在「主管簽名」），這一格註明不用簽
+    if (!s.sales && (c.origin === "高階主管代填" || (c.origin === "業務申請" && c.sales_id === c.supervisor_id))) text(x, "主管提出，免簽", 990, cy, { size: 19, color: "#444" });
     drawStamp(x, closedStamp(d), 236, 72, 30);
     var cancel = s.sales_cancel || s.dev_cancel;
     if (cancel && (c.status === "業務取消" || c.status === "開發取消")) val(x, "取消原因：" + cancel.reason, L, 1738, { size: 18, max: 1100 });
@@ -455,7 +459,7 @@
     text(x, "簽核紀錄", L, y, { size: 36, weight: 700, font: SANS });
     text(x, "由圖面資料申請系統產生。紀錄只能新增、不能修改；指紋可和系統紀錄對照。", L, y + 44, { size: 18, font: SANS, color: "#666" });
     y += 100;
-    [["單號", c.case_no], ["樣品名稱", c.sample_name], ["業務", c.sales_name], ["狀態", RL(c.status)], ["確認版次", "版次 " + c.rev],
+    [["單號", c.case_no], ["樣品名稱", c.sample_name], [c.origin === "高階主管代填" ? "提出主管" : "業務", c.sales_name], ["狀態", RL(c.status)], ["確認版次", "版次 " + c.rev],
      ["結案時間", c.closed_at ? fmtFull(c.closed_at) : "—"], ["PDF 產生時間", fmtFull(new Date())]].forEach(function (m) {
       text(x, m[0], L, y, { size: 21, font: SANS, color: "#555" }); text(x, m[1], L + 190, y, { size: 21, font: SANS, max: 900 }); y += 34;
     });
@@ -494,7 +498,7 @@
     y += 10; text(x, "操作紀錄", L, y, { size: 24, weight: 700, font: SANS }); y += 34;
     (d.events || []).forEach(function (e) {
       if (y > H - 40) return;
-      text(x, fmtFull(e.at) + "　" + e.actor_name + "　" + RL(e.action) + (e.note ? "：" + RL(e.note) : "") + "（版次 " + e.rev + "）", L, y, { size: 17, font: SANS, max: 1100 });
+      text(x, fmtFull(e.at) + "　" + e.actor_name + "　" + RL(e.action) + (e.note ? "：" + RL(e.note) : "") + (isApplyEvent(e.action) ? "" : "（版次 " + e.rev + "）"), L, y, { size: 17, font: SANS, max: 1100 });
       y += 28;
     });
     return cv;
@@ -542,7 +546,7 @@
 
   window.DevPdf = {
     sha256: sha256, loadPdfJs: loadPdfJs, loadImage: loadImage, renderFile: renderFile, readDrawing: readDrawing,
-    titleFromItems: titleFromItems, stampFromItems: stampFromItems, currentItems: currentItems, currentSigs: currentSigs, drawingCanvas: drawingCanvas, formCanvas: formCanvas, auditCanvas: auditCanvas,
+    titleFromItems: titleFromItems, stampFromItems: stampFromItems, currentItems: currentItems, isApplyEvent: isApplyEvent, currentSigs: currentSigs, drawingCanvas: drawingCanvas, formCanvas: formCanvas, auditCanvas: auditCanvas,
     buildPdf: buildPdf, fmtDay: fmtDay, fmtFull: fmtFull, CELLS: CELLS, HEAD_RATIO: HEAD_RATIO,
   };
 })();
